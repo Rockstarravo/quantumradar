@@ -1,0 +1,2 @@
+# Agent instructions
+Read docs/ENGINEERING_BASELINE.md and CODEX_START.md before work. Baseline is authoritative. Preserve scope, security constraints and evidence semantics. Never silently expand scope, invent test results or expose secrets. Record decisions and blockers in docs/STATUS.md. Use small reviewed changes and tests. M0 only until owner approves implementation.
