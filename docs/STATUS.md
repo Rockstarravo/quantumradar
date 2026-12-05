@@ -1,0 +1,2 @@
+# Status
+V1 requirements documented; M0 pending. No application code or tests implemented. Open decisions: licensing, OS/language support, exact API and database schema, authentication, signing custody, deployment and measurable performance/accuracy targets.
