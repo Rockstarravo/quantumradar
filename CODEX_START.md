@@ -1,0 +1,2 @@
+# Codex kickoff
+Read AGENTS.md and docs/ENGINEERING_BASELINE.md. Start M0 only: review architecture and inconsistencies, propose ADRs, repository structure, detection support matrix, data schema, OpenAPI contracts, threat model, knowledge update trust design, testing and milestone plan. Document assumptions and blockers; obtain owner approval before application coding. Maintain docs/STATUS.md. No mandatory cloud, CI, Kubernetes or AI dependency.
