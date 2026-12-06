@@ -24,6 +24,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--internal-certificate-batch" {
+		os.Exit(serveCertificateBatch(os.Stdin, os.Stdout))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--internal-parser" {
 		os.Exit(parseInWorker(os.Args[2], os.Stdin, os.Stdout))
 	}
@@ -65,16 +68,26 @@ func TestStandaloneCryptoParsersUseIsolatedWorker(t *testing.T) {
 		}
 	}
 
+	if err := os.WriteFile(filepath.Join(root, "duplicate.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	code := runWithParsers(context.Background(), []string{"-root", root, "-pid", strconv.Itoa(os.Getpid())}, &out, io.Discard, workerParsers(os.Args[0]))
 	var report host.ScanReport
 	if err := json.Unmarshal(out.Bytes(), &report); code != 0 || err != nil ||
-		report.Outcome != "complete" || len(report.Observations) < 4 || report.Processes.Inspected != 1 || strings.Contains(out.String(), "synthetic") {
+		report.Outcome != "complete" || len(report.Observations) < 5 || report.Processes.Inspected != 1 || strings.Contains(out.String(), "synthetic") {
 		t.Fatalf("unexpected isolated scan (%d): %s, %v", code, out.String(), err)
 	}
 	seen := make(map[string]bool)
+	certificateLocations := make(map[string]bool)
 	for _, observation := range report.Observations {
 		seen[observation.Detector] = true
+		if observation.Detector == "x509-certificate@1" {
+			certificateLocations[observation.Locator] = true
+		}
+	}
+	if len(certificateLocations) != 2 {
+		t.Fatalf("expected separate evidence locations for identical certificates: %v", certificateLocations)
 	}
 	for _, detector := range []string{"x509-certificate@1", "public-key@1", "crypto-config@1", "dpkg-installed@1"} {
 		if !seen[detector] {
@@ -107,5 +120,75 @@ func TestWorkerProcessMapsReturnsOnlyAllowlistedEvidence(t *testing.T) {
 	facts, err := worker.ProcessMaps(context.Background(), sample)
 	if err != nil || len(facts) != 1 || facts[0].Name != "libcrypto.so.3" {
 		t.Fatalf("unexpected isolated map evidence: %+v, %v", facts, err)
+	}
+}
+
+func BenchmarkCertificateParserOverhead(b *testing.B) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		b.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("parse-only", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := host.InspectCertificates(bytes.NewReader(der)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("isolated", func(b *testing.B) {
+		for b.Loop() {
+			var facts []host.CertificateMetadata
+			if code := invokeParserBytes(context.Background(), os.Args[0], "certificate", der, &facts); code != parserOK {
+				b.Fatalf("isolated parse exited with %d", code)
+			}
+		}
+	})
+	b.Run("repeated-certificate", func(b *testing.B) {
+		parse := workerParsers(os.Args[0]).Certificates
+		for b.Loop() {
+			if _, err := parse(context.Background(), bytes.NewReader(der)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestCertificateReuseMatchesExactBytes(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerPath := filepath.Join(t.TempDir(), "worker")
+	if err := os.Symlink(executable, workerPath); err != nil {
+		t.Fatal(err)
+	}
+	parse := certificateWorker(workerPath)
+	ctx := context.Background()
+	if facts, err := parse(ctx, bytes.NewReader(der)); len(facts) != 1 || err != nil {
+		t.Fatalf("first parse: got %d facts, %v", len(facts), err)
+	}
+	if err := os.Remove(workerPath); err != nil {
+		t.Fatal(err)
+	}
+	if facts, err := parse(ctx, bytes.NewReader(der)); len(facts) != 1 || err != nil {
+		t.Fatalf("repeated parse: got %d facts, %v", len(facts), err)
+	}
+	pemData := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if facts, err := parse(ctx, bytes.NewReader(pemData)); facts != nil || err != host.ErrCertificateRead {
+		t.Fatalf("distinct input bypassed worker: %v, %v", facts, err)
 	}
 }

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,14 +32,22 @@ const (
 	parserUnavailable
 )
 
-func parseInWorker(kind string, input io.Reader, output io.Writer) int {
+func restrictWorker() bool {
 	if unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}) != nil ||
 		unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: 5, Max: 5}) != nil {
+		return false
+	}
+	return sandbox.RestrictParser() == nil
+}
+
+func parseInWorker(kind string, input io.Reader, output io.Writer) int {
+	if !restrictWorker() {
 		return parserUnavailable
 	}
-	if err := sandbox.RestrictParser(); err != nil {
-		return parserUnavailable
-	}
+	return parseCandidate(kind, input, output)
+}
+
+func parseCandidate(kind string, input io.Reader, output io.Writer) int {
 	var facts any
 	var err error
 	switch kind {
@@ -94,6 +103,10 @@ func invokeParser(ctx context.Context, executable, kind string, input io.Reader,
 	if int64(len(data)) > limit {
 		return parserOversize
 	}
+	return invokeParserBytes(ctx, executable, kind, data, facts)
+}
+
+func invokeParserBytes(ctx context.Context, executable, kind string, data []byte, facts any) int {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, "--internal-parser", kind)
@@ -160,25 +173,7 @@ func workerParsers(executable string) host.CryptoParsers {
 			return workerLibraries(ctx, executable, "elf", input, host.MaxELFInput,
 				host.ErrELFRead, host.ErrELFFormat, host.ErrELFSize)
 		},
-		Certificates: func(ctx context.Context, input io.Reader) ([]host.CertificateMetadata, error) {
-			var facts []host.CertificateMetadata
-			switch invokeParser(ctx, executable, "certificate", input, host.MaxCertificateInput, &facts) {
-			case parserOK:
-				if len(facts) > 0 {
-					for _, fact := range facts {
-						if !validKeyFields(fact.Algorithm, fact.KeyBits, fact.Curve) {
-							return nil, host.ErrCertificateRead
-						}
-					}
-					return facts, nil
-				}
-			case parserMalformed:
-				return nil, host.ErrCertificateFormat
-			case parserOversize:
-				return nil, host.ErrCertificateSize
-			}
-			return nil, host.ErrCertificateRead
-		},
+		Certificates: certificateWorker(executable),
 		PublicKey: func(ctx context.Context, input io.Reader) (host.PublicKeyMetadata, error) {
 			var fact host.PublicKeyMetadata
 			switch invokeParser(ctx, executable, "public-key", input, host.MaxPublicKeyInput, &fact) {
@@ -193,6 +188,58 @@ func workerParsers(executable string) host.CryptoParsers {
 			}
 			return host.PublicKeyMetadata{}, host.ErrPublicKeyRead
 		},
+	}
+}
+
+// certificateWorker is scoped to one serial standalone scan. It retains only
+// validated metadata for the last small successful batch. File locations,
+// bytes, and failed parser responses are never cached.
+func certificateWorker(executable string) func(context.Context, io.Reader) ([]host.CertificateMetadata, error) {
+	return cachedCertificateParser(func(ctx context.Context, data []byte, facts *[]host.CertificateMetadata) int {
+		return invokeParserBytes(ctx, executable, "certificate", data, facts)
+	})
+}
+
+func cachedCertificateParser(invoke func(context.Context, []byte, *[]host.CertificateMetadata) int) func(context.Context, io.Reader) ([]host.CertificateMetadata, error) {
+	var previousDigest [sha256.Size]byte
+	var previousFacts []host.CertificateMetadata
+	return func(ctx context.Context, input io.Reader) ([]host.CertificateMetadata, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(io.LimitReader(input, host.MaxCertificateInput+1))
+		if err != nil {
+			return nil, host.ErrCertificateRead
+		}
+		if len(data) > host.MaxCertificateInput {
+			return nil, host.ErrCertificateSize
+		}
+		digest := sha256.Sum256(data)
+		if len(previousFacts) != 0 && digest == previousDigest {
+			return previousFacts, nil
+		}
+		var facts []host.CertificateMetadata
+		switch invoke(ctx, data, &facts) {
+		case parserOK:
+			if len(facts) == 0 {
+				return nil, host.ErrCertificateRead
+			}
+			for _, fact := range facts {
+				if !validKeyFields(fact.Algorithm, fact.KeyBits, fact.Curve) {
+					return nil, host.ErrCertificateRead
+				}
+			}
+			if len(facts) <= 8 {
+				previousDigest, previousFacts = digest, facts
+			}
+			return facts, nil
+		case parserMalformed:
+			return nil, host.ErrCertificateFormat
+		case parserOversize:
+			return nil, host.ErrCertificateSize
+		default:
+			return nil, host.ErrCertificateRead
+		}
 	}
 }
 

@@ -68,10 +68,18 @@ func runWithParsers(ctx context.Context, args []string, output, diagnostics io.W
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--internal-certificate-batch" {
+		os.Exit(serveCertificateBatch(os.Stdin, os.Stdout))
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--internal-parser" {
 		os.Exit(parseInWorker(os.Args[2], os.Stdin, os.Stdout))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	os.Exit(runWithParsers(ctx, os.Args[1:], os.Stdout, os.Stderr, workerParsers("/proc/self/exe")))
+	batch := certificateBatch{executable: "/proc/self/exe"}
+	parsers := workerParsers(batch.executable)
+	parsers.Certificates = cachedCertificateParser(batch.parse)
+	code := runWithParsers(ctx, os.Args[1:], os.Stdout, os.Stderr, parsers)
+	batch.close()
+	os.Exit(code)
 }
