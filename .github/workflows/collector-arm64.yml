@@ -32,3 +32,9 @@ jobs:
           go test -race -shuffle=on -count=3 ./...
           go vet ./...
           go build -o "$RUNNER_TEMP/collector" ./cmd/collector
+      - name: Verify the bounded collector resource profile
+        run: |
+          cpu="$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=4G -- \
+            /usr/bin/python3 "$GITHUB_WORKSPACE/testdata/host/resource_benchmark.py" \
+            "$RUNNER_TEMP/collector" --cpu "$cpu"
