@@ -60,10 +60,16 @@ func TestCertificateBatchUnavailabilityClosesWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	var facts []host.CertificateMetadata
-	if code := batch.parse(context.Background(), []byte("invalid"), &facts); code != parserUnavailable || batch.command != nil {
+	if code := batch.parseOnce(context.Background(), []byte("invalid"), &facts); code != parserUnavailable || batch.command != nil {
 		t.Fatalf("process failure was not contained: code %d", code)
 	}
+	if err := batch.start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := batch.command.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
 	if code := batch.parse(context.Background(), []byte("invalid"), &facts); code != parserMalformed {
-		t.Fatalf("fresh worker did not handle next frame: code %d", code)
+		t.Fatalf("fresh worker did not retry the failed frame: code %d", code)
 	}
 }

@@ -109,6 +109,22 @@ func invokeParser(ctx context.Context, executable, kind string, input io.Reader,
 func invokeParserBytes(ctx context.Context, executable, kind string, data []byte, facts any) int {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	reply, code := invokeParserProcess(ctx, executable, kind, data)
+	if code == parserUnavailable && ctx.Err() == nil {
+		reply, code = invokeParserProcess(ctx, executable, kind, data)
+	}
+	if code != parserOK {
+		return code
+	}
+	decoder := json.NewDecoder(bytes.NewReader(reply))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(facts) != nil || decoder.Decode(new(any)) != io.EOF {
+		return parserUnavailable
+	}
+	return parserOK
+}
+
+func invokeParserProcess(ctx context.Context, executable, kind string, data []byte) ([]byte, int) {
 	command := exec.CommandContext(ctx, executable, "--internal-parser", kind)
 	command.Env = []string{"GOMAXPROCS=2", "GOMEMLIMIT=32MiB"}
 	command.Stdin = bytes.NewReader(data)
@@ -120,17 +136,12 @@ func invokeParserBytes(ctx context.Context, executable, kind string, data []byte
 		if errors.As(err, &exit) {
 			switch exit.ExitCode() {
 			case parserMalformed, parserOversize, parserReadFailed:
-				return exit.ExitCode()
+				return nil, exit.ExitCode()
 			}
 		}
-		return parserUnavailable
+		return nil, parserUnavailable
 	}
-	decoder := json.NewDecoder(bytes.NewReader(output.buffer.Bytes()))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(facts) != nil || decoder.Decode(new(any)) != io.EOF {
-		return parserUnavailable
-	}
-	return parserOK
+	return output.buffer.Bytes(), parserOK
 }
 
 func workerParsers(executable string) host.CryptoParsers {

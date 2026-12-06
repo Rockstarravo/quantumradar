@@ -100,6 +100,18 @@ func (b *certificateBatch) close() {
 }
 
 func (b *certificateBatch) parse(ctx context.Context, data []byte, facts *[]host.CertificateMetadata) int {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	code := b.parseOnce(ctx, data, facts)
+	if code == parserUnavailable && ctx.Err() == nil {
+		// The failed worker was closed. Never reuse a partial reply.
+		*facts = nil
+		code = b.parseOnce(ctx, data, facts)
+	}
+	return code
+}
+
+func (b *certificateBatch) parseOnce(ctx context.Context, data []byte, facts *[]host.CertificateMetadata) int {
 	if ctx.Err() != nil || (b.command == nil && b.start() != nil) {
 		return parserUnavailable
 	}
