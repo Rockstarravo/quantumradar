@@ -192,3 +192,25 @@ func TestCertificateReuseMatchesExactBytes(t *testing.T) {
 		t.Fatalf("distinct input bypassed worker: %v, %v", facts, err)
 	}
 }
+
+func TestCrashedParserWorkerIsUnavailableNotOversize(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct{ code, want int }{
+		{2, parserUnavailable},  // Go panic or fatal runtime error
+		{66, parserUnavailable}, // data race detected under -race
+		{1, parserUnavailable},
+		{parserOversize, parserOversize},
+		{parserMalformed, parserMalformed},
+		{parserReadFailed, parserReadFailed},
+		{parserUnavailable, parserUnavailable},
+	} {
+		code, want := c.code, c.want
+		script := filepath.Join(dir, "worker-"+strconv.Itoa(code))
+		if err := os.WriteFile(script, []byte("#!/bin/sh\nexit "+strconv.Itoa(code)+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := invokeParserProcess(context.Background(), script, "public-key", nil); got != want {
+			t.Errorf("worker exit %d classified as %d, want %d", code, got, want)
+		}
+	}
+}

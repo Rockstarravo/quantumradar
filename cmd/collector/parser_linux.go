@@ -24,12 +24,16 @@ type configurationReply struct {
 	Partial bool
 }
 
+// Worker exit codes. They deliberately avoid the codes the Go runtime uses
+// for crashes (2 for panics and fatal errors, 66 for detected data races),
+// so a crashed worker is reported as unavailable, never as a typed outcome
+// such as oversize input.
 const (
-	parserOK = iota
-	parserReadFailed
-	parserOversize
-	parserMalformed
-	parserUnavailable
+	parserOK          = 0
+	parserReadFailed  = 91
+	parserOversize    = 92
+	parserMalformed   = 93
+	parserUnavailable = 94
 )
 
 func restrictWorker() bool {

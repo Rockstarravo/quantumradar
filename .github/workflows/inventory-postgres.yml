@@ -2,7 +2,9 @@ name: Inventory PostgreSQL integration
 
 on:
   push:
-    branches: [m3-inventory]
+    branches: [main, 'm3-*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -47,3 +49,4 @@ jobs:
           go vet ./...
           go test -race -shuffle=on -count=3 ./...
           go build -o "$RUNNER_TEMP/server" ./cmd/server
+          go build -o "$RUNNER_TEMP/worker" ./cmd/worker
