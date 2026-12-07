@@ -177,7 +177,7 @@ Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15, Keycloak 26.8.2:
   - No token, a tampered token, a master-realm admin token and an ID token from the same realm got `401`.
   - The same client with its role removed got `403`.
   - The Compose `identity` profile started, imported the realm, and served discovery with S256 PKCE. Its TLS key and admin password stayed untracked by git.
-- Not run: `govulncheck`. This session's permission policy blocked it. Run it before merging.
+- `govulncheck` (v1.10.0, pinned) now runs in the PostgreSQL CI workflow on every push and pull request, so known-vulnerable reachable code fails CI. It could not run in the development session, which blocked it by permission policy.
 
 Known limits:
 - Access tokens are stateless. A removed role or disabled user keeps access until the token expires, at most 5 minutes with the bundled realm settings. Shorten the realm's access-token lifespan if needed.
