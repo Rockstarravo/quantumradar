@@ -98,7 +98,7 @@ Labeled synthetic slices with 30 positives and 30 negatives each passed for Go a
 
 Open items:
 - Owner review of the M2 exit criteria, and of PR #2, which is still open. `main` still contains only the V1 baseline docs. M0, M1 and M2 exist only on the stacked `docs/m0-engineering-architecture` → `verify/m1-linux-arm64` → `verify/m2-source-compose` branches.
-- The scanner image needs Python 3 and a JDK at runtime for the AST helpers. The Compose reference image bundles both.
+- The scanner image needs Python 3 and JDK 21 or newer at runtime for the AST helpers (the Java helper uses Java 21 APIs such as `List.getFirst`). The Compose reference image bundles both. Native test runs need JDK 21 on `PATH`.
 - M3 inventory and fleet work depends on the open identity decisions: the IdP and private CA (ADR 003). No M3 code has been started.
 
 ## M3 inventory and fleet — slice 1 (collector ingestion)

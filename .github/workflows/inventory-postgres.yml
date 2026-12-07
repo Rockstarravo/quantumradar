@@ -36,8 +36,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Select the preinstalled JDK 21 for the Java source parser
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       - name: Verify inventory, identity and collector API
         run: |
+          java -version 2>&1 | grep -q 'version "21'
           go mod verify
           go vet ./...
           go test -race -shuffle=on -count=3 ./...
