@@ -1,0 +1,2074 @@
+openapi: 3.1.0
+info:
+  title: QuantumRadar V1 API
+  version: 0.1.0
+  description: M0 proposal. Collector operations use the collector listener; enrollment
+    uses TLS server authentication. Operator operations use the operator listener.
+    See README.md for protocol invariants.
+paths:
+  /v1/collectors/enroll:
+    post:
+      operationId: enrollCollector
+      summary: enrollCollector
+      security: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Certificate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentRequest'
+  /v1/collector/certificate:
+    post:
+      operationId: renewCollector
+      summary: Renew with a fresh CSR
+      security:
+      - collectorMTLS: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Certificate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewalRequest'
+  /v1/collector/heartbeat:
+    post:
+      operationId: recordHeartbeat
+      summary: recordHeartbeat
+      security:
+      - collectorMTLS: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+  /v1/collector/plans:
+    get:
+      operationId: listCollectorPlans
+      summary: listCollectorPlans
+      security:
+      - collectorMTLS: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Plan'
+                maxItems: 100
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /v1/collector/scans/{scanId}:
+    put:
+      operationId: startScan
+      summary: startScan
+      security:
+      - collectorMTLS: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: &id001
+          type: string
+          maxLength: 36
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanStart'
+  /v1/collector/scans/{scanId}/batches/{sequence}:
+    put:
+      operationId: putScanBatch
+      summary: putScanBatch
+      security:
+      - collectorMTLS: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: *id001
+      - name: sequence
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 99999
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Batch'
+  /v1/collector/scans/{scanId}/finalization:
+    put:
+      operationId: finalizeScan
+      summary: finalizeScan
+      security:
+      - collectorMTLS: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Finalize'
+  /v1/scans/{scanId}:
+    get:
+      operationId: getScan
+      summary: getScan
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanStatus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: *id001
+  /v1/assets/{assetId}:
+    put:
+      operationId: registerAsset
+      summary: registerAsset
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Asset'
+  /v1/assets/{assetId}/scopes/{scopeId}:
+    put:
+      operationId: configureScope
+      summary: configureScope
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      - name: scopeId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scope'
+  /v1/assets/{assetId}/enrollments:
+    post:
+      operationId: issueEnrollment
+      summary: issueEnrollment
+      security:
+      - operatorOIDC: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentGrant'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+  /v1/collectors/{collectorId}/status:
+    put:
+      operationId: changeCollectorStatus
+      summary: changeCollectorStatus
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: collectorId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectorStatus'
+  /v1/collectors:
+    get:
+      operationId: listCollectors
+      summary: listCollectors
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectorPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+  /v1/coverage:
+    get:
+      operationId: getCoverage
+      summary: getCoverage
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Coverage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+  /v1/findings:
+    get:
+      operationId: listFindings
+      summary: listFindings
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+      parameters:
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+  /v1/observations/{observationId}:
+    get:
+      operationId: getObservation
+      summary: getObservation
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Observation'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+      parameters:
+      - name: observationId
+        in: path
+        required: true
+        schema: *id001
+  /v1/observations/{observationId}/assessments:
+    get:
+      operationId: listAssessments
+      summary: listAssessments
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+      parameters:
+      - name: observationId
+        in: path
+        required: true
+        schema: *id001
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+  /v1/audit:
+    get:
+      operationId: listAudit
+      summary: listAudit
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: administrator
+      parameters:
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+  /v1/knowledge:
+    get:
+      operationId: getKnowledgeStatus
+      summary: getKnowledgeStatus
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeStatus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+  /v1/knowledge/import:
+    post:
+      operationId: importKnowledge
+      summary: importKnowledge
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: administrator
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+  /v1/knowledge/releases/{digest}/activation:
+    post:
+      operationId: activateKnowledge
+      summary: Activate verified staged release or audit activation rollback to a
+        retained verified release
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: administrator
+      parameters:
+      - name: digest
+        in: path
+        required: true
+        schema: &id006
+          type: string
+          maxLength: 64
+          pattern: ^[a-f0-9]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+  /v1/policies/{policyId}:
+    put:
+      operationId: registerPolicyVersion
+      summary: registerPolicyVersion
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: administrator
+      parameters:
+      - name: policyId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Policy'
+  /v1/exports:
+    post:
+      operationId: requestExport
+      summary: requestExport
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: analyst
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+  /v1/exports/{jobId}/content:
+    get:
+      operationId: downloadExport
+      summary: downloadExport
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: analyst
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: *id001
+  /v1/jobs/{jobId}:
+    get:
+      operationId: getJob
+      summary: Read authorized job status; owner or explicitly privileged principal
+        only
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: viewer
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: *id001
+  /v1/assets/{assetId}/enrollments/{enrollmentId}:
+    delete:
+      operationId: revokeEnrollment
+      summary: revokeEnrollment
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      - name: enrollmentId
+        in: path
+        required: true
+        schema: *id001
+  /v1/collectors/{collectorId}/assignments/{assetId}:
+    put:
+      operationId: assignCollector
+      summary: assignCollector
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: collectorId
+        in: path
+        required: true
+        schema: *id001
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Assignment'
+    delete:
+      operationId: removeCollectorAssignment
+      summary: removeCollectorAssignment
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: collectorId
+        in: path
+        required: true
+        schema: *id001
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+components:
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - requestId
+      properties:
+        code: &id002
+          type: string
+          maxLength: 96
+          pattern: ^[A-Za-z0-9_.:-]+$
+        requestId: *id001
+    Ack:
+      type: object
+      additionalProperties: false
+      required:
+      - resourceId
+      - replayed
+      properties:
+        resourceId: *id001
+        replayed:
+          type: boolean
+    EnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - authorization
+      - csr
+      - version
+      properties:
+        authorization:
+          type: string
+          maxLength: 256
+          writeOnly: true
+        csr:
+          type: string
+          maxLength: 8192
+        version: *id002
+    Certificate:
+      type: object
+      additionalProperties: false
+      required:
+      - collectorId
+      - certificateChain
+      - expiresAt
+      properties:
+        collectorId: *id001
+        certificateChain:
+          type: array
+          items:
+            type: string
+            maxLength: 8192
+          maxItems: 5
+        expiresAt: &id003
+          type: string
+          maxLength: 40
+          format: date-time
+    Heartbeat:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - capabilities
+      - spoolBytes
+      - lastScanId
+      properties:
+        version: *id002
+        capabilities:
+          type: array
+          items: *id002
+          maxItems: 100
+        spoolBytes:
+          type: integer
+          minimum: 0
+          maximum: 2147483648
+        lastScanId:
+          oneOf:
+          - *id001
+          - type: 'null'
+    Plan:
+      type: object
+      additionalProperties: false
+      required:
+      - planId
+      - assetId
+      - scopeId
+      - revision
+      - mode
+      - detectors
+      - notBefore
+      properties:
+        planId: *id001
+        assetId: *id001
+        scopeId: *id001
+        revision: &id004
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        mode: &id005
+          type: string
+          enum:
+          - full
+          - incremental
+        detectors:
+          type: array
+          items: *id002
+          maxItems: 100
+        notBefore: *id003
+    ScanStart:
+      type: object
+      additionalProperties: false
+      required:
+      - assetId
+      - scopeId
+      - revision
+      - contractVersion
+      - mode
+      - source
+      - commit
+      - startedAt
+      properties:
+        assetId: *id001
+        scopeId: *id001
+        revision: *id004
+        contractVersion:
+          const: 1
+        mode: *id005
+        source:
+          type: string
+          enum:
+          - host
+          - git
+        commit:
+          oneOf:
+          - type: string
+            maxLength: 64
+            pattern: ^([a-f0-9]{40}|[a-f0-9]{64})$
+          - type: 'null'
+        startedAt: *id003
+    CoverageUnit:
+      type: object
+      additionalProperties: false
+      required:
+      - detector
+      - detectorVersion
+      - eligible
+      - visited
+      - skipped
+      - inaccessible
+      - unsupported
+      - budgetExceeded
+      properties:
+        detector: *id002
+        detectorVersion: *id002
+        eligible:
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 100000000
+          - type: 'null'
+        visited:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        skipped:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        inaccessible:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        unsupported:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        budgetExceeded:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+    Observation:
+      type: object
+      additionalProperties: false
+      required:
+      - detector
+      - detectorVersion
+      - artifactKind
+      - source
+      - locator
+      - line
+      - observedAt
+      - evidenceType
+      - confidence
+      - algorithm
+      - purpose
+      - keyBits
+      - curve
+      - library
+      - libraryVersion
+      properties:
+        detector: *id002
+        detectorVersion: *id002
+        artifactKind:
+          type: string
+          enum:
+          - certificate
+          - public_key
+          - package
+          - library
+          - config
+          - source
+          - manifest
+        source:
+          type: string
+          enum:
+          - host
+          - git
+        locator: *id002
+        line:
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 100000000
+          - type: 'null'
+        observedAt: *id003
+        evidenceType:
+          type: string
+          enum:
+          - public_metadata
+          - configured
+          - installed
+          - linked
+          - loaded
+          - static_import
+          - static_call
+          - manifest
+          - comment
+          - test
+        confidence:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+          - unknown
+        algorithm:
+          oneOf:
+          - *id002
+          - type: 'null'
+        purpose:
+          oneOf:
+          - type: string
+            enum:
+            - signature
+            - key_establishment
+            - encryption
+            - digest
+            - authentication
+            - other
+          - type: 'null'
+        keyBits:
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 1000000
+          - type: 'null'
+        curve:
+          oneOf:
+          - *id002
+          - type: 'null'
+        library:
+          oneOf:
+          - *id002
+          - type: 'null'
+        libraryVersion:
+          oneOf:
+          - *id002
+          - type: 'null'
+    Batch:
+      type: object
+      additionalProperties: false
+      required:
+      - observations
+      properties:
+        observations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Observation'
+          maxItems: 500
+    Finalize:
+      type: object
+      additionalProperties: false
+      required:
+      - batchCount
+      - outcome
+      - finishedAt
+      - coverage
+      - omissions
+      properties:
+        batchCount:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        outcome:
+          type: string
+          enum:
+          - complete
+          - partial
+          - failed
+        finishedAt: *id003
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoverageUnit'
+          maxItems: 100
+        omissions:
+          type: array
+          items:
+            type: string
+            enum:
+            - inaccessible
+            - excluded
+            - unsupported
+            - budget
+            - spool
+            - unstable
+            - cancelled
+          maxItems: 30
+    Asset:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - namespace
+      - externalIdentity
+      - displayHandle
+      properties:
+        kind:
+          type: string
+          enum:
+          - host
+          - repository
+        namespace: *id002
+        externalIdentity: *id002
+        displayHandle: *id002
+    Scope:
+      type: object
+      additionalProperties: false
+      required:
+      - revision
+      - selectorHandles
+      - detectors
+      - freshnessHours
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        selectorHandles:
+          type: array
+          items: *id002
+          maxItems: 100
+        detectors:
+          type: array
+          items: *id002
+          maxItems: 100
+        freshnessHours:
+          type: integer
+          minimum: 0
+          maximum: 8760
+    EnrollmentGrant:
+      type: object
+      additionalProperties: false
+      required:
+      - enrollmentId
+      - authorization
+      - expiresAt
+      properties:
+        enrollmentId: *id001
+        authorization:
+          type: string
+          maxLength: 256
+        expiresAt: *id003
+    Collector:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - status
+      - heartbeat
+      - version
+      - capabilities
+      - lastScanId
+      properties:
+        id: *id001
+        status:
+          type: string
+          enum:
+          - active
+          - suspended
+          - revoked
+        heartbeat:
+          oneOf:
+          - *id003
+          - type: 'null'
+        version: *id002
+        capabilities:
+          type: array
+          items: *id002
+          maxItems: 100
+        lastScanId:
+          oneOf:
+          - *id001
+          - type: 'null'
+    Finding:
+      type: object
+      additionalProperties: false
+      required:
+      - assetId
+      - scopeId
+      - fingerprint
+      - state
+      - lastSeen
+      - observationId
+      properties:
+        assetId: *id001
+        scopeId: *id001
+        fingerprint: *id006
+        state:
+          type: string
+          enum:
+          - new
+          - changed
+          - present
+          - stale
+          - confirmed_removed
+        lastSeen: *id003
+        observationId:
+          oneOf:
+          - *id001
+          - type: 'null'
+    Assessment:
+      type: object
+      additionalProperties: false
+      required:
+      - observationId
+      - rulesetDigest
+      - policyId
+      - exposure
+      - classical
+      - priority
+      - reasonCodes
+      - citations
+      - missingFacts
+      properties:
+        observationId: *id001
+        rulesetDigest: *id006
+        policyId: *id001
+        exposure: *id002
+        classical: *id002
+        priority: *id002
+        reasonCodes:
+          type: array
+          items: *id002
+          maxItems: 50
+        citations:
+          type: array
+          items:
+            type: string
+            maxLength: 512
+            format: uri
+          maxItems: 50
+        missingFacts:
+          type: array
+          items: *id002
+          maxItems: 20
+    Job:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - state
+      - diagnosticCode
+      properties:
+        id: *id001
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - succeeded
+          - failed
+        diagnosticCode:
+          oneOf:
+          - *id002
+          - type: 'null'
+    ExportRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - format
+      - assetIds
+      properties:
+        format:
+          type: string
+          enum:
+          - json
+          - cyclonedx
+        assetIds:
+          type: array
+          items: *id001
+          maxItems: 100
+    Coverage:
+      type: object
+      additionalProperties: false
+      required:
+      - expected
+      - registered
+      - complete
+      - partial
+      - failed
+      - stale
+      - unknown
+      - asOf
+      properties:
+        expected:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        registered:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        complete:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        partial:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        failed:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        stale:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        unknown:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        asOf: *id003
+    ScanStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - assetId
+      - state
+      - outcome
+      - projectedAt
+      - coverage
+      properties:
+        id: *id001
+        assetId: *id001
+        state:
+          type: string
+          enum:
+          - open
+          - sealed
+          - expired
+        outcome:
+          oneOf:
+          - type: string
+            enum:
+            - complete
+            - partial
+            - failed
+          - type: 'null'
+        projectedAt:
+          oneOf:
+          - *id003
+          - type: 'null'
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoverageUnit'
+          maxItems: 100
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - at
+      - principalId
+      - action
+      - targetId
+      - outcome
+      - requestId
+      properties:
+        id: *id001
+        at: *id003
+        principalId: *id002
+        action: *id002
+        targetId: *id002
+        outcome:
+          type: string
+          enum:
+          - allowed
+          - denied
+          - failed
+        requestId: *id001
+    Policy:
+      type: object
+      additionalProperties: false
+      required:
+      - priorityRules
+      properties:
+        priorityRules:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - sensitivity
+            - lifetimeYears
+            - exposure
+            - criticality
+            - priority
+            properties:
+              sensitivity: *id002
+              lifetimeYears:
+                type: integer
+                minimum: 0
+                maximum: 200
+              exposure: *id002
+              criticality: *id002
+              priority:
+                type: string
+                enum:
+                - low
+                - medium
+                - high
+                - unknown
+          maxItems: 100
+    KnowledgeStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - activeDigest
+      - freshness
+      - pending
+      - failed
+      - missingEvidence
+      properties:
+        activeDigest: *id006
+        freshness:
+          type: string
+          enum:
+          - current
+          - stale
+        pending:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        failed:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        missingEvidence:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+    FindingPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    CollectorPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Collector'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    AssessmentPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assessment'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    RenewalRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - csr
+      properties:
+        csr:
+          type: string
+          maxLength: 8192
+    CollectorStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - reasonCode
+      properties:
+        status:
+          type: string
+          enum:
+          - active
+          - suspended
+          - revoked
+        reasonCode: *id002
+    Reason:
+      type: object
+      additionalProperties: false
+      required:
+      - reasonCode
+      properties:
+        reasonCode: *id002
+    Assignment:
+      type: object
+      additionalProperties: false
+      required:
+      - expiresAt
+      properties:
+        expiresAt:
+          oneOf:
+          - *id003
+          - type: 'null'
+  responses:
+    Error400:
+      description: Malformed request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error401:
+      description: Unauthenticated or invalid enrollment
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error403:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error404:
+      description: Resource absent or outside caller scope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error409:
+      description: Identity reused with different content, missing batch or incompatible
+        state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error410:
+      description: Scan or result expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error413:
+      description: Payload limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error422:
+      description: Unsupported schema or inconsistent typed evidence
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error429:
+      description: Principal quota exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Delay in seconds
+    Error503:
+      description: Temporarily unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Delay in seconds
+  securitySchemes:
+    collectorMTLS:
+      type: mutualTLS
+    operatorOIDC:
+      type: openIdConnect
+      openIdConnectUrl: https://identity.example/.well-known/openid-configuration
+      description: Placeholder replaced with deployment-specific provider discovery
+        URL.
