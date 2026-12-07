@@ -44,7 +44,7 @@ func TestAdminCommandsRegisterScopeAndEnroll(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"bogus"}, {"admin"}, {"serve", "-tls-cert", "x"}, {"admin", "register-asset", "-nope"}} {
+	for _, args := range [][]string{nil, {"bogus"}, {"admin"}, {"serve", "-tls-cert", "x"}, {"serve", "-oidc-issuer", "https://idp.test/realms/qr"}, {"admin", "register-asset", "-nope"}} {
 		var out, errOut bytes.Buffer
 		if code := run(context.Background(), args, &out, &errOut); code != 2 {
 			t.Errorf("%v: exit %d", args, code)

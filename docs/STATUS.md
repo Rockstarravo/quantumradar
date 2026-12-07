@@ -151,3 +151,36 @@ Known limits:
 - Status reflects the latest transition only. Per-finding history is the observation trail.
 
 Remaining M3 work: Keycloak operator API, including findings and coverage reads; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.
+
+## M3 inventory and fleet — slice 3 (operator read API behind Keycloak)
+
+Slice 2 merged to `main` through #7. Slice 3 is on `m3-operator-api`.
+
+- **Token verification** (`internal/oidc`): verifies Keycloak access tokens for API automation and future login clients. Signatures are checked with keys from the configured JWKS endpoint only. Allowed algorithms are RS256, PS256, ES256 and ES384. Symmetric algorithms and `none` are never accepted. Each header algorithm is bound to the key type, and to the key's declared `alg` when present. RSA keys under 2048 bits, encryption keys, private JWKs and duplicate key IDs are dropped. Claim checks: exact `iss`, required `aud` entry, required `exp`, `nbf` and `iat` with 30 s leeway, a `sub` of at most 255 bytes, and Keycloak's `typ` = `Bearer`. The `typ` check means ID and refresh tokens cannot call the API. Tokens are capped at 8 KiB and never logged.
+- **Key set fetching**: fetches go to an https URL only, with a 5 s timeout, a 256 KiB cap and no redirects. They are rate-limited to one per 10 s, whether triggered by an unknown `kid` or by an earlier failure, so forged key IDs or an issuer outage cannot amplify traffic toward Keycloak. Concurrent misses share one fetch. Lookups of known keys never wait on a fetch in progress, and a caller that disconnects does not cancel the shared fetch. During an outage, the last good key set stays in use. If keys were never loaded, requests get `503 unavailable`, not `401`.
+- **Roles**: roles come from a configurable claim, default `realm_access.roles` (approved). Decided here: role names carry a configurable prefix, default `quantumradar-`, so a generic realm role such as `administrator` grants nothing. The highest QuantumRadar role wins: viewer < analyst < operator < administrator. A valid token without a QuantumRadar role gets `403`.
+- **Operator HTTP API** (`internal/httpapi/operator.go`): every request, including one for an unknown route, is authenticated before routing. Exactly one `Authorization: Bearer` header is accepted. Failures return the bounded error envelope with `WWW-Authenticate`. Query strings are strict: only the parameters a route allows, each at most once. `limit` must be a canonical integer from 1 to 100. Unexpected errors are logged by request ID and returned as `503`.
+- **Reads** (`internal/inventory/read.go`):
+  - `GET /v1/findings` pages in (asset, scope, fingerprint) order. The cursor is an opaque, fixed-length base64url position, strictly decoded, and carries no authority.
+  - `GET /v1/scans/{id}` reports state, outcome, projection time and stored coverage.
+  - `GET /v1/coverage` classifies each active scope of a non-retired asset exactly once, so the classes sum to `expected`. Decided here: the class comes from the latest sealed or expired scan of the scope's current revision. A scope with no such scan, or one whose revision changed, is `unknown`. A result older than the scope's `freshnessHours` is `stale`. Otherwise an expired or `failed` scan is `failed`, and `partial` and `complete` follow the outcome. Open scans never hide the previous result. `registered` counts scopes whose asset has a collector assignment valid at the query time.
+- **Server**: the `-oidc-issuer`, `-oidc-audience` and `-oidc-jwks-url` flags enable the operator listener (default `:10443`, TLS 1.2+ for operator tooling). The flags must be given together. `-oidc-ca` adds a private CA for the key set endpoint to the system roots.
+- **Development Keycloak** (approved: current release, bundled in the development Compose file): `compose.yaml` profile `identity` runs Keycloak 26.8.2, pinned by digest and bound to `127.0.0.1:8843`. It imports `deploy/keycloak/quantumradar-realm.json`. The realm defines the four roles, an audience-only API client, a PKCE (S256) public login client and a service-account automation client. It enforces SSL and brute-force protection and issues 5-minute access tokens. It holds no users or secrets. The TLS key and bootstrap admin password live in git-ignored files. Without the password file, no administrator is bootstrapped. The `identity` profile leaves the existing `scanner` service unaffected.
+- **Dependency**: `github.com/go-jose/go-jose/v4` v4.1.9 (Apache-2.0) parses and verifies JWS. Decided here: use this widely used library rather than hand-written JOSE code, with a strict algorithm allowlist.
+
+Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15, Keycloak 26.8.2:
+- `go mod verify`, `go vet ./...` and three shuffled race-enabled runs of the whole repository passed.
+- Mutation checks: each verifier, handler and coverage defence was removed in turn, and a test failed every time. Defences covered: algorithm/key binding, `typ`, `exp`, audience, role prefix, refresh rate limit, encryption-key and duplicate-`kid` filtering, RSA size floor, non-blocking lookups during a fetch, shared refresh, caller-cancellation isolation, single credential, whitespace in tokens, duplicate query parameters, the `503`-versus-`401` mapping, revision and terminal-state filters, assignment validity, retired assets, exclusive cursor and strict base64. Three gaps found this way were closed with new tests. A private JWK is also rejected by the key-type binding, so removing the explicit public-key check alone does not change the outcome.
+- End to end against a real Keycloak 26.8.2 over HTTPS, with the server binary using a private CA for the key set:
+  - Real tokens matched the expected claims: RS256 with `kid`, exact `iss`, `aud` containing `quantumradar-api`, `typ` `Bearer`, and roles in `realm_access.roles`.
+  - A service-account token with `quantumradar-viewer` read coverage, findings and scan status.
+  - No token, a tampered token, a master-realm admin token and an ID token from the same realm got `401`.
+  - The same client with its role removed got `403`.
+  - The Compose `identity` profile started, imported the realm, and served discovery with S256 PKCE. Its TLS key and admin password stayed untracked by git.
+- Not run: `govulncheck`. This session's permission policy blocked it. Run it before merging.
+
+Known limits:
+- Access tokens are stateless. A removed role or disabled user keeps access until the token expires, at most 5 minutes with the bundled realm settings. Shorten the realm's access-token lifespan if needed.
+- Not yet implemented: interactive browser login (authorization code with PKCE, secure HttpOnly session cookies, CSRF), operator write endpoints, the audit endpoint, per-principal `429` limits and per-asset authorization. The listed reads are available to any viewer.
+
+Remaining M3 work: browser login session and operator write endpoints (assets, scopes, enrollments, assignments, collector status) with audit; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.

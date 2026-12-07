@@ -13,3 +13,33 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:size=64m,mode=1777
+
+  # Development identity provider for the operator API, started with
+  #   docker compose --profile identity up keycloak
+  # Before the first start, place a TLS certificate and key for "localhost"
+  # in deploy/keycloak/tls/ (tls.pem, tls.key) and write
+  # KC_BOOTSTRAP_ADMIN_PASSWORD=<random> to deploy/keycloak/admin.env. Both
+  # are git-ignored. Without admin.env no administrator is bootstrapped.
+  # start-dev is for development only; production uses an operator-managed
+  # Keycloak in production mode.
+  keycloak:
+    profiles: [identity]
+    image: docker.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    command: [start-dev, --import-realm]
+    env_file:
+      - path: deploy/keycloak/admin.env
+        required: false
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_HOSTNAME: https://localhost:8843
+      KC_HTTPS_PORT: '8843'
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/tls/tls.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/tls/tls.key
+    ports:
+      - 127.0.0.1:8843:8843
+    volumes:
+      - ./deploy/keycloak/quantumradar-realm.json:/opt/keycloak/data/import/quantumradar-realm.json:ro
+      - ./deploy/keycloak/tls:/opt/keycloak/conf/tls:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

@@ -197,6 +197,13 @@ func EnrollmentTLS(server tls.Certificate) *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{server}, MinVersion: tls.VersionTLS13}
 }
 
+// OperatorTLS is the server-authenticated configuration for the operator
+// API. TLS 1.2 stays available for operator tooling; Go's defaults restrict
+// it to AEAD, forward-secret suites.
+func OperatorTLS(server tls.Certificate) *tls.Config {
+	return &tls.Config{Certificates: []tls.Certificate{server}, MinVersion: tls.VersionTLS12}
+}
+
 // CollectorTLS requires a client certificate chaining to clientRoots with
 // client-auth usage. Stored-state checks still run per request.
 func CollectorTLS(server tls.Certificate, clientRoots *x509.CertPool) *tls.Config {
