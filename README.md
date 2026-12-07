@@ -36,4 +36,18 @@ go build -o worker ./cmd/worker
 ./worker   # uses QR_DATABASE_URL
 ```
 
+### Operator API (Keycloak)
+
+The operator listener starts when the OIDC flags are given. It serves `GET /v1/findings`, `GET /v1/coverage` and `GET /v1/scans/{scanId}` to callers with a Keycloak access token whose realm roles include `quantumradar-viewer` or a higher role:
+
+```sh
+./server serve ... \
+  -oidc-issuer https://localhost:8843/realms/quantumradar \
+  -oidc-audience quantumradar-api \
+  -oidc-jwks-url https://localhost:8843/realms/quantumradar/protocol/openid-connect/certs \
+  -oidc-ca keycloak-ca.pem   # only if Keycloak uses a private CA; listens on :10443
+```
+
+For development, `docker compose --profile identity up keycloak` runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumradar-realm.json`. The comments in `compose.yaml` list the git-ignored TLS and admin-password files it needs first. The realm defines the four roles (`quantumradar-viewer`, `-analyst`, `-operator`, `-administrator`). It also defines a PKCE login client (`quantumradar-cli`) and a service-account client (`quantumradar-automation`). Both add the `quantumradar-api` audience. The realm file creates no users and stores no client secrets.
+
 `issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. See the engineering status for what M3 still lacks.

@@ -1,0 +1,203 @@
+package inventory_test
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"regexp"
+	"testing"
+	"time"
+
+	"github.com/Rockstarravo/quantumradar/internal/inventory"
+)
+
+var hex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func TestListFindingsPagesInStableOrder(t *testing.T) {
+	f := setup(t)
+	c, _ := f.enroll(t, hostAsset)
+	var seen []sighting
+	for i := range 7 {
+		seen = append(seen, cert(fmt.Sprintf("loc-%d", i), "RSA", 2048))
+	}
+	f.scan(t, c, scanSpec{seen: seen})
+	f.drain(t)
+	ctx := context.Background()
+
+	var all []inventory.Finding
+	cursor, pages := "", 0
+	for {
+		page, err := f.store.ListFindings(ctx, cursor, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		all = append(all, page.Items...)
+		if page.NextCursor == nil {
+			if len(page.Items) != 1 {
+				t.Fatalf("last page has %d items", len(page.Items))
+			}
+			break
+		}
+		if len(page.Items) != 3 || pages > 3 {
+			t.Fatalf("page %d: %d items", pages, len(page.Items))
+		}
+		cursor = *page.NextCursor
+	}
+	if len(all) != 7 {
+		t.Fatalf("listed %d findings, want 7", len(all))
+	}
+	for i, fd := range all {
+		if fd.AssetID != hostAsset || fd.ScopeID != scopeID || fd.State != "new" || !hex64.MatchString(fd.Fingerprint) ||
+			fd.ObservationID == nil || fd.LastSeen == "" {
+			t.Fatalf("finding %d: %+v", i, fd)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, fd.LastSeen); err != nil {
+			t.Fatalf("lastSeen %q: %v", fd.LastSeen, err)
+		}
+		if i > 0 && all[i-1].Fingerprint >= fd.Fingerprint {
+			t.Fatalf("not strictly ordered at %d", i)
+		}
+	}
+
+	// An exact page boundary ends with a null cursor, not an empty page.
+	page, err := f.store.ListFindings(ctx, "", 7)
+	if err != nil || len(page.Items) != 7 || page.NextCursor != nil {
+		t.Fatalf("exact page: %d items, cursor %v, %v", len(page.Items), page.NextCursor, err)
+	}
+
+	valid := make([]byte, 64)
+	for _, bad := range []string{
+		"!!", "AAAA", base64.RawURLEncoding.EncodeToString(valid[:63]),
+		base64.RawURLEncoding.EncodeToString(append(valid, 0)),
+		base64.URLEncoding.EncodeToString(valid), // padded
+		base64.StdEncoding.EncodeToString(append(valid[:61], 0xfb, 0xff, 0xff)),
+		base64.RawURLEncoding.EncodeToString(valid)[:85] + "B", // non-canonical trailing bits
+	} {
+		_, err := f.store.ListFindings(ctx, bad, 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+	}
+	for _, limit := range []int{0, -1, inventory.MaxPageSize + 1} {
+		_, err := f.store.ListFindings(ctx, "", limit)
+		wantCode(t, err, inventory.KindInvalid, "invalid_limit")
+	}
+	// An empty inventory returns an empty array, not null.
+	empty := setup(t)
+	if page, err := empty.store.ListFindings(ctx, "", 10); err != nil || page.Items == nil || len(page.Items) != 0 || page.NextCursor != nil {
+		t.Fatalf("empty: %+v %v", page, err)
+	}
+}
+
+func TestCoverageClassifiesEachScopeOnce(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	check := func(step string, want inventory.Coverage) {
+		t.Helper()
+		got, err := f.store.Coverage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Complete+got.Partial+got.Failed+got.Stale+got.Unknown != got.Expected {
+			t.Fatalf("%s: classes do not sum to expected: %+v", step, got)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, got.AsOf); err != nil {
+			t.Fatalf("%s: asOf %q", step, got.AsOf)
+		}
+		got.AsOf = ""
+		if got != want {
+			t.Fatalf("%s: got %+v, want %+v", step, got, want)
+		}
+	}
+	// setup registers two assets, each with one active scope and no collector.
+	check("initial", inventory.Coverage{Expected: 2, Unknown: 2})
+
+	c, _ := f.enroll(t, hostAsset)
+	check("enrolled", inventory.Coverage{Expected: 2, Registered: 1, Unknown: 2})
+
+	open := f.startScan(t, c, scanSpec{})
+	check("open scans do not count", inventory.Coverage{Expected: 2, Registered: 1, Unknown: 2})
+	f.sealScan(t, c, open, scanSpec{})
+	check("complete", inventory.Coverage{Expected: 2, Registered: 1, Complete: 1, Unknown: 1})
+
+	f.scan(t, c, scanSpec{outcome: "partial"})
+	check("partial", inventory.Coverage{Expected: 2, Registered: 1, Partial: 1, Unknown: 1})
+
+	f.scan(t, c, scanSpec{outcome: "failed", covered: []string{}})
+	check("failed", inventory.Coverage{Expected: 2, Registered: 1, Failed: 1, Unknown: 1})
+
+	f.scan(t, c, scanSpec{})
+	f.startScan(t, c, scanSpec{})
+	f.clock.advance(inventory.OpenScanTTL)
+	if n, err := f.store.ExpireOpenScans(ctx); err != nil || n != 1 {
+		t.Fatalf("expired %d: %v", n, err)
+	}
+	// The expired scan is the newest result, but it was received a full
+	// OpenScanTTL ago, beyond the 24-hour freshness window: stale wins.
+	check("expired and old", inventory.Coverage{Expected: 2, Registered: 1, Stale: 1, Unknown: 1})
+
+	f.scan(t, c, scanSpec{})
+	check("fresh complete", inventory.Coverage{Expected: 2, Registered: 1, Complete: 1, Unknown: 1})
+	f.startScan(t, c, scanSpec{})
+	check("open scan keeps the last result", inventory.Coverage{Expected: 2, Registered: 1, Complete: 1, Unknown: 1})
+	f.clock.advance(23 * time.Hour)
+	check("within freshness", inventory.Coverage{Expected: 2, Registered: 1, Complete: 1, Unknown: 1})
+	f.clock.advance(2 * time.Hour)
+	check("stale", inventory.Coverage{Expected: 2, Registered: 1, Stale: 1, Unknown: 1})
+
+	// A new scope revision is unknown until a scan of that revision ends.
+	must(t, f.store.PutScope(ctx, admin, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"},
+		Detectors: []string{"x509"}, FreshnessHours: 24, Origin: "manual"}))
+	check("revision change", inventory.Coverage{Expected: 2, Registered: 1, Unknown: 2})
+	f.scan(t, c, scanSpec{revision: 2})
+	check("new revision", inventory.Coverage{Expected: 2, Registered: 1, Complete: 1, Unknown: 1})
+
+	// An assignment that has ended no longer registers the asset.
+	if _, err := f.pool.Exec(ctx, `UPDATE collector_assignment SET valid_until = $1`, f.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	check("assignment ended", inventory.Coverage{Expected: 2, Complete: 1, Unknown: 1})
+}
+
+func TestCoverageCountsExpiredScanAsFailedWhileFresh(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	// A long freshness window keeps the expired scan inside it.
+	must(t, f.store.PutScope(ctx, admin, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"},
+		Detectors: []string{"x509"}, FreshnessHours: 24 * 30, Origin: "manual"}))
+	c, _ := f.enroll(t, hostAsset)
+	f.startScan(t, c, scanSpec{revision: 2})
+	f.clock.advance(inventory.OpenScanTTL)
+	if _, err := f.store.ExpireOpenScans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.Coverage(ctx)
+	if err != nil || got.Failed != 1 || got.Unknown != 1 || got.Expected != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestGetScanReportsLifecycle(t *testing.T) {
+	f := setup(t)
+	c, _ := f.enroll(t, hostAsset)
+	ctx := context.Background()
+	id := f.startScan(t, c, scanSpec{})
+	st, err := f.store.GetScan(ctx, id)
+	if err != nil || st.ID != id || st.AssetID != hostAsset || st.State != "open" || st.Outcome != nil ||
+		st.ProjectedAt != nil || st.Coverage == nil || len(st.Coverage) != 0 {
+		t.Fatalf("open: %+v %v", st, err)
+	}
+	f.sealScan(t, c, id, scanSpec{outcome: "partial"})
+	st, err = f.store.GetScan(ctx, id)
+	if err != nil || st.State != "sealed" || st.Outcome == nil || *st.Outcome != "partial" || st.ProjectedAt != nil ||
+		len(st.Coverage) != 1 || st.Coverage[0].Detector != "x509" || st.Coverage[0].Eligible == nil || *st.Coverage[0].Eligible != 1 {
+		t.Fatalf("sealed: %+v %v", st, err)
+	}
+	f.drain(t)
+	if st, err = f.store.GetScan(ctx, id); err != nil || st.ProjectedAt == nil {
+		t.Fatalf("projected: %+v %v", st, err)
+	}
+	for _, missing := range []string{"99999999-0000-4000-8000-ffffffffffff", "not-a-uuid", "", "'; DROP TABLE scan; --"} {
+		_, err := f.store.GetScan(ctx, missing)
+		wantCode(t, err, inventory.KindNotFound, "scan_not_found")
+	}
+}
