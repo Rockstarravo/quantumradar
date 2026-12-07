@@ -177,7 +177,7 @@ Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15, Keycloak 26.8.2:
   - No token, a tampered token, a master-realm admin token and an ID token from the same realm got `401`.
   - The same client with its role removed got `403`.
   - The Compose `identity` profile started, imported the realm, and served discovery with S256 PKCE. Its TLS key and admin password stayed untracked by git.
-- `govulncheck` (v1.10.0, pinned) now runs in the PostgreSQL CI workflow on every push and pull request, so known-vulnerable reachable code fails CI. It could not run in the development session, which blocked it by permission policy.
+- `govulncheck` (v1.10.0, pinned) now runs in the PostgreSQL CI workflow on every push and pull request, so known-vulnerable reachable code fails CI. It could not run in the development session, which blocked it by permission policy. Its first CI run found 30 reachable vulnerabilities, all fixed upstream. 29 were in the Go 1.26.0 standard library, in `net/http` (including a server crash in `MaxBytesReader`, which the API uses), `crypto/tls`, `crypto/x509`, `net/url` and `net/textproto`. One was in `golang.org/x/crypto` v0.48.0. The module now requires Go 1.26.11, the fixing release, and x/crypto v0.60.0, with x/sys, x/sync and x/text updated alongside. The full race suite passed on the new toolchain.
 
 Known limits:
 - Access tokens are stateless. A removed role or disabled user keeps access until the token expires, at most 5 minutes with the bundled realm settings. Shorten the realm's access-token lifespan if needed.
