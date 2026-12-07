@@ -15,3 +15,18 @@ The current implementation reports X.509 certificates, public keys, a literal su
 The report contains a scope-local traversal summary and opaque locators that change between separate scans. The process returns 0 for a complete scan of the implemented detectors, 1 for a partial or failed scan, and 2 for invalid arguments. See the engineering status for the rest of M1.
 
 All standalone detector parsers use restricted subprocesses and require Linux seccomp support. A candidate that cannot be processed in the restricted worker is counted as an omission.
+
+## Inventory server (M3 development)
+
+`cmd/server` runs the collector protocol against PostgreSQL 16. It applies migrations at startup.
+
+```sh
+go build -o server ./cmd/server
+export QR_DATABASE_URL=postgres://...
+./server admin register-asset -id <uuid> -kind host -namespace site -external-id host-1 -display host-1
+./server admin put-scope -asset <uuid> -scope <uuid> -revision 1 -detectors x509
+./server admin create-enrollment -asset <uuid>   # prints a one-use authorization; deliver it out of band
+./server serve -issuer-chain issuer.pem -issuer-key issuer.key -tls-cert server.pem -tls-key server.key -client-ca root.pem
+```
+
+`issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. See the engineering status for what M3 still lacks.

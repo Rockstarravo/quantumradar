@@ -18,7 +18,7 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Decision | M0 recommendation | Dependency |
 | --- | --- | --- |
 | Stack, support and evidence scope | ADRs 001/002; Linux first, Go/Java/Python static detection; adopt tested capability slices | M1 |
-| Identity and operating boundary | ADR 003; one installation per administrative boundary, site OIDC and private CA, scoped mTLS | M3 |
+| Identity and operating boundary | ADR 003; one installation per administrative boundary, site OIDC and private CA, scoped mTLS. **Approved 2026-12-07:** built-in issuer signs collector certificates from an operator-provided intermediate (root offline); operator login targets Keycloak specifically | M3 |
 | Inventory and contracts | Approve sequenced ingestion, generation-fenced reconciliation and wire/schema boundaries | M1 wire envelope; M3 persistence |
 | Knowledge trust and licensing | ADR 004; approve publisher key roles, assign custodians, resolve official rules license; retain existing MIT text | M4 |
 | Deployment, privacy and target profile | ADR 005; Compose as reference, approve retention and benchmark/restore gates | M1 collector budget; M3 operational profile |
@@ -100,3 +100,29 @@ Open items:
 - Owner review of the M2 exit criteria, and of PR #2, which is still open. `main` still contains only the V1 baseline docs. M0, M1 and M2 exist only on the stacked `docs/m0-engineering-architecture` → `verify/m1-linux-arm64` → `verify/m2-source-compose` branches.
 - The scanner image needs Python 3 and a JDK at runtime for the AST helpers. The Compose reference image bundles both.
 - M3 inventory and fleet work depends on the open identity decisions: the IdP and private CA (ADR 003). No M3 code has been started.
+
+## M3 inventory and fleet — slice 1 (collector ingestion)
+
+The owner started M3 on 2026-12-07 and approved two ADR-003 choices. Collector certificates come from a built-in issuer that uses an operator-provided intermediate, with the root kept offline. Operator login targets Keycloak. Work is on `m3-inventory`, stacked on `verify/m2-source-compose`.
+
+This slice implements the collector side of the managed protocol:
+
+- **Schema** (`internal/postgres`): embedded forward-only migrations, applied under a PostgreSQL advisory lock so only one process migrates at a time. A binary refuses a database whose schema is newer than it knows. Tables cover assets, immutable scope revisions with one active revision per scope, per-scope generations, collectors, assignments, enrollments, certificates, scans, receipts, batches, artifacts, observations, jobs and audit events. Composite foreign keys keep each scan, artifact and observation on the same asset.
+- **Wire contracts** (`internal/contracts`): strict JSON parsing rejects duplicate keys, unknown fields, missing nullable fields, non-integer numbers, invalid UTF-8 and trailing data. Request digests are SHA-256 over the RFC 8785 canonical form. Finalization checks that each detector's terminal counts sum to its eligible count. A `complete` outcome with unknown eligible counts, inaccessible or budget-limited units, or blocking omissions is rejected.
+- **Identity** (`internal/identity`): one-use enrollment authorizations are stored only as SHA-256 digests and expire after 10 minutes. Certificate requests must have a valid self-signature and no requested extensions. Accepted keys are P-256, P-384, Ed25519 and RSA of at least 3072 bits. Certificates last 7 days, carry only client-auth usage, and get a server-chosen UUID identity (CN and `urn:uuid` URI). Every request checks the certificate's issuer and serial against stored certificate validity, revocation and collector status. Suspension takes effect immediately. Revocation is terminal and revokes every certificate the collector holds.
+- **Ingestion** (`internal/inventory`, `internal/httpapi`): enrollment runs on a TLS 1.3 server-authenticated listener and returns the same generic rejection for every authorization failure. Heartbeat, scan start, batch and finalize run on a TLS 1.3 listener that requires client certificates. Scan start requires an active assignment, an asset kind matching the source, and the active scope revision. It assigns a monotonic generation per asset and scope. An identical retry, judged by operation identity and canonical digest, is replayed. Different content under the same identity returns 409. Batches carry at most 500 observations, which must match the scan source. Finalize requires contiguous batches and, for a `complete` outcome, coverage for every detector in the scope. It seals the scan and enqueues a `project_scan` job in the same transaction. Scans owned by other collectors read as not found. Open scans expire after 7 days and then refuse late input. Bodies are capped at 1 MiB with identity encoding, and error bodies are `{code, requestId}` only.
+- **Server** (`cmd/server`): `serve` runs both listeners with timeouts and an hourly open-scan expiry. `admin` commands register assets, record scope revisions, create enrollments and set collector status as the audited `local_admin` principal, until the operator API exists.
+
+Verification on 2026-12-07, Linux amd64, against PostgreSQL 16.15:
+- `go mod verify`, `go vet ./...` and three shuffled race-enabled runs of the whole repository passed.
+- Statement coverage: contracts 87.9%, identity 83.5%, inventory 82.4%, httpapi 89.8%, postgres 74.5%, server command 55.8%.
+- Tests cover concurrent enrollment consuming an authorization exactly once, concurrent migration leaders, concurrent scan starts getting distinct monotonic generations, revocation of a live mTLS client, a client certificate from a foreign CA, and error envelopes that never echo request content.
+- A binary smoke test with an OpenSSL-generated root, intermediate and server certificate passed with `curl`: enrollment, reuse rejection, start, batch, finalize and replay, plus rejection of a client without a certificate.
+- The [inventory workflow](../.github/workflows/inventory-postgres.yml) runs the same suite against a `postgres:16` service with `QR_REQUIRE_DATABASE=1`, so database tests fail rather than skip.
+
+Not yet built or verified in M3:
+- **Projection:** findings, generation-ordered reconciliation, stale and confirmed-removed states, and the worker that leases `project_scan` jobs.
+- **Operator API:** Keycloak OIDC login (authorization code with PKCE), roles, and the asset, scope, enrollment, assignment, coverage, findings and audit endpoints.
+- **Collector protocol gaps:** certificate renewal, declarative plans, request rate limiting (429), receipt tombstones after retention purge, and the coverage endpoint.
+- **Clients:** the host collector and source scanner do not yet upload. They emit scan-scoped locators and `name@version` detector identifiers. The wire needs stable per-asset locators and separate `detector`/`detectorVersion` tokens, which the uploader must produce.
+- **M3 exit criteria:** the load target (100 collectors, 1M seeded observations, 1k observations/s for 30 minutes on 4 vCPU/16 GiB with p95 ACK under 500 ms) and the zero-false-removal reconciliation tests are not started.
