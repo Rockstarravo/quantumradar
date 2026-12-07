@@ -59,10 +59,45 @@ type Principal struct {
 	ID   string
 }
 
+// Audit outcomes.
+const (
+	OutcomeAllowed = "allowed"
+	OutcomeDenied  = "denied"
+	OutcomeFailed  = "failed"
+)
+
+type requestIDKey struct{}
+
+// WithRequestID tags ctx with the transport request ID, which audit events
+// written under ctx then carry. Without one, each event gets a fresh ID.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, id)
+}
+
+func requestIDFrom(ctx context.Context) string {
+	if id, ok := ctx.Value(requestIDKey{}).(string); ok && contracts.ValidUUID(id) {
+		return id
+	}
+	return newUUID()
+}
+
 func audit(ctx context.Context, tx pgx.Tx, at time.Time, p Principal, action, target, outcome string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, newUUID(), at, p.Kind, p.ID, action, target, outcome)
+	return auditReason(ctx, tx, at, p, action, target, outcome, nil)
+}
+
+func auditReason(ctx context.Context, tx pgx.Tx, at time.Time, p Principal, action, target, outcome string, reason *string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome, request_id, reason_code)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, newUUID(), at, p.Kind, p.ID, action, target, outcome, requestIDFrom(ctx), reason)
 	return err
+}
+
+// RecordAudit writes one standalone event, for decisions made outside a
+// store transaction: an authorization denial, or a write that failed and
+// rolled back its own transaction.
+func (s *Store) RecordAudit(ctx context.Context, p Principal, action, target, outcome string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return audit(ctx, tx, s.now(), p, action, target, outcome)
+	})
 }
 
 func isUniqueViolation(err error) bool {
@@ -81,15 +116,22 @@ type AssetInput struct {
 	DisplayHandle    string
 }
 
-// PutAsset registers an asset under a caller-chosen ID. Repeating identical
-// content is a no-op; different content under the same ID conflicts.
+// PutAsset is RegisterAsset without the replay flag.
 func (s *Store) PutAsset(ctx context.Context, p Principal, id string, in AssetInput) error {
+	_, err := s.RegisterAsset(ctx, p, id, in)
+	return err
+}
+
+// RegisterAsset registers an asset under a caller-chosen ID. Repeating
+// identical content is a no-op reported as replayed; different content
+// under the same ID conflicts.
+func (s *Store) RegisterAsset(ctx context.Context, p Principal, id string, in AssetInput) (replayed bool, err error) {
 	if !contracts.ValidUUID(id) || (in.Kind != "host" && in.Kind != "repository") ||
-		in.Namespace == "" || in.ExternalIdentity == "" || in.DisplayHandle == "" {
-		return fail(KindInvalid, "invalid_request")
+		!validCode(in.Namespace) || !validCode(in.ExternalIdentity) || !validCode(in.DisplayHandle) {
+		return false, fail(KindInvalid, "invalid_request")
 	}
 	now := s.now()
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO asset (id, kind, namespace, external_identity, display_handle, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, id, in.Kind, in.Namespace, in.ExternalIdentity, in.DisplayHandle, now)
 		if err != nil {
@@ -102,10 +144,12 @@ func (s *Store) PutAsset(ctx context.Context, p Principal, id string, in AssetIn
 			if errors.Is(err, pgx.ErrNoRows) || (err == nil && !same) {
 				return fail(KindConflict, "asset_identity_conflict")
 			}
+			replayed = err == nil
 			return err
 		}
-		return audit(ctx, tx, now, p, "asset.register", id, "success")
+		return audit(ctx, tx, now, p, "asset.register", id, OutcomeAllowed)
 	})
+	return replayed, err
 }
 
 // ScopeInput is one immutable revision of an asset's expected scope.
@@ -117,16 +161,23 @@ type ScopeInput struct {
 	Origin          string // csv, api, manual
 }
 
-// PutScope records a scope revision. A newer revision becomes the single
-// active revision; repeating the active revision with identical content is a
-// no-op; anything else conflicts.
+// PutScope is ReviseScope without the replay flag.
 func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID string, in ScopeInput) error {
-	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(scopeID) || in.Revision < 0 ||
-		in.SelectorHandles == nil || in.Detectors == nil || in.FreshnessHours < 0 || in.FreshnessHours > 8760 {
-		return fail(KindInvalid, "invalid_request")
+	_, err := s.ReviseScope(ctx, p, assetID, scopeID, in)
+	return err
+}
+
+// ReviseScope records a scope revision. A newer revision becomes the single
+// active revision; repeating the active revision with identical content is a
+// no-op reported as replayed; anything else conflicts.
+func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID string, in ScopeInput) (replayed bool, err error) {
+	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(scopeID) || in.Revision < 0 || in.Revision > 100000000 ||
+		!validCodes(in.SelectorHandles) || !validCodes(in.Detectors) || in.FreshnessHours < 0 || in.FreshnessHours > 8760 ||
+		(in.Origin != "csv" && in.Origin != "api" && in.Origin != "manual") {
+		return false, fail(KindInvalid, "invalid_request")
 	}
 	now := s.now()
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM asset WHERE id = $1 FOR UPDATE)`, assetID).Scan(&exists); err != nil {
 			return err
@@ -142,6 +193,7 @@ func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID stri
 		switch {
 		case err == nil && in.Revision == active:
 			if slices.Equal(handles, in.SelectorHandles) && slices.Equal(detectors, in.Detectors) && freshness == in.FreshnessHours {
+				replayed = true
 				return nil
 			}
 			return fail(KindConflict, "scope_revision_conflict")
@@ -160,8 +212,9 @@ func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID stri
 			}
 			return err
 		}
-		return audit(ctx, tx, now, p, "scope.revise", assetID+"/"+scopeID, "success")
+		return audit(ctx, tx, now, p, "scope.revise", assetID+":"+scopeID, OutcomeAllowed)
 	})
+	return replayed, err
 }
 
 // Grant is a newly created one-use enrollment authorization. The secret is
@@ -192,7 +245,7 @@ func (s *Store) CreateEnrollment(ctx context.Context, p Principal, assetID strin
 		if tag.RowsAffected() == 0 {
 			return fail(KindNotFound, "asset_not_found")
 		}
-		return audit(ctx, tx, now, p, "enrollment.create", grant.EnrollmentID, "success")
+		return audit(ctx, tx, now, p, "enrollment.create", grant.EnrollmentID, OutcomeAllowed)
 	})
 	return grant, err
 }
@@ -252,7 +305,7 @@ func (s *Store) Enroll(ctx context.Context, body []byte) (contracts.Certificate,
 			return err
 		}
 		out = contracts.Certificate{CollectorID: collectorID, CertificateChain: issued.Chain, ExpiresAt: issued.NotAfter.Format(time.RFC3339)}
-		return audit(ctx, tx, now, Principal{Kind: "collector", ID: collectorID}, "collector.enroll", enrollmentID, "success")
+		return audit(ctx, tx, now, Principal{Kind: "collector", ID: collectorID}, "collector.enroll", enrollmentID, OutcomeAllowed)
 	})
 	return out, err
 }
@@ -282,14 +335,21 @@ func (s *Store) Authenticate(ctx context.Context, peer identity.Peer) (string, e
 	return collectorID, nil
 }
 
-// SetCollectorStatus suspends, reactivates or revokes a collector. Revoke
-// is terminal and revokes every certificate.
+// SetCollectorStatus is ChangeCollectorStatus without a reason or replay flag.
 func (s *Store) SetCollectorStatus(ctx context.Context, p Principal, collectorID, status string) error {
-	if !contracts.ValidUUID(collectorID) || (status != "active" && status != "suspended" && status != "revoked") {
-		return fail(KindInvalid, "invalid_request")
+	_, err := s.ChangeCollectorStatus(ctx, p, collectorID, status, "operator_request")
+	return err
+}
+
+// ChangeCollectorStatus suspends, reactivates or revokes a collector with a
+// bounded reason code. Revoke is terminal and revokes every certificate.
+// Requesting the current status is a no-op reported as replayed.
+func (s *Store) ChangeCollectorStatus(ctx context.Context, p Principal, collectorID, status, reason string) (replayed bool, err error) {
+	if !contracts.ValidUUID(collectorID) || (status != "active" && status != "suspended" && status != "revoked") || !validCode(reason) {
+		return false, fail(KindInvalid, "invalid_request")
 	}
 	now := s.now()
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var current string
 		err := tx.QueryRow(ctx, `SELECT status FROM collector WHERE id = $1 FOR UPDATE`, collectorID).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -298,7 +358,11 @@ func (s *Store) SetCollectorStatus(ctx context.Context, p Principal, collectorID
 		if err != nil {
 			return err
 		}
-		if current == "revoked" && status != "revoked" {
+		if current == status {
+			replayed = true
+			return nil
+		}
+		if current == "revoked" {
 			return fail(KindConflict, "collector_revoked")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE collector SET status = $2 WHERE id = $1`, collectorID, status); err != nil {
@@ -309,8 +373,9 @@ func (s *Store) SetCollectorStatus(ctx context.Context, p Principal, collectorID
 				return err
 			}
 		}
-		return audit(ctx, tx, now, p, "collector.status."+status, collectorID, "success")
+		return auditReason(ctx, tx, now, p, "collector.status."+status, collectorID, OutcomeAllowed, &reason)
 	})
+	return replayed, err
 }
 
 // Heartbeat records collector health. It never implies scan success.
@@ -594,7 +659,7 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 			VALUES ($1, 'project_scan', $2, 'pending', $3, $3) ON CONFLICT (kind, dedupe_key) DO NOTHING`, newUUID(), scanID, now); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, now, Principal{Kind: "collector", ID: collectorID}, "scan.seal", scanID, fin.Outcome); err != nil {
+		if err := audit(ctx, tx, now, Principal{Kind: "collector", ID: collectorID}, "scan.seal."+fin.Outcome, scanID, OutcomeAllowed); err != nil {
 			return err
 		}
 		ack = contracts.Ack{ResourceID: scanID}
@@ -608,4 +673,19 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 func (s *Store) ExpireOpenScans(ctx context.Context) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE scan SET state = 'expired' WHERE state = 'open' AND received_at <= $1`, s.now().Add(-OpenScanTTL))
 	return tag.RowsAffected(), err
+}
+
+func validCode(s string) bool { return contracts.ValidToken(s) }
+
+// validCodes accepts a non-nil list of at most 100 tokens.
+func validCodes(list []string) bool {
+	if list == nil || len(list) > 100 {
+		return false
+	}
+	for _, s := range list {
+		if !validCode(s) {
+			return false
+		}
+	}
+	return true
 }

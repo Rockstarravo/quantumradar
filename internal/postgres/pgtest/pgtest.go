@@ -22,6 +22,16 @@ import (
 // New creates a database, migrates it and drops it when the test ends.
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
+	pool := Empty(t)
+	if _, err := postgres.Migrate(context.Background(), pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return pool
+}
+
+// Empty creates an unmigrated database and drops it when the test ends.
+func Empty(t testing.TB) *pgxpool.Pool {
+	t.Helper()
 	base := os.Getenv("QR_TEST_DATABASE_URL")
 	if base == "" {
 		if os.Getenv("QR_REQUIRE_DATABASE") == "1" {
@@ -60,8 +70,5 @@ func New(t testing.TB) *pgxpool.Pool {
 			conn.Close(context.Background())
 		}
 	})
-	if _, err := postgres.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
 	return pool
 }

@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -208,4 +209,67 @@ func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
 		}
 	}
 	return st, nil
+}
+
+// AuditEvent is one audited decision as reported to administrators.
+type AuditEvent struct {
+	ID          string `json:"id"`
+	At          string `json:"at"`
+	PrincipalID string `json:"principalId"`
+	Action      string `json:"action"`
+	TargetID    string `json:"targetId"`
+	Outcome     string `json:"outcome"`
+	RequestID   string `json:"requestId"`
+}
+
+// AuditPage is one newest-first keyset page of audit events.
+type AuditPage struct {
+	Items      []AuditEvent `json:"items"`
+	NextCursor *string      `json:"nextCursor"`
+}
+
+// auditCursorLen is the event time in Unix microseconds and the event ID.
+const auditCursorLen = 8 + 16
+
+// ListAudit returns audit events newest first, starting after cursor.
+func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) (AuditPage, error) {
+	if limit < 1 || limit > MaxPageSize {
+		return AuditPage{}, fail(KindInvalid, "invalid_limit")
+	}
+	const cols = `SELECT id::text, at, principal_kind || ':' || principal_id, action, target_id, outcome, request_id::text FROM audit_event`
+	query := cols + ` ORDER BY at DESC, id DESC LIMIT $1`
+	args := []any{limit + 1}
+	if cursor != "" {
+		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		if err != nil || len(b) != auditCursorLen {
+			return AuditPage{}, fail(KindInvalid, "invalid_cursor")
+		}
+		at := time.UnixMicro(int64(binary.BigEndian.Uint64(b[:8]))).UTC()
+		query = cols + ` WHERE (at, id) < ($2, $3::uuid) ORDER BY at DESC, id DESC LIMIT $1`
+		args = append(args, at, uuidString(b[8:]))
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return AuditPage{}, err
+	}
+	defer rows.Close()
+	page := AuditPage{Items: []AuditEvent{}}
+	var lastAt time.Time
+	for rows.Next() {
+		var e AuditEvent
+		var at time.Time
+		if err := rows.Scan(&e.ID, &at, &e.PrincipalID, &e.Action, &e.TargetID, &e.Outcome, &e.RequestID); err != nil {
+			return AuditPage{}, err
+		}
+		if len(page.Items) == limit {
+			b := binary.BigEndian.AppendUint64(nil, uint64(lastAt.UnixMicro()))
+			next := base64.RawURLEncoding.EncodeToString(append(b, uuidBytes(page.Items[limit-1].ID)...))
+			page.NextCursor = &next
+			break
+		}
+		e.At = timestamp(at)
+		page.Items = append(page.Items, e)
+		lastAt = at
+	}
+	return page, rows.Err()
 }

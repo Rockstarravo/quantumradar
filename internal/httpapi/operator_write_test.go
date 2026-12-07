@@ -1,0 +1,257 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Rockstarravo/quantumradar/internal/httpapi"
+	"github.com/Rockstarravo/quantumradar/internal/identity"
+	"github.com/Rockstarravo/quantumradar/internal/identity/identitytest"
+	"github.com/Rockstarravo/quantumradar/internal/inventory"
+	"github.com/Rockstarravo/quantumradar/internal/oidc"
+	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
+)
+
+type writeEnv struct {
+	store *inventory.Store
+	srv   *httptest.Server
+}
+
+func newWriteEnv(t *testing.T) *writeEnv {
+	t.Helper()
+	pool := pgtest.New(t)
+	pki := identitytest.New(t)
+	issuer, err := identity.NewIssuer(pki.IntermediatePEM, pki.IntermediateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := inventory.New(pool, issuer, nil)
+	v := fakeVerifier{
+		"viewer":   {Subject: "viewer-1", Role: oidc.RoleViewer},
+		"analyst":  {Subject: "analyst-1", Role: oidc.RoleAnalyst},
+		"operator": {Subject: "operator-1", Role: oidc.RoleOperator},
+		"admin":    {Subject: "admin-1", Role: oidc.RoleAdministrator},
+		"odd":      {Subject: "CN=Some User,O=Example", Role: oidc.RoleOperator},
+		"long":     {Subject: strings.Repeat("s", 90), Role: oidc.RoleOperator},
+	}
+	srv := httptest.NewServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	t.Cleanup(srv.Close)
+	return &writeEnv{store: store, srv: srv}
+}
+
+func (e *writeEnv) do(t *testing.T, token, method, path, contentType, body string) reply {
+	t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, e.srv.URL+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("%s %s: non-JSON body: %v", method, path, err)
+	}
+	return reply{resp.StatusCode, resp.Header, out}
+}
+
+func (e *writeEnv) json(t *testing.T, token, method, path, body string) reply {
+	t.Helper()
+	return e.do(t, token, method, path, "application/json", body)
+}
+
+func expectAck(t *testing.T, r reply, status int, resource string, replayed bool) {
+	t.Helper()
+	if r.status != status || r.body["resourceId"] != resource || r.body["replayed"] != replayed || len(r.body) != 2 {
+		t.Fatalf("got %d %v, want %d ack %s replayed=%v", r.status, r.body, status, resource, replayed)
+	}
+}
+
+// auditEvents returns the newest audit events through the API as an administrator.
+func (e *writeEnv) auditEvents(t *testing.T, n int) []map[string]any {
+	t.Helper()
+	r := e.do(t, "admin", http.MethodGet, "/v1/audit?limit="+strconv.Itoa(n), "", "")
+	if r.status != http.StatusOK {
+		t.Fatalf("audit list: %d %v", r.status, r.body)
+	}
+	items := r.body["items"].([]any)
+	out := make([]map[string]any, len(items))
+	for i, it := range items {
+		out[i] = it.(map[string]any)
+	}
+	return out
+}
+
+const (
+	newAsset  = "aaaaaaaa-0000-4000-8000-0000000000a1"
+	assetBody = `{"kind":"host","namespace":"site","externalIdentity":"h-a1","displayHandle":"h-a1"}`
+)
+
+func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
+	e := newWriteEnv(t)
+	for _, token := range []string{"viewer", "analyst"} {
+		expectError(t, e.json(t, token, http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusForbidden, "forbidden")
+	}
+	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors", "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/audit", "", ""), http.StatusForbidden, "forbidden")
+	// A denied write never reaches the store.
+	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.status != http.StatusOK || r.body["expected"] != 0.0 {
+		t.Fatalf("asset registered by a denied write: %v", r.body)
+	}
+	// A denied plain read is not audited.
+	expectError(t, e.do(t, "nobody", http.MethodGet, "/v1/coverage", "", ""), http.StatusUnauthorized, "unauthenticated")
+
+	events := e.auditEvents(t, 10)
+	want := []string{
+		"operator:oidc:operator-1 audit.list none denied",
+		"operator:oidc:viewer-1 collector.list none denied",
+		"operator:oidc:analyst-1 asset.register " + newAsset + " denied",
+		"operator:oidc:viewer-1 asset.register " + newAsset + " denied",
+	}
+	if len(events) != len(want) {
+		t.Fatalf("audit events %v", events)
+	}
+	for i, ev := range events {
+		if got := ev["principalId"].(string) + " " + ev["action"].(string) + " " + ev["targetId"].(string) + " " + ev["outcome"].(string); got != want[i] {
+			t.Fatalf("event %d: %q, want %q", i, got, want[i])
+		}
+	}
+}
+
+func TestOperatorAssetAndScopeWrites(t *testing.T) {
+	e := newWriteEnv(t)
+	expectAck(t, e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusOK, newAsset, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusOK, newAsset, true)
+
+	conflict := e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, strings.Replace(assetBody, `"h-a1"}`, `"other"}`, 1))
+	expectError(t, conflict, http.StatusConflict, "asset_identity_conflict")
+	// The failed write is audited under the request ID the caller received.
+	ev := e.auditEvents(t, 1)[0]
+	if ev["outcome"] != "failed" || ev["action"] != "asset.register" || ev["requestId"] != conflict.body["requestId"] {
+		t.Fatalf("failed write audit: %v (response %v)", ev, conflict.body)
+	}
+
+	for _, body := range []string{
+		`{"kind":"host","namespace":"site","externalIdentity":"h","displayHandle":"h","extra":1}`,
+		`{"kind":"host","namespace":"site","externalIdentity":"h","displayHandle":"h","displayHandle":"x"}`,
+		`{"kind":"host","namespace":"site","externalIdentity":"h"}`,
+		`{"kind":"host","namespace":"two words","externalIdentity":"h","displayHandle":"h"}`,
+		`[]`,
+	} {
+		expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/aaaaaaaa-0000-4000-8000-0000000000a2", body), http.StatusBadRequest, "invalid_request")
+	}
+	expectError(t, e.do(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, "text/plain", assetBody), http.StatusBadRequest, "unsupported_media_type")
+	big := `{"kind":"host","namespace":"` + strings.Repeat("a", httpapi.MaxOperatorBodyBytes) + `"}`
+	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, big), http.StatusRequestEntityTooLarge, "payload_too_large")
+	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/not-a-uuid", assetBody), http.StatusBadRequest, "invalid_request")
+
+	scope := `{"revision":1,"selectorHandles":["root"],"detectors":["x509"],"freshnessHours":24}`
+	scopePath := "/v1/assets/" + newAsset + "/scopes/" + scopeID
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, scope), http.StatusOK, scopeID, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, scope), http.StatusOK, scopeID, true)
+	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/aaaaaaaa-0000-4000-8000-00000000ffff/scopes/"+scopeID, scope),
+		http.StatusNotFound, "asset_not_found")
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, `{"revision":1.5,"selectorHandles":[],"detectors":[],"freshnessHours":1}`),
+		http.StatusBadRequest, "invalid_request")
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, `{"revision":2,"selectorHandles":[],"detectors":[],"freshnessHours":8761}`),
+		http.StatusBadRequest, "invalid_request")
+	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.body["expected"] != 1.0 || r.body["unknown"] != 1.0 {
+		t.Fatalf("coverage after API registration: %v", r.body)
+	}
+}
+
+func TestOperatorEnrollmentAndFleetWrites(t *testing.T) {
+	e := newWriteEnv(t)
+	expectAck(t, e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusOK, newAsset, false)
+	enrollPath := "/v1/assets/" + newAsset + "/enrollments"
+
+	expectError(t, e.json(t, "operator", http.MethodPost, enrollPath, `{}`), http.StatusBadRequest, "unexpected_body")
+	grant := e.do(t, "operator", http.MethodPost, enrollPath, "", "")
+	if grant.status != http.StatusCreated || len(grant.body) != 3 || grant.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("grant: %d %v %v", grant.status, grant.body, grant.header)
+	}
+	if _, err := time.Parse(time.RFC3339, grant.body["expiresAt"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	enrollmentID := grant.body["enrollmentId"].(string)
+	expectAck(t, e.do(t, "operator", http.MethodDelete, enrollPath+"/"+enrollmentID, "", ""), http.StatusOK, enrollmentID, false)
+	expectAck(t, e.do(t, "operator", http.MethodDelete, enrollPath+"/"+enrollmentID, "", ""), http.StatusOK, enrollmentID, true)
+	expectError(t, e.do(t, "operator", http.MethodPost, "/v1/assets/aaaaaaaa-0000-4000-8000-00000000ffff/enrollments", "", ""),
+		http.StatusNotFound, "asset_not_found")
+
+	// Enroll a collector through the store and manage it through the API.
+	g, err := e.store.CreateEnrollment(context.Background(), inventory.Principal{Kind: "local_admin", ID: "test"}, newAsset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, csr := identitytest.CSR(t, nil)
+	cert, err := e.store.Enroll(context.Background(), []byte(`{"authorization":"`+g.Authorization+`","csr":`+jsonString(csr)+`,"version":"0.1.0"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cert.CollectorID
+	list := e.do(t, "operator", http.MethodGet, "/v1/collectors?limit=10", "", "")
+	if items, _ := list.body["items"].([]any); list.status != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != c {
+		t.Fatalf("collectors: %d %v", list.status, list.body)
+	}
+
+	statusPath := "/v1/collectors/" + c + "/status"
+	expectAck(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"suspended","reasonCode":"maintenance"}`), http.StatusOK, c, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"suspended","reasonCode":"maintenance"}`), http.StatusOK, c, true)
+	expectError(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"paused","reasonCode":"x"}`), http.StatusBadRequest, "invalid_request")
+	expectError(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"active"}`), http.StatusBadRequest, "invalid_request")
+
+	assignPath := "/v1/collectors/" + c + "/assignments/" + newAsset
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+	expectAck(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":"`+future+`"}`), http.StatusOK, newAsset, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":"`+future+`"}`), http.StatusOK, newAsset, true)
+	expectAck(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":null}`), http.StatusOK, newAsset, false)
+	expectError(t, e.json(t, "operator", http.MethodPut, assignPath, `{}`), http.StatusBadRequest, "invalid_request")
+	expectError(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":"2020-01-01T00:00:00Z"}`), http.StatusUnprocessableEntity, "assignment_expiry_past")
+	expectError(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":"tomorrow"}`), http.StatusBadRequest, "invalid_request")
+	expectAck(t, e.do(t, "operator", http.MethodDelete, assignPath, "", ""), http.StatusOK, newAsset, false)
+	expectAck(t, e.do(t, "operator", http.MethodDelete, assignPath, "", ""), http.StatusOK, newAsset, true)
+	expectAck(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"revoked","reasonCode":"retired"}`), http.StatusOK, c, false)
+	expectError(t, e.json(t, "operator", http.MethodPut, assignPath, `{"expiresAt":null}`), http.StatusConflict, "collector_revoked")
+
+	// A subject outside the token alphabet is recorded by digest.
+	expectAck(t, e.json(t, "odd", http.MethodPut, "/v1/assets/aaaaaaaa-0000-4000-8000-0000000000a3",
+		strings.Replace(assetBody, "h-a1", "h-a3", 2)), http.StatusOK, "aaaaaaaa-0000-4000-8000-0000000000a3", false)
+	ev := e.auditEvents(t, 1)[0]
+	if p := ev["principalId"].(string); !strings.HasPrefix(p, "operator:oidc-sha256:") || len(p) != len("operator:oidc-sha256:")+32 {
+		t.Fatalf("principal %q", p)
+	}
+	expectAck(t, e.json(t, "long", http.MethodPut, "/v1/assets/aaaaaaaa-0000-4000-8000-0000000000a3",
+		strings.Replace(assetBody, "h-a1", "h-a3", 2)), http.StatusOK, "aaaaaaaa-0000-4000-8000-0000000000a3", true)
+	if p := e.auditEvents(t, 1)[0]["principalId"].(string); len(p) > 96 {
+		t.Fatalf("listed principal exceeds 96 characters: %d", len(p))
+	}
+	for _, ev := range e.auditEvents(t, 100) {
+		for _, k := range []string{"id", "at", "principalId", "action", "targetId", "outcome", "requestId"} {
+			if s, _ := ev[k].(string); s == "" || bytes.ContainsAny([]byte(s), " /") {
+				t.Fatalf("audit field %s malformed in %v", k, ev)
+			}
+		}
+	}
+}
+
+func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }

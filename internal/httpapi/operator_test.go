@@ -30,7 +30,10 @@ func (f fakeVerifier) Verify(_ context.Context, raw string) (oidc.Principal, err
 	return oidc.Principal{}, oidc.ErrUnauthenticated
 }
 
+// fakeOperatorService implements the read routes; the embedded nil
+// interface makes any other call panic, which fails the test.
 type fakeOperatorService struct {
+	httpapi.OperatorService
 	calls  int
 	cursor string
 	limit  int

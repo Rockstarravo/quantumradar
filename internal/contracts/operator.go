@@ -1,0 +1,95 @@
+package contracts
+
+import "time"
+
+// AssetRequest registers an expected asset.
+type AssetRequest struct {
+	Kind             string `json:"kind"`
+	Namespace        string `json:"namespace"`
+	ExternalIdentity string `json:"externalIdentity"`
+	DisplayHandle    string `json:"displayHandle"`
+}
+
+// DecodeAsset strictly decodes and validates an asset registration.
+func DecodeAsset(data []byte) (AssetRequest, error) {
+	var v AssetRequest
+	if _, err := decode(data, []string{"kind", "namespace", "externalIdentity", "displayHandle"}, &v); err != nil {
+		return v, err
+	}
+	if !oneOf(v.Kind, "host", "repository") || !validToken(v.Namespace) || !validToken(v.ExternalIdentity) || !validToken(v.DisplayHandle) {
+		return v, invalid("asset fields out of bounds")
+	}
+	return v, nil
+}
+
+// ScopeRequest is one revision of an asset's expected scope.
+type ScopeRequest struct {
+	Revision        int64    `json:"revision"`
+	SelectorHandles []string `json:"selectorHandles"`
+	Detectors       []string `json:"detectors"`
+	FreshnessHours  int64    `json:"freshnessHours"`
+}
+
+func validTokens(list []string) bool {
+	if list == nil || len(list) > 100 {
+		return false
+	}
+	for _, s := range list {
+		if !validToken(s) {
+			return false
+		}
+	}
+	return true
+}
+
+// DecodeScope strictly decodes and validates a scope revision.
+func DecodeScope(data []byte) (ScopeRequest, error) {
+	var v ScopeRequest
+	if _, err := decode(data, []string{"revision", "selectorHandles", "detectors", "freshnessHours"}, &v); err != nil {
+		return v, err
+	}
+	if !inRange(v.Revision, 0, 100000000) || !validTokens(v.SelectorHandles) || !validTokens(v.Detectors) || !inRange(v.FreshnessHours, 0, 8760) {
+		return v, invalid("scope fields out of bounds")
+	}
+	return v, nil
+}
+
+// CollectorStatusRequest changes a collector's status.
+type CollectorStatusRequest struct {
+	Status     string `json:"status"`
+	ReasonCode string `json:"reasonCode"`
+}
+
+// DecodeCollectorStatus strictly decodes and validates a status change.
+func DecodeCollectorStatus(data []byte) (CollectorStatusRequest, error) {
+	var v CollectorStatusRequest
+	if _, err := decode(data, []string{"status", "reasonCode"}, &v); err != nil {
+		return v, err
+	}
+	if !oneOf(v.Status, "active", "suspended", "revoked") || !validToken(v.ReasonCode) {
+		return v, invalid("collector status fields out of bounds")
+	}
+	return v, nil
+}
+
+// AssignmentRequest sets how long a collector may scan an asset.
+type AssignmentRequest struct {
+	ExpiresAt *string `json:"expiresAt"`
+}
+
+// DecodeAssignment strictly decodes an assignment. It returns the parsed
+// expiry, nil for an open-ended assignment.
+func DecodeAssignment(data []byte) (*time.Time, error) {
+	var v AssignmentRequest
+	if _, err := decode(data, []string{"expiresAt"}, &v); err != nil {
+		return nil, err
+	}
+	if v.ExpiresAt == nil {
+		return nil, nil
+	}
+	t, ok := validTime(*v.ExpiresAt)
+	if !ok {
+		return nil, invalid("assignment expiry out of bounds")
+	}
+	return &t, nil
+}
