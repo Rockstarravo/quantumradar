@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -42,5 +43,60 @@ func TestMigrateRefusesNewerSchema(t *testing.T) {
 	}
 	if _, err := postgres.Migrate(ctx, pool); err == nil {
 		t.Fatal("migrated a database whose schema is newer than the binary")
+	}
+}
+
+// TestAuditMigrationNormalizesLegacyEvents seeds audit rows as the M3
+// slice 1-3 code wrote them and checks migration 0003 rewrites them.
+func TestAuditMigrationNormalizesLegacyEvents(t *testing.T) {
+	pool := pgtest.Empty(t)
+	ctx := context.Background()
+	if v, err := postgres.MigrateTo(ctx, pool, 2); err != nil || v != 2 {
+		t.Fatalf("migrate to 2: %d %v", v, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome) VALUES
+		('10000000-0000-4000-8000-000000000001', now(), 'local_admin', 'cli', 'asset.register', 'a', 'success'),
+		('10000000-0000-4000-8000-000000000002', now(), 'local_admin', 'cli', 'scope.revise', 'a/s', 'success'),
+		('10000000-0000-4000-8000-000000000003', now(), 'collector', 'c', 'scan.seal', 'x', 'partial'),
+		('10000000-0000-4000-8000-000000000004', now(), 'collector', 'c', 'scan.seal', 'y', 'failed')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, `SELECT action, target_id, outcome, request_id IS NOT NULL FROM audit_event ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var action, target, outcome string
+		var hasID bool
+		if err := rows.Scan(&action, &target, &outcome, &hasID); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s %v", action, target, outcome, hasID))
+	}
+	want := []string{
+		"asset.register a allowed true",
+		"scope.revise a:s allowed true",
+		"scan.seal.partial x allowed true",
+		"scan.seal.failed y allowed true",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome, request_id)
+		VALUES (gen_random_uuid(), now(), 'x', 'x', 'x', 'x', 'success', gen_random_uuid())`); err == nil {
+		t.Fatal("legacy outcome accepted after migration")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome)
+		VALUES (gen_random_uuid(), now(), 'x', 'x', 'x', 'x', 'allowed')`); err == nil {
+		t.Fatal("event without request ID accepted after migration")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_event (id, at, principal_kind, principal_id, action, target_id, outcome, request_id)
+		VALUES (gen_random_uuid(), now(), 'operator', 'oidc:Some User', 'x', 'x', 'allowed', gen_random_uuid())`); err == nil {
+		t.Fatal("principal outside the token pattern accepted")
 	}
 }

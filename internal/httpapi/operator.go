@@ -2,22 +2,37 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 )
 
-// OperatorService is the inventory behavior the operator API reads.
+// OperatorService is the inventory behavior the operator API uses.
 type OperatorService interface {
 	ListFindings(ctx context.Context, cursor string, limit int) (inventory.FindingPage, error)
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
+	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
+	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
+
+	RegisterAsset(ctx context.Context, p inventory.Principal, id string, in inventory.AssetInput) (bool, error)
+	ReviseScope(ctx context.Context, p inventory.Principal, assetID, scopeID string, in inventory.ScopeInput) (bool, error)
+	CreateEnrollment(ctx context.Context, p inventory.Principal, assetID string) (inventory.Grant, error)
+	RevokeEnrollment(ctx context.Context, p inventory.Principal, assetID, enrollmentID string) (bool, error)
+	ChangeCollectorStatus(ctx context.Context, p inventory.Principal, collectorID, status, reason string) (bool, error)
+	AssignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string, expiresAt *time.Time) (bool, error)
+	UnassignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string) (bool, error)
+	RecordAudit(ctx context.Context, p inventory.Principal, action, target, outcome string) error
 }
 
 // TokenVerifier authenticates operator bearer tokens.
@@ -39,9 +54,18 @@ type operatorHandler func(w http.ResponseWriter, r *http.Request, id string, p o
 func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.Logger) http.Handler {
 	a := &operatorAPI{svc: svc, verifier: verifier, logger: logger}
 	routes := http.NewServeMux()
-	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, a.listFindings))
-	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, a.coverage))
-	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, a.getScan))
+	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
+	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
+	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
+	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
+	routes.Handle("GET /v1/audit", a.require(oidc.RoleAdministrator, "audit.list", a.listAudit))
+	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
+	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
+	routes.Handle("POST /v1/assets/{assetId}/enrollments", a.require(oidc.RoleOperator, "enrollment.create", a.createEnrollment))
+	routes.Handle("DELETE /v1/assets/{assetId}/enrollments/{enrollmentId}", a.require(oidc.RoleOperator, "enrollment.revoke", a.revokeEnrollment))
+	routes.Handle("PUT /v1/collectors/{collectorId}/status", a.require(oidc.RoleOperator, "collector.status", a.changeCollectorStatus))
+	routes.Handle("PUT /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.set", a.assignCollector))
+	routes.Handle("DELETE /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.end", a.unassignCollector))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
 		p, ok := a.authenticate(w, r, id)
@@ -54,7 +78,8 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 			writeError(w, http.StatusNotFound, "not_found", id)
 			return
 		}
-		routes.ServeHTTP(w, r.WithContext(withOperator(r.Context(), id, p)))
+		ctx := inventory.WithRequestID(withOperator(r.Context(), id, p), id)
+		routes.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -99,8 +124,10 @@ func (a *operatorAPI) authenticate(w http.ResponseWriter, r *http.Request, id st
 	return p, true
 }
 
-// require enforces the route's minimum role after authentication.
-func (a *operatorAPI) require(min oidc.Role, next operatorHandler) http.Handler {
+// require enforces the route's minimum role after authentication. Denials
+// of audited actions (non-empty action) are themselves audited; denials of
+// plain reads are not, so a viewer cannot fill the audit trail by reading.
+func (a *operatorAPI) require(min oidc.Role, action string, next operatorHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		oc, ok := r.Context().Value(operatorKey{}).(operatorContext)
 		if !ok {
@@ -109,6 +136,9 @@ func (a *operatorAPI) require(min oidc.Role, next operatorHandler) http.Handler 
 			return
 		}
 		if oc.p.Role < min {
+			if action != "" {
+				a.record(r, oc.p, action, auditTarget(r), inventory.OutcomeDenied)
+			}
 			writeError(w, http.StatusForbidden, "forbidden", oc.id)
 			return
 		}
@@ -151,31 +181,16 @@ func contains(list []string, s string) bool {
 }
 
 func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
-	q, ok := query(r, "cursor", "limit")
+	cursor, limit, ok := page(w, r, id)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid_query", id)
 		return
 	}
-	limit := 50
-	if raw, set := q["limit"]; set {
-		n, err := strconv.Atoi(raw[0])
-		if err != nil || strconv.Itoa(n) != raw[0] || n < 1 || n > inventory.MaxPageSize {
-			writeError(w, http.StatusBadRequest, "invalid_limit", id)
-			return
-		}
-		limit = n
-	}
-	cursor := q.Get("cursor")
-	if _, set := q["cursor"]; set && (cursor == "" || len(cursor) > 512) {
-		writeError(w, http.StatusBadRequest, "invalid_cursor", id)
-		return
-	}
-	page, err := a.svc.ListFindings(r.Context(), cursor, limit)
+	out, err := a.svc.ListFindings(r.Context(), cursor, limit)
 	if err != nil {
 		a.fail(w, r, id, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *operatorAPI) coverage(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
@@ -202,4 +217,223 @@ func (a *operatorAPI) getScan(w http.ResponseWriter, r *http.Request, id string,
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// principal maps an authenticated operator to the audited principal. A
+// subject that is not a bounded token (Keycloak subjects are UUIDs) is
+// recorded by digest, so audit identifiers stay within their pattern.
+func principal(p oidc.Principal) inventory.Principal {
+	id := "oidc:" + p.Subject
+	// Listed as "operator:" + id, which must stay within 96 characters.
+	if !contracts.ValidToken(id) || len(id) > 80 {
+		sum := sha256.Sum256([]byte(p.Subject))
+		id = "oidc-sha256:" + hex.EncodeToString(sum[:16])
+	}
+	return inventory.Principal{Kind: "operator", ID: id}
+}
+
+// auditTarget names the resource of a request from its path values only,
+// joined like the store's targets; unknown or malformed values are replaced
+// so the target stays a bounded token.
+func auditTarget(r *http.Request) string {
+	var parts []string
+	for _, name := range []string{"collectorId", "assetId", "scopeId", "enrollmentId"} {
+		if v := r.PathValue(name); v != "" {
+			if !contracts.ValidUUID(v) {
+				v = "invalid"
+			}
+			parts = append(parts, v)
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ":")
+}
+
+// record writes a standalone audit event. A failure to record is logged by
+// request ID; the response is unchanged, since the decision already stands.
+func (a *operatorAPI) record(r *http.Request, p oidc.Principal, action, target, outcome string) {
+	if err := a.svc.RecordAudit(r.Context(), principal(p), action, target, outcome); err != nil {
+		oc, _ := r.Context().Value(operatorKey{}).(operatorContext)
+		a.logger.ErrorContext(r.Context(), "audit record failed", "requestId", oc.id, "action", action)
+	}
+}
+
+// MaxOperatorBodyBytes caps operator JSON request bodies.
+const MaxOperatorBodyBytes = 64 << 10
+
+func readOperatorBody(w http.ResponseWriter, r *http.Request, id string) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxOperatorBodyBytes)
+	return readBody(w, r, id)
+}
+
+// write runs an audited mutation. Its own transaction audits success; a
+// failure rolled that back, so the failure is recorded separately.
+func (a *operatorAPI) write(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal, action string,
+	status int, do func(inventory.Principal) (any, error)) {
+	out, err := do(principal(p))
+	if err != nil {
+		a.record(r, p, action, auditTarget(r), inventory.OutcomeFailed)
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, status, out)
+}
+
+func ack(resourceID string, replayed bool) contracts.Ack {
+	return contracts.Ack{ResourceID: resourceID, Replayed: replayed}
+}
+
+func (a *operatorAPI) registerAsset(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	body, ok := readOperatorBody(w, r, id)
+	if !ok {
+		return
+	}
+	a.write(w, r, id, p, "asset.register", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		in, err := contracts.DecodeAsset(body)
+		if err != nil {
+			return nil, err
+		}
+		assetID := r.PathValue("assetId")
+		replayed, err := a.svc.RegisterAsset(r.Context(), pr, assetID, inventory.AssetInput{
+			Kind: in.Kind, Namespace: in.Namespace, ExternalIdentity: in.ExternalIdentity, DisplayHandle: in.DisplayHandle})
+		return ack(assetID, replayed), err
+	})
+}
+
+func (a *operatorAPI) reviseScope(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	body, ok := readOperatorBody(w, r, id)
+	if !ok {
+		return
+	}
+	a.write(w, r, id, p, "scope.revise", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		in, err := contracts.DecodeScope(body)
+		if err != nil {
+			return nil, err
+		}
+		scopeID := r.PathValue("scopeId")
+		replayed, err := a.svc.ReviseScope(r.Context(), pr, r.PathValue("assetId"), scopeID, inventory.ScopeInput{
+			Revision: in.Revision, SelectorHandles: in.SelectorHandles, Detectors: in.Detectors,
+			FreshnessHours: int(in.FreshnessHours), Origin: "api"})
+		return ack(scopeID, replayed), err
+	})
+}
+
+// EnrollmentGrant returns a one-use authorization exactly once.
+type EnrollmentGrant struct {
+	EnrollmentID  string `json:"enrollmentId"`
+	Authorization string `json:"authorization"`
+	ExpiresAt     string `json:"expiresAt"`
+}
+
+func (a *operatorAPI) createEnrollment(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	// The request has no body; anything sent is rejected rather than ignored.
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, http.StatusBadRequest, "unexpected_body", id)
+		return
+	}
+	a.write(w, r, id, p, "enrollment.create", http.StatusCreated, func(pr inventory.Principal) (any, error) {
+		g, err := a.svc.CreateEnrollment(r.Context(), pr, r.PathValue("assetId"))
+		return EnrollmentGrant{EnrollmentID: g.EnrollmentID, Authorization: g.Authorization,
+			ExpiresAt: g.ExpiresAt.UTC().Format(time.RFC3339)}, err
+	})
+}
+
+func (a *operatorAPI) revokeEnrollment(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	a.write(w, r, id, p, "enrollment.revoke", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		enrollmentID := r.PathValue("enrollmentId")
+		replayed, err := a.svc.RevokeEnrollment(r.Context(), pr, r.PathValue("assetId"), enrollmentID)
+		return ack(enrollmentID, replayed), err
+	})
+}
+
+func (a *operatorAPI) changeCollectorStatus(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	body, ok := readOperatorBody(w, r, id)
+	if !ok {
+		return
+	}
+	a.write(w, r, id, p, "collector.status", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		in, err := contracts.DecodeCollectorStatus(body)
+		if err != nil {
+			return nil, err
+		}
+		collectorID := r.PathValue("collectorId")
+		replayed, err := a.svc.ChangeCollectorStatus(r.Context(), pr, collectorID, in.Status, in.ReasonCode)
+		return ack(collectorID, replayed), err
+	})
+}
+
+func (a *operatorAPI) assignCollector(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	body, ok := readOperatorBody(w, r, id)
+	if !ok {
+		return
+	}
+	a.write(w, r, id, p, "assignment.set", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		expiresAt, err := contracts.DecodeAssignment(body)
+		if err != nil {
+			return nil, err
+		}
+		assetID := r.PathValue("assetId")
+		replayed, err := a.svc.AssignCollector(r.Context(), pr, r.PathValue("collectorId"), assetID, expiresAt)
+		return ack(assetID, replayed), err
+	})
+}
+
+func (a *operatorAPI) unassignCollector(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	a.write(w, r, id, p, "assignment.end", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		assetID := r.PathValue("assetId")
+		replayed, err := a.svc.UnassignCollector(r.Context(), pr, r.PathValue("collectorId"), assetID)
+		return ack(assetID, replayed), err
+	})
+}
+
+// page parses the shared cursor and limit query parameters.
+func page(w http.ResponseWriter, r *http.Request, id string) (cursor string, limit int, ok bool) {
+	q, ok := query(r, "cursor", "limit")
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return "", 0, false
+	}
+	limit = 50
+	if raw, set := q["limit"]; set {
+		n, err := strconv.Atoi(raw[0])
+		if err != nil || strconv.Itoa(n) != raw[0] || n < 1 || n > inventory.MaxPageSize {
+			writeError(w, http.StatusBadRequest, "invalid_limit", id)
+			return "", 0, false
+		}
+		limit = n
+	}
+	cursor = q.Get("cursor")
+	if _, set := q["cursor"]; set && (cursor == "" || len(cursor) > 512) {
+		writeError(w, http.StatusBadRequest, "invalid_cursor", id)
+		return "", 0, false
+	}
+	return cursor, limit, true
+}
+
+func (a *operatorAPI) listCollectors(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	cursor, limit, ok := page(w, r, id)
+	if !ok {
+		return
+	}
+	out, err := a.svc.ListCollectors(r.Context(), cursor, limit)
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *operatorAPI) listAudit(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	cursor, limit, ok := page(w, r, id)
+	if !ok {
+		return
+	}
+	out, err := a.svc.ListAudit(r.Context(), cursor, limit)
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

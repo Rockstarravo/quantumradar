@@ -58,9 +58,21 @@ func loadMigrations() ([]migration, error) {
 // while holding a session advisory lock so only one process migrates.
 // It returns the schema version after migration.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	return MigrateTo(ctx, pool, 0)
+}
+
+// MigrateTo is Migrate stopping at version target; 0 means the latest.
+// Upgrade tests use it to seed data shaped by an older schema.
+func MigrateTo(ctx context.Context, pool *pgxpool.Pool, target int) (int, error) {
 	migrations, err := loadMigrations()
 	if err != nil {
 		return 0, err
+	}
+	if target < 0 || target > len(migrations) {
+		return 0, fmt.Errorf("unknown migration target %d", target)
+	}
+	if target > 0 {
+		migrations = migrations[:target]
 	}
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
@@ -79,8 +91,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	if err := conn.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM schema_migration").Scan(&current); err != nil {
 		return 0, err
 	}
-	if current > len(migrations) {
+	if current > len(migrations) && target == 0 {
 		return current, fmt.Errorf("database schema version %d is newer than this binary (%d)", current, len(migrations))
+	}
+	if current >= len(migrations) {
+		return current, nil
 	}
 	for _, m := range migrations[current:] {
 		err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {

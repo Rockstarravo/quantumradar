@@ -184,3 +184,57 @@ Known limits:
 - Not yet implemented: interactive browser login (authorization code with PKCE, secure HttpOnly session cookies, CSRF), operator write endpoints, the audit endpoint, per-principal `429` limits and per-asset authorization. The listed reads are available to any viewer.
 
 Remaining M3 work: browser login session and operator write endpoints (assets, scopes, enrollments, assignments, collector status) with audit; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.
+
+## M3 inventory and fleet — slice 4 (operator writes and audit)
+
+Slice 3 merged to `main` through #8. Slice 4 is on `m3-operator-writes`.
+
+- **Endpoints**: operators (`quantumradar-operator` or higher) can now:
+  - register assets and revise scopes;
+  - issue and revoke enrollments;
+  - change collector status, with a reason code;
+  - set and end collector assignments, optionally with an expiry;
+  - list collectors.
+
+  Administrators can list the audit trail. Writes return `{resourceId, replayed}`. Repeating an identical request is a no-op reported as `replayed: true`, so clients can retry safely; different content under the same identity is `409`. Request bodies use the same strict JSON decoding as the collector protocol, capped at 64 KiB. The enrollment request must have no body. Its response carries the one-use authorization once, with `Cache-Control: no-store`.
+- **Assignments**: an expiry must be in the future and is compared at the database's microsecond precision. Without that, resending the same expiry looked like a change; a test caught it. Reassigning after an assignment ended starts a new validity period. Revoked collectors and retired assets cannot be assigned. Scan starts already require an assignment valid at that time.
+- **Audit**:
+  - **Contents**: every event records the principal, action, target, outcome (`allowed`, `denied` or `failed`) and the HTTP request ID, which also appears in the error envelope.
+  - **What is recorded**:
+    - Successful writes are audited inside their own transaction.
+    - A write that fails is audited separately after its transaction rolls back.
+    - A role denial on a write, the collector list or the audit list is audited.
+    - Decided here: denied plain reads and unauthenticated requests are not audited, so a viewer or an anonymous caller cannot flood the trail.
+  - **Operator identity**: operators appear as `operator:oidc:<subject>`. Decided here: a subject that is not a bounded token, or would exceed the 96-character limit when listed, is recorded as a SHA-256 digest prefix.
+  - **Migration `0003`**:
+    - It moves the scan outcome out of the audit outcome (`scan.seal.<outcome>`, `allowed`) and maps `success` to `allowed`.
+    - It rewrites scope targets to `asset:scope` and gives older events a fresh request ID.
+    - It adds database checks on outcome and on identifier patterns, plus a reason-code column and a newest-first keyset index.
+    - An upgrade test seeds events in the old format and checks the rewrite.
+- **CLI**: `admin` commands now validate names as protocol tokens, as the API does. Display handles with spaces are rejected.
+
+Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15, Keycloak 26.8.2, Go 1.26.11:
+- `go vet ./...` and three shuffled race-enabled runs of the whole repository passed. CI also runs `govulncheck`.
+- HTTP integration tests against the real store cover:
+  - role denials, audited without reaching the store;
+  - replays, conflicts and strict bodies (unknown or duplicate keys, a missing key, a non-integer revision);
+  - media-type and size limits, and an enrollment request with a body;
+  - the assignment lifecycle and the revoked-collector conflict;
+  - failed writes audited under the request ID the caller received;
+  - digest principals for unusual or long subjects.
+- Mutation checks: each check below was removed in turn, and a test failed every time:
+  - role minimums on writes and on the audit list;
+  - denial and failure auditing, and request-ID propagation;
+  - the 64 KiB cap and the empty enrollment body;
+  - subject digesting;
+  - the enrollment asset match, revoking a consumed enrollment, past expiries and assigning a revoked collector;
+  - expired assignments not counting as active, idempotent unassignment, and exclusive cursors.
+
+  Removing subject digesting showed that the database accepted malformed principals, so the database checks were added. One test was strengthened: reassignment must reset the validity start. One flaky test was fixed: it depended on sub-microsecond rounding.
+- End to end with real Keycloak tokens: an operator service account registered an asset, added a scope and issued an enrollment, and was refused the audit list. After the account was granted the administrator role, the audit list showed all four events, including the denial, under `operator:oidc:<Keycloak subject>`.
+
+Known limits:
+- No interactive browser login yet: authorization code with PKCE, session cookies and CSRF protection. API clients use bearer tokens.
+- No per-principal `429` limits, no per-asset authorization and no audit retention job yet.
+
+Remaining M3 work: browser login session; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.

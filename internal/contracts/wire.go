@@ -306,3 +306,7 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 	}
 	return v, d, nil
 }
+
+// ValidToken reports whether s is a bounded protocol token: 1 to 96
+// characters from [A-Za-z0-9_.:-].
+func ValidToken(s string) bool { return validToken(s) }
