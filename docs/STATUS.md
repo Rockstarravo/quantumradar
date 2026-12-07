@@ -85,3 +85,18 @@ The standalone collector now reuses one restricted certificate process for up to
 The reproducible [mixed benchmark](../testdata/host/resource_benchmark.py) visits exactly 10,000 files totaling 1 GiB logical size, with 1,000 byte-distinct certificate inputs, four additional file candidates, and a selected process mapping libcrypto. After bounded retry, 10 unconstrained and 10 CPU-pinned stress scans completed. Unconstrained CPU ranged from 0.83 to 1.13 cores. Three strict benchmark runs pinned to one permitted Linux CPU completed in 0.296–0.363 s at 0.972–0.974 cores with a conservative aggregate RSS upper bound of 42,900 KiB. The workspace has a two-core quota and an 8 GiB memory limit. The exact 2 vCPU/4 GiB reference profile and consistent one-core performance for the default invocation remain unverified. The one-core-pinned profile passes the measured thresholds.
 
 Native Linux arm64 [run 47624984272](https://github.com/Rockstarravo/quantumradar/actions/runs/47624984272) passed dependency verification, three shuffled race-enabled runs, Go vet and a build at `f4215026b627f35143864faf5244da7af3b0bb33`, including the worker retry changes.
+
+## M2 source scanner
+
+Commit `e2981724397660c3126be0b376867cc93e52a2f3` on `verify/m2-source-compose` adds the offline source scanner (`cmd/scanner`, `internal/discovery/source`). It scans one immutable Git commit, never the working tree, and skips symlinks. It reports Go standard-library imports and static calls from the Go AST, Python `hashlib`/`ssl`/`cryptography` imports and calls from a bounded Python AST helper, and Java JCA/JCE `getInstance` calls from a bounded Java parser. It also reports literal dependencies from `go.mod`, `requirements.txt`, `pyproject.toml`, Maven POM and declarative Gradle files, and recognized nginx, OpenSSH and OpenSSL config directives. Evidence separates imports, static calls, manifests and configs, and marks test paths and test-scoped dependencies. Locators are scan-scoped keyed opaque identifiers, and raw source, file names and dependency versions stay out of the report. The scanner does not run repository code, build tools or dependency resolution.
+
+Labeled synthetic slices with 30 positives and 30 negatives each passed for Go and Python static calls, Java call syntax, five manifest formats and three config dialects. These are synthetic fixture slices, not repository-wide recall measurements.
+
+[Run 47672826466](https://github.com/Rockstarravo/quantumradar/actions/runs/47672826466) passed on hosted Ubuntu 24.04 arm64. It built the scanner image and ran it in Compose with `network_mode: none`, a read-only root filesystem, all capabilities dropped and an unprivileged user. It scanned a nine-file synthetic commit and returned twelve expected sanitized findings with no synthetic marker, file name or version strings in the output.
+
+2026-12-07 re-verification of the same commit on Linux amd64 passed Go vet, a shuffled test run and three shuffled race-enabled runs. Statement coverage was 70.7% for the source package and 70.0% for the scanner command. Coverage for the sandbox package reads 0.0% because its restriction test runs in a subprocess that cannot write Go coverage files.
+
+Open items:
+- Owner review of the M2 exit criteria, and of PR #2, which is still open. `main` still contains only the V1 baseline docs. M0, M1 and M2 exist only on the stacked `docs/m0-engineering-architecture` → `verify/m1-linux-arm64` → `verify/m2-source-compose` branches.
+- The scanner image needs Python 3 and a JDK at runtime for the AST helpers. The Compose reference image bundles both.
+- M3 inventory and fleet work depends on the open identity decisions: the IdP and private CA (ADR 003). No M3 code has been started.
