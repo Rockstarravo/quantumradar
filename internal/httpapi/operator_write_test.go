@@ -43,7 +43,7 @@ func newWriteEnv(t *testing.T) *writeEnv {
 		"odd":      {Subject: "CN=Some User,O=Example", Role: oidc.RoleOperator},
 		"long":     {Subject: strings.Repeat("s", 90), Role: oidc.RoleOperator},
 	}
-	srv := httptest.NewServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	srv := httptest.NewServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil)))
 	t.Cleanup(srv.Close)
 	return &writeEnv{store: store, srv: srv}
 }

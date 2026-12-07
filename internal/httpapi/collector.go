@@ -20,6 +20,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
+	"github.com/Rockstarravo/quantumradar/internal/ratelimit"
 )
 
 // MaxBodyBytes caps managed JSON request bodies.
@@ -29,6 +30,7 @@ const MaxBodyBytes = 1 << 20
 type Service interface {
 	Enroll(ctx context.Context, body []byte) (contracts.Certificate, error)
 	Authenticate(ctx context.Context, peer identity.Peer) (string, error)
+	Renew(ctx context.Context, peer identity.Peer, body []byte) (contracts.Certificate, error)
 	Heartbeat(ctx context.Context, collectorID string, body []byte) (contracts.Ack, error)
 	StartScan(ctx context.Context, collectorID, scanID string, body []byte) (contracts.Ack, error)
 	PutBatch(ctx context.Context, collectorID, scanID string, sequence int, body []byte) (contracts.Ack, error)
@@ -36,8 +38,9 @@ type Service interface {
 }
 
 type api struct {
-	svc    Service
-	logger *slog.Logger
+	svc     Service
+	logger  *slog.Logger
+	limiter *ratelimit.Limiter
 }
 
 func requestID() string {
@@ -107,11 +110,15 @@ func readBody(w http.ResponseWriter, r *http.Request, id string) ([]byte, bool) 
 }
 
 // EnrollmentHandler serves POST /v1/collectors/enroll.
-func EnrollmentHandler(svc Service, logger *slog.Logger) http.Handler {
+func EnrollmentHandler(svc Service, logger *slog.Logger, limits Limits) http.Handler {
 	a := &api{svc: svc, logger: logger}
+	limiter := mustLimiter(limits.Enrollment, "enrollment")
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/collectors/enroll", func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
+		if !allowSource(w, r, limiter, id) {
+			return
+		}
 		body, ok := readBody(w, r, id)
 		if !ok {
 			return
@@ -142,6 +149,10 @@ func (a *api) authenticated(next collectorHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", id)
 			return
 		}
+		// Keyed by the chain-verified certificate, before any database work.
+		if !allow(w, a.limiter, peer.IssuerID+"/"+peer.Serial, id) {
+			return
+		}
 		collectorID, err := a.svc.Authenticate(r.Context(), peer)
 		if err != nil {
 			a.fail(w, r, id, err)
@@ -164,9 +175,20 @@ func (a *api) ack(w http.ResponseWriter, r *http.Request, id string, ack contrac
 }
 
 // CollectorHandler serves the mTLS collector routes.
-func CollectorHandler(svc Service, logger *slog.Logger) http.Handler {
-	a := &api{svc: svc, logger: logger}
+func CollectorHandler(svc Service, logger *slog.Logger, limits Limits) http.Handler {
+	a := &api{svc: svc, logger: logger, limiter: mustLimiter(limits.Collector, "collector")}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/collector/certificate", a.authenticated(func(w http.ResponseWriter, r *http.Request, id, _ string, body []byte) {
+		// authenticated already verified this chain; renewal is bound to
+		// the presenting certificate itself, not just the collector.
+		peer, _ := identity.PeerFromChain(r.TLS.VerifiedChains[0])
+		cert, err := a.svc.Renew(r.Context(), peer, body)
+		if err != nil {
+			a.fail(w, r, id, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, cert)
+	}))
 	mux.HandleFunc("POST /v1/collector/heartbeat", a.authenticated(func(w http.ResponseWriter, r *http.Request, id, collectorID string, body []byte) {
 		ack, err := a.svc.Heartbeat(r.Context(), collectorID, body)
 		a.ack(w, r, id, ack, err)

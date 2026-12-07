@@ -238,3 +238,45 @@ Known limits:
 - No per-principal `429` limits, no per-asset authorization and no audit retention job yet.
 
 Remaining M3 work: browser login session; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.
+
+## M3 inventory and fleet — slice 5 (certificate renewal and rate limits)
+
+Slice 4 merged to `main` through #9. Slice 5 is on `m3-renewal-limits`.
+
+- **Renewal** (`POST /v1/collector/certificate`, migration `0004`):
+  - **Proof of possession**: the collector calls over mutual TLS with its current certificate and sends a CSR for a new key. Renewal is bound to the presenting certificate, not just the collector.
+  - **Window**: renewal opens at half the certificate's lifetime (3.5 days for the 7-day certificates). Earlier calls get `409 renewal_too_early`. Reusing the current key is `422 renewal_key_reused`.
+  - **Retries**: once a certificate has a successor, a retry with the same new key returns the same successor; a different key is `409 renewal_key_mismatch`. The presenting row is locked, and a unique index allows one successor per certificate, so concurrent renewals issue exactly one.
+  - **Overlap**: the old certificate keeps working for at most one hour after renewal. The first request made with the successor revokes the old certificate at once.
+  - **Refusals**: suspended collectors get `403 collector_inactive`; revoked, expired and unknown certificates get `401`, so an expired identity must re-enroll. Revoking a collector revokes every certificate it holds, including renewed ones. Each renewal is audited as `collector.renew`; retries are not.
+- **Rate limits** (`internal/ratelimit`): token buckets per key, answering `429 rate_limited` with `Retry-After` in whole seconds. Limited requests are not audited, so a flood cannot become audit writes.
+
+  | Listener | Key | Sustained | Burst | Checked |
+  |---|---|---|---|---|
+  | Enrollment | source address | 1 per 5 s | 10 | before the body is read |
+  | Collector | presenting certificate | 10/s | 50 | after chain verification, before any database work |
+  | Operator | source address | 20/s | 100 | before the bearer token is verified |
+  | Operator | token subject | 10/s | 50 | after verification |
+
+  - **Source address**: the connection's address only; forwarded headers are never consulted. IPv6 addresses are keyed by their `/64`, since one host commonly controls a whole `/64`.
+  - **Memory**: each limiter tracks at most 10,000 keys. When it is full, fully refilled keys are swept, at most once a second; keys that still do not fit share one overflow bucket. A flood of new addresses cannot grow memory or spend the budget of addresses already tracked.
+  - **Fail closed**: each handler panics at construction if its limiter is missing, so no listener can start unlimited.
+  - Budgets are fixed defaults for now; they are not yet configurable.
+
+Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `go vet ./...` and shuffled race-enabled runs of the whole repository passed.
+- Store tests cover the renewal window, retry and key mismatch, the overlap ending at one hour or at first successor use, a successor renewing in turn, CSR bounds (8192 accepted, 8193 rejected), suspended, revoked and expired refusals, collector revocation reaching renewed certificates, and 16 simultaneous renewals issuing one successor.
+- An HTTP test renews over real mutual TLS, retries, uses the successor and is then refused with the old certificate on its open connection.
+- HTTP tests check each limit, that a source over budget reaches neither token verification nor the store, that subject budgets span a subject's tokens, and that refill restores access.
+- Mutation checks: each check below was removed in turn, and a test failed every time:
+  - the renewal window, key reuse, key mismatch, collector status, usability check, audit, successor-use revocation and the `201` status;
+  - every limiter placement and key, `Retry-After`, the missing-limiter panic, the overflow bucket, the refill cap, the sweep and its throttle, IPv4 unmapping, the `/64` prefix and the limiter lock.
+
+  Two tests were strengthened this way: the concurrent-renewal test now releases all requests at once, and the sweep test now separates throttled from unthrottled sweeps. Removing the row lock is caught only in some runs: the unique index still keeps one successor, and the lock turns the losing requests' database errors into clean answers. Moving the overlap boundary by under a microsecond is not detectable, since the database stores microseconds.
+- The server binary answered the 11th enrollment attempt from one address with `429` and `Retry-After: 5`.
+
+Known limits:
+- No interactive browser login, per-asset authorization or audit retention job yet.
+- Rate-limit budgets are not configurable, and limits are per server process, not shared between replicas.
+
+Remaining M3 work: browser login session; plans; collector and scanner uploaders with keyed locators and renewal; and the load and zero-false-removal exit gates on the reference profile.

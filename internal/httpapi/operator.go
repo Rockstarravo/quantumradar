@@ -15,6 +15,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
+	"github.com/Rockstarravo/quantumradar/internal/ratelimit"
 )
 
 // OperatorService is the inventory behavior the operator API uses.
@@ -44,6 +45,8 @@ type operatorAPI struct {
 	svc      OperatorService
 	verifier TokenVerifier
 	logger   *slog.Logger
+	source   *ratelimit.Limiter
+	subject  *ratelimit.Limiter
 }
 
 type operatorHandler func(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal)
@@ -51,8 +54,9 @@ type operatorHandler func(w http.ResponseWriter, r *http.Request, id string, p o
 // OperatorHandler serves the operator read API. Every request, including
 // one for an unknown route, is authenticated before it is routed, so
 // unauthenticated callers learn nothing about the route table.
-func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.Logger) http.Handler {
-	a := &operatorAPI{svc: svc, verifier: verifier, logger: logger}
+func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.Logger, limits Limits) http.Handler {
+	a := &operatorAPI{svc: svc, verifier: verifier, logger: logger,
+		source: mustLimiter(limits.OperatorSource, "operator source"), subject: mustLimiter(limits.OperatorSubject, "operator subject")}
 	routes := http.NewServeMux()
 	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
@@ -68,8 +72,13 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("DELETE /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.end", a.unassignCollector))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
+		// The source budget bounds token verification work; the subject
+		// budget follows the operator across addresses.
+		if !allowSource(w, r, a.source, id) {
+			return
+		}
 		p, ok := a.authenticate(w, r, id)
-		if !ok {
+		if !ok || !allow(w, a.subject, p.Subject, id) {
 			return
 		}
 		// Handler only resolves the route; ServeHTTP below sets path values

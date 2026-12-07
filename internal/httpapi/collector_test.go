@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +29,27 @@ const (
 	scanID  = "cccccccc-0000-4000-8000-000000000001"
 )
 
+// skewClock is a wall clock the test can move forward; the store and the
+// collector listener's certificate verification both read it.
+type skewClock struct {
+	mu     sync.Mutex
+	offset time.Duration
+}
+
+func (c *skewClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Add(c.offset)
+}
+
+func (c *skewClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offset += d
+}
+
 type env struct {
+	clock     *skewClock
 	store     *inventory.Store
 	pki       *identitytest.PKI
 	enroll    *httptest.Server
@@ -37,20 +58,28 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWithLimits(t, httpapi.DefaultLimits)
+}
+
+func newEnvWithLimits(t *testing.T, limitsFor func(now func() time.Time) httpapi.Limits) *env {
+	t.Helper()
 	pool := pgtest.New(t)
 	pki := identitytest.New(t)
 	issuer, err := identity.NewIssuer(pki.IntermediatePEM, pki.IntermediateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := inventory.New(pool, issuer, nil)
+	clock := &skewClock{}
+	store := inventory.New(pool, issuer, clock.now)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	enroll := httptest.NewUnstartedServer(httpapi.EnrollmentHandler(store, logger))
+	limits := limitsFor(clock.now)
+	enroll := httptest.NewUnstartedServer(httpapi.EnrollmentHandler(store, logger, limits))
 	enroll.TLS = httpapi.EnrollmentTLS(pki.ServerCert)
 	enroll.StartTLS()
 	t.Cleanup(enroll.Close)
-	collector := httptest.NewUnstartedServer(httpapi.CollectorHandler(store, logger))
+	collector := httptest.NewUnstartedServer(httpapi.CollectorHandler(store, logger, limits))
 	collector.TLS = httpapi.CollectorTLS(pki.ServerCert, pki.RootPool)
+	collector.TLS.Time = clock.now
 	collector.StartTLS()
 	t.Cleanup(collector.Close)
 
@@ -62,7 +91,7 @@ func newEnv(t *testing.T) *env {
 	if err := store.PutScope(ctx, admin, assetID, scopeID, inventory.ScopeInput{Revision: 1, SelectorHandles: []string{"root"}, Detectors: []string{"x509"}, FreshnessHours: 24, Origin: "manual"}); err != nil {
 		t.Fatal(err)
 	}
-	return &env{store: store, pki: pki, enroll: enroll, collector: collector}
+	return &env{clock: clock, store: store, pki: pki, enroll: enroll, collector: collector}
 }
 
 func (e *env) client(certs ...tls.Certificate) *http.Client {
@@ -238,5 +267,52 @@ func TestCollectorRequestHygiene(t *testing.T) {
 	}
 	if r := do(t, e.client(), "POST", e.enroll.URL+"/v1/collectors/enroll", `{"authorization":"x","csr":"y","version":"1"}`); r.status != 422 || errorCode(t, r) != "csr_rejected" {
 		t.Fatalf("bad CSR: %d %s", r.status, r.body)
+	}
+}
+
+func TestCertificateRenewalOverMutualTLS(t *testing.T) {
+	e := newEnv(t)
+	old, collectorID := e.enrollOverHTTP(t)
+	url := e.collector.URL + "/v1/collector/certificate"
+	heartbeat := e.collector.URL + "/v1/collector/heartbeat"
+	const beat = `{"version":"0.1.0","capabilities":[],"spoolBytes":0,"lastScanId":null}`
+	key, csr := identitytest.CSR(t, nil)
+	body, _ := json.Marshal(map[string]string{"csr": csr})
+
+	if r := do(t, old, "POST", url, string(body)); r.status != http.StatusConflict || errorCode(t, r) != "renewal_too_early" {
+		t.Fatalf("early renewal: %d %s", r.status, r.body)
+	}
+	if r := do(t, old, "POST", url, `{"csr":"x","extra":1}`); r.status != http.StatusBadRequest || errorCode(t, r) != "invalid_request" {
+		t.Fatalf("malformed renewal: %d %s", r.status, r.body)
+	}
+	if r := do(t, e.client(), "POST", e.enroll.URL+"/v1/collector/certificate", string(body)); r.status != http.StatusNotFound {
+		t.Fatalf("renewal on the enrollment listener: %d %s", r.status, r.body)
+	}
+
+	e.clock.advance(identity.CertificateValidity / 2)
+	r := do(t, old, "POST", url, string(body))
+	if r.status != http.StatusCreated {
+		t.Fatalf("renewal: %d %s", r.status, r.body)
+	}
+	var cert contracts.Certificate
+	if err := json.Unmarshal(r.body, &cert); err != nil || cert.CollectorID != collectorID {
+		t.Fatalf("renewed certificate %s: %v", r.body, err)
+	}
+	if again := do(t, old, "POST", url, string(body)); again.status != http.StatusCreated || !bytes.Equal(again.body, r.body) {
+		t.Fatalf("renewal retry: %d %s", again.status, again.body)
+	}
+
+	// The old certificate keeps working until the successor is used.
+	if r := do(t, old, "POST", heartbeat, beat); r.status != http.StatusOK {
+		t.Fatalf("old certificate during overlap: %d %s", r.status, r.body)
+	}
+	next := e.client(identitytest.ClientCertificate(t, key, cert.CertificateChain))
+	if r := do(t, next, "POST", heartbeat, beat); r.status != http.StatusOK {
+		t.Fatalf("successor: %d %s", r.status, r.body)
+	}
+	// Identity is checked per request, so the old client's open connection
+	// is refused too.
+	if r := do(t, old, "POST", heartbeat, beat); r.status != http.StatusUnauthorized || errorCode(t, r) != "unauthenticated" {
+		t.Fatalf("old certificate after successor use: %d %s", r.status, r.body)
 	}
 }
