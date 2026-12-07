@@ -1,0 +1,40 @@
+name: Collector native Linux arm64
+
+on:
+  push:
+    branches: [verify/m1-linux-arm64]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collector-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Confirm native architecture
+        run: |
+          test "$(uname -m)" = aarch64
+          test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = linux/arm64
+      - name: Verify collector and seccomp
+        run: |
+          go mod verify
+          go test -race -shuffle=on -count=3 ./...
+          go vet ./...
+          go build -o "$RUNNER_TEMP/collector" ./cmd/collector
+      - name: Verify the bounded collector resource profile
+        run: |
+          cpu="$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=4G -- \
+            /usr/bin/python3 "$GITHUB_WORKSPACE/testdata/host/resource_benchmark.py" \
+            "$RUNNER_TEMP/collector" --cpu "$cpu"
