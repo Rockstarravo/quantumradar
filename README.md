@@ -29,4 +29,11 @@ export QR_DATABASE_URL=postgres://...
 ./server serve -issuer-chain issuer.pem -issuer-key issuer.key -tls-cert server.pem -tls-key server.key -client-ca root.pem
 ```
 
+Run one or more workers next to the server to turn sealed scans into findings. Workers also expire abandoned scans and mark unseen findings stale:
+
+```sh
+go build -o worker ./cmd/worker
+./worker   # uses QR_DATABASE_URL
+```
+
 `issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. See the engineering status for what M3 still lacks.

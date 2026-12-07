@@ -18,8 +18,8 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Decision | M0 recommendation | Dependency |
 | --- | --- | --- |
 | Stack, support and evidence scope | ADRs 001/002; Linux first, Go/Java/Python static detection; adopt tested capability slices | M1 |
-| Identity and operating boundary | ADR 003; one installation per administrative boundary, site OIDC and private CA, scoped mTLS. **Approved 2026-12-07:** built-in issuer signs collector certificates from an operator-provided intermediate (root offline); operator login targets Keycloak specifically | M3 |
-| Inventory and contracts | Approve sequenced ingestion, generation-fenced reconciliation and wire/schema boundaries | M1 wire envelope; M3 persistence |
+| Identity and operating boundary | ADR 003; one installation per administrative boundary, site OIDC and private CA, scoped mTLS. **Approved 2026-12-07:** built-in issuer signs collector certificates from an operator-provided intermediate (root offline); operator login targets Keycloak specifically. **Approved 2026-12-07 (go-ahead on recommendations):** current Keycloak release, bundled in the development Compose file, roles from a configurable claim defaulting to `realm_access.roles` | M3 |
+| Inventory and contracts | Approve sequenced ingestion, generation-fenced reconciliation and wire/schema boundaries. **Approved 2026-12-07:** managed collectors derive stable per-asset locators with a keyed hash under a collector-held secret, so locators stay stable across scans without exposing paths | M1 wire envelope; M3 persistence |
 | Knowledge trust and licensing | ADR 004; approve publisher key roles, assign custodians, resolve official rules license; retain existing MIT text | M4 |
 | Deployment, privacy and target profile | ADR 005; Compose as reference, approve retention and benchmark/restore gates | M1 collector budget; M3 operational profile |
 | Export compatibility | Confirm pinned CycloneDX schema and evidence mapping at M5 design checkpoint | M5 |
@@ -126,3 +126,26 @@ Not yet built or verified in M3:
 - **Collector protocol gaps:** certificate renewal, declarative plans, request rate limiting (429), receipt tombstones after retention purge, and the coverage endpoint.
 - **Clients:** the host collector and source scanner do not yet upload. They emit scan-scoped locators and `name@version` detector identifiers. The wire needs stable per-asset locators and separate `detector`/`detectorVersion` tokens, which the uploader must produce.
 - **M3 exit criteria:** the load target (100 collectors, 1M seeded observations, 1k observations/s for 30 minutes on 4 vCPU/16 GiB with p95 ACK under 500 ms) and the zero-false-removal reconciliation tests are not started.
+
+## M3 inventory and fleet — slice 2 (projection into findings)
+
+Slice 1 merged to `main` through #6. Slice 2 is on `m3-projection`.
+
+- **Durable jobs** (`internal/jobs`): workers claim jobs with `FOR UPDATE SKIP LOCKED` and a time-bounded lease. Each claim increments a fencing token. Completing or deferring a job succeeds only while the worker's token is current, inside the same transaction as the work, so a worker whose lease lapsed cannot commit anything. Failed runs back off exponentially from 5 s to at most 10 minutes. Abandoned leases count as attempts, and a job fails after 10 attempts with a bounded diagnostic code.
+- **Findings** (migration `0002`): a finding is one fingerprint within an asset scope. Fingerprint v1 hashes the detector, artifact kind, stable locator, evidence type and, for multi-valued artifacts, the identity fact: library for packages, libraries and manifests; algorithm or library for config and source. It excludes observation time and mutable facts. Mutable facts form a separate digest, so a rotated key size is `changed` rather than a new finding. `first_seen` and `last_seen` use the server's sealing time, not collector clocks. Indexes on the finding side of the observation foreign keys keep future retention purges from scanning findings.
+- **Projection** (`internal/inventory/projection.go`): sealed scans are applied per asset scope in strict generation order, under a row lock on a projection cursor. A scan waits while an earlier generation is still open or sealed but unprojected. Expired scans are skipped. Every sealed outcome contributes positive evidence. A finding moves to `confirmed_removed` only when three conditions hold: a `complete` `full` scan of the same scope revision did not see it, and that scan's coverage for the finding's detector was complete. Partial, failed and incremental runs, runs that do not cover the detector, and runs after a scope revision change never remove findings. A removed finding that reappears returns as `new`. Each scan is one set-based statement plus a removal update, so no per-observation round trips occur. A deferring job is rescheduled inside the projection transaction, so its predecessor always pulls it forward when it finishes. Without that, a race left successors idle for the full deferral; the concurrent-worker test caught it.
+- **Staleness**: a periodic sweep marks active findings `stale` when they have not been seen within their scope's `freshnessHours` (0 disables). Because it is time based, it also covers scopes that stopped scanning. The next sighting clears it.
+- **Worker** (`cmd/worker`): drains projection jobs and sleeps when idle. Every 5 minutes it expires abandoned scans and sweeps staleness. Logs carry no evidence values. Several workers can run at once.
+- **CI**: the PostgreSQL workflow now also runs on pull requests to `main` and on `m3-*` branches. It uses `pull_request` with read-only permissions and no persisted credentials.
+
+Verification on 2026-12-07, Linux amd64, PostgreSQL 16.15:
+- Three shuffled race-enabled runs passed. Coverage: inventory 80.4%, jobs 77.3%, worker command 48.8%.
+- Tests cover lifecycle transitions; partial, failed, incremental, uncovered-detector and scope-revision cases that must not remove findings; out-of-order sealing; successor pull-forward; expiry of an open predecessor unblocking projection; a stale lease rolling back a projection entirely; four concurrent workers converging on the same result as serial order with no clock help; and the staleness window.
+- A binary smoke test ran the server and worker with `curl` uploads over mTLS. Two scans produced `new`, then `changed` and `confirmed_removed`, and both jobs finished `done`.
+
+Known limits:
+- An open scan blocks projection for its asset scope until it is sealed or expires after 7 days. Only collectors assigned to that asset can open scans, so the delay is bounded, but an abandoned scan delays findings for that scope.
+- After a scope revision change, findings from the old revision can only go `stale`, never `confirmed_removed`, until they are seen again.
+- Status reflects the latest transition only. Per-finding history is the observation trail.
+
+Remaining M3 work: Keycloak operator API, including findings and coverage reads; certificate renewal, plans and 429 limits; collector and scanner uploaders with keyed locators; and the load and zero-false-removal exit gates on the reference profile.
