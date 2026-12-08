@@ -28,53 +28,6 @@ flowchart LR
 5. Operators register expected assets independently of scanning. Coverage for an asset is derived from authorized scope, scan outcome, completeness and freshness. Inventory, assessment and coverage remain independently queryable. Exports use a consistent bounded snapshot and validate the versioned CBOM mapping before release.
 6. The knowledge publisher releases inert data independently of binaries. The verifier activates a validated compatible ruleset and durably requests reassessment. Publisher access is outbound only and carries no discovery data.
 
-## As built (M3 in progress)
-
-What runs today and how it connects. Dashed boxes are planned M3 work, not yet built. The proposal above remains the target.
-
-```mermaid
-flowchart LR
-  subgraph Host["Each scanned Linux host"]
-    POL[Local policy file<br/>root-owned, selector to root and excludes]
-    C[Collector<br/>scan, enroll, managed-run]
-    ST[(State dir 0700<br/>credentials.pem, locator.key)]
-    SB[Sandboxed parser workers<br/>seccomp, no network]
-    POL --> C
-    C <--> ST
-    C --> SB
-  end
-  subgraph Server["Server process, rate limited"]
-    EN[":8443 Enrollment<br/>TLS, one-time token"]
-    CA[":9443 Collector API<br/>mTLS: plans, heartbeat,<br/>upload, renewal"]
-    OP[":10443 Operator API<br/>OIDC bearer, BFF login,<br/>CSRF, audit"]
-    IS[Built-in certificate issuer]
-    EN --> IS
-    CA --> IS
-  end
-  KC[Keycloak 26.8.2<br/>roles operator, admin]
-  U[Operators<br/>browser or API client]
-  ADM[server admin CLI]
-  PG[(PostgreSQL 16<br/>assets, scopes, collectors, certs,<br/>scans, batches, findings, jobs, audit)]
-  W[Worker<br/>projection jobs with lease and fencing,<br/>expire open scans, mark stale]
-  C -->|enroll| EN
-  C <-->|mTLS| CA
-  U -->|HTTPS| OP
-  U -->|login PKCE| KC
-  KC -->|tokens, JWKS| OP
-  EN --> PG
-  CA --> PG
-  OP --> PG
-  ADM --> PG
-  W <--> PG
-  UI[Web UI]:::planned -.-> OP
-  SP[Collector spool]:::planned -.-> CA
-  GS[Git scanner upload]:::planned -.-> CA
-  EX[CBOM export]:::planned -.-> OP
-  classDef planned stroke-dasharray: 5 5,fill:#f8f9fa
-```
-
-Data path: the collector fetches its plans, intersects them with local policy, scans, then uploads start, numbered batches and finalize. Finalize seals the scan and queues a projection job. The worker projects the sealed scan into findings. It removes a finding only after a complete, full scan with known coverage of the same scope revision.
-
 ## Proposed repository structure
 
 | Path | Responsibility and allowed dependencies |
