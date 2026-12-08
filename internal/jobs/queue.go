@@ -22,6 +22,10 @@ const (
 // ErrLeaseLost reports that another worker now owns the job.
 var ErrLeaseLost = errors.New("job lease lost")
 
+// ErrExhausted reports that Retry recorded the job's last allowed attempt
+// and marked it failed. The job stays failed until an operator retries it.
+var ErrExhausted = errors.New("job attempts exhausted")
+
 // Queue claims and settles jobs.
 type Queue struct {
 	pool *pgxpool.Pool
@@ -134,14 +138,18 @@ func Backoff(attempts int) time.Duration {
 }
 
 // Retry records a failed execution with a bounded diagnostic code and
-// schedules a retry with exponential backoff, or fails the job permanently
-// after MaxAttempts.
+// schedules a retry with exponential backoff, or, after MaxAttempts, fails
+// the job permanently and returns ErrExhausted.
 func (q *Queue) Retry(ctx context.Context, l *Lease, code string) error {
 	attempts := l.Attempts + 1
 	state := "pending"
 	if attempts >= MaxAttempts {
 		state = "failed"
 	}
-	return q.settle(ctx, l, `UPDATE job SET state = $3, attempts = $4, lease_until = NULL, next_attempt_at = $5, diagnostic_code = $6
+	err := q.settle(ctx, l, `UPDATE job SET state = $3, attempts = $4, lease_until = NULL, next_attempt_at = $5, diagnostic_code = $6
 		WHERE id = $1 AND fencing = $2 AND state = 'leased'`, state, attempts, q.now().Add(Backoff(attempts)), code)
+	if err == nil && state == "failed" {
+		return ErrExhausted
+	}
+	return err
 }

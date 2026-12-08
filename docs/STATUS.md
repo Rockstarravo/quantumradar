@@ -523,4 +523,41 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
   - deferring delivery after rejection turned out to be a no-op, so the rule was simplified to defer after any failure.
 - Decided, not done: the spool trusts the state directory's owner, as the rest of the collector does. Anyone who can write it can also use the collector's key, so the digests guard against damage, not against that user.
 
+## Review findings: assignments, signing keys, removal and projection
+
+Owner review on 2026-12-08 raised four high-severity findings. Work is on `m3-assignment-writes`, one commit per finding.
+
+- **Authorization: scan writes after an assignment ends.** Batches and finalizations checked only scan ownership, so a scan opened before an assignment ended stayed writable.
+  - Every scan write now needs, inside its transaction, an assignment that has covered the scan without a break since it was opened, on an asset that is not retired. Otherwise it gets 403 `asset_not_assigned`.
+  - The assignment and asset rows are share-locked, so a concurrent unassignment waits for the write or is seen by it.
+  - A later assignment does not revive the scan. Exact replays of steps already accepted are still answered.
+- **Authentication: withdrawn OIDC signing keys stayed trusted.** A key ID found in the cache never caused a refresh.
+  - A key set is now trusted for at most five minutes and then refetched (still at most once per ten seconds), so a withdrawn key stops verifying within five minutes.
+  - If Keycloak cannot be reached, the last good set serves for at most an hour after it was fetched; after that, requests get `503`.
+  - A known key in a stale set does not wait behind a fetch already in flight, within that hour.
+- **Evidence integrity: removal from incomplete or incompatible coverage.** Skipped and unsupported eligible units counted as complete coverage, and removal matched the detector by name only.
+  - The server now confirms a removal only when the detector's eligible count is known and every eligible unit was visited.
+  - It also requires the coverage unit's detector version to equal the version of the finding's last observation.
+  - A finding from another version is never confirmed removed by that run; it goes stale by freshness instead. The host collector already marks any unsupported file as a partial run, so complete runs keep removing as before.
+- **Availability: one failed projection stalled its scope.** A scan whose projection job used its last attempt stayed sealed and unapplied, and later generations deferred behind it forever.
+  - Such a predecessor is now passed over like an expired scan: it is never applied, and a later complete scan still decides removals from its own coverage.
+  - It is visible: the worker logs its scan ID, `GET /v1/scans/{scanId}` gains `projection` (`pending`, `projected` or `failed`), and `GET /v1/coverage` gains `projectionFailed`. Both are documented in the OpenAPI file.
+  - `server admin retry-projection -scan UUID` queues it again, audited. If successors were applied meanwhile, it is kept as late input and does not rewrite newer state.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed. Coverage across packages is 84.6%, against a floor of 83.0%.
+- New tests:
+  - assignment expiry and unassignment during an open scan, with no revival by a later assignment, an extension that does not interrupt, and replays still answered;
+  - an unassignment held open in another transaction, which the write waits for and then honours;
+  - a retired asset;
+  - a key withdrawn at the issuer while tokens keep naming it;
+  - the outage limit and recovery;
+  - stale keys and fetches in flight;
+  - skipped, unsupported and other-version coverage that must not remove, and compatible coverage that must;
+  - a projection exhausted through the queue, and a poison scan that fails for real, after which successors are applied correctly; then retry as late input, retry before successors, and the audit record;
+  - the worker's log line, which names the scan and not the cause;
+  - the admin command.
+- Mutation checks: 25 targeted changes were applied one at a time; 24 are caught. Three gaps were closed with tests along the way: waiting behind a fetch in flight, the stale limit while a fetch is in flight, and a re-check that saves a duplicate fetch. The one survivor was an equivalent condition in the failed-projection count, and it was removed.
+- Not run end to end with the real binaries: each fix is in server-side logic that the store, verifier and command tests exercise against the real PostgreSQL schema.
+
 Remaining M3 work: the UI; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.

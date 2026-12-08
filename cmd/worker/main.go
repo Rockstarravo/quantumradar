@@ -82,9 +82,7 @@ func work(ctx context.Context, store *inventory.Store, q *jobs.Queue, cfg config
 			nextMaintenance = now.Add(cfg.maintenance)
 		}
 		worked, err := store.ProjectNext(ctx, q)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			logger.Error("projection failed; job scheduled for retry")
-		}
+		logProjection(logger, err)
 		if worked {
 			continue
 		}
@@ -92,5 +90,18 @@ func work(ctx context.Context, store *inventory.Store, q *jobs.Queue, cfg config
 		case <-ctx.Done():
 		case <-time.After(cfg.poll):
 		}
+	}
+}
+
+// logProjection reports a projection error with bounded fields only. A
+// permanent failure names its scan, so an operator can retry it.
+func logProjection(logger *slog.Logger, err error) {
+	var failed *inventory.ProjectionFailedError
+	switch {
+	case errors.As(err, &failed):
+		logger.Error("projection failed permanently; later scans of its scope go on without it until an operator retries it",
+			"scan", failed.ScanID)
+	case err != nil && !errors.Is(err, context.Canceled):
+		logger.Error("projection failed; job scheduled for retry")
 	}
 }

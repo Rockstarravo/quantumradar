@@ -64,6 +64,8 @@ go build -o worker ./cmd/worker
 ./worker   # uses QR_DATABASE_URL
 ```
 
+A scan whose projection fails ten times is left unapplied and does not hold back later scans of its scope: they are applied without it, and a later complete scan still decides removals from its own coverage. The worker logs the scan's ID. `GET /v1/scans/{scanId}` reports `"projection": "failed"`, and `GET /v1/coverage` counts such scans in `projectionFailed`. Once the cause is fixed, `./server admin retry-projection -scan <uuid>` queues it again. If later scans were applied meanwhile, it is kept as late input and does not rewrite newer state.
+
 ### Operator API (Keycloak)
 
 The operator listener starts when the OIDC flags are given. It serves `GET /v1/findings`, `GET /v1/coverage` and `GET /v1/scans/{scanId}` to callers with a Keycloak access token whose realm roles include `quantumradar-viewer` or a higher role:
@@ -75,6 +77,8 @@ The operator listener starts when the OIDC flags are given. It serves `GET /v1/f
   -oidc-jwks-url https://localhost:8843/realms/quantumradar/protocol/openid-connect/certs \
   -oidc-ca keycloak-ca.pem   # only if Keycloak uses a private CA; listens on :10443
 ```
+
+Signing keys are fetched from the key set URL and trusted for at most five minutes before being fetched again, at most once every ten seconds. A key Keycloak withdraws stops verifying within five minutes. If Keycloak cannot be reached, the last key set keeps working for up to an hour after it was fetched; after that, requests get `503` until Keycloak answers again.
 
 With `quantumradar-operator`, callers can also manage the fleet: `PUT /v1/assets/{id}`, `PUT /v1/assets/{id}/scopes/{scopeId}`, `POST` and `DELETE` on `/v1/assets/{id}/enrollments`, `PUT /v1/collectors/{id}/status`, `PUT` and `DELETE` on `/v1/collectors/{id}/assignments/{assetId}`, and `GET /v1/collectors`. `quantumradar-administrator` adds `GET /v1/audit`. Every write is audited under the caller's identity and request ID, including denied and failed attempts. Asset names, selector handles and detectors are tokens of up to 96 characters from `A-Z a-z 0-9 _ . : -`; the `admin` commands follow the same rule.
 

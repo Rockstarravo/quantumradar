@@ -37,6 +37,7 @@ const usage = `usage:
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
   server admin create-enrollment -asset UUID
   server admin collector-status -collector UUID -status active|suspended|revoked
+  server admin retry-projection -scan UUID
 
 The database URL may also come from QR_DATABASE_URL. Admin commands act as
 the local_admin principal and are audited. The operator listener starts only
@@ -331,6 +332,7 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 	display := fs.String("display", "", "")
 	asset := fs.String("asset", "", "")
 	scope := fs.String("scope", "", "")
+	scan := fs.String("scan", "", "")
 	revision := fs.Int64("revision", -1, "")
 	detectors := fs.String("detectors", "", "")
 	selectors := fs.String("selectors", "", "")
@@ -363,6 +365,8 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 	case "collector-status":
 		err = store.SetCollectorStatus(ctx, principal, *collector, *status)
+	case "retry-projection":
+		err = store.RetryProjection(ctx, principal, *scan)
 	default:
 		return usageError("unknown admin command")
 	}
