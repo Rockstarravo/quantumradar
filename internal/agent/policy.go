@@ -100,6 +100,12 @@ const (
 	SkipMultipleSelectors    = "multiple_selectors_unsupported"
 	SkipSelectorNotPermitted = "selector_not_permitted"
 	SkipDetectorUnsupported  = "detector_unsupported"
+	// SkipSpooled: an earlier scan of the same scope revision is still
+	// waiting in the spool; scanning again would only queue a duplicate.
+	SkipSpooled = "spooled"
+	// SkipSpoolFull: the spool is at its limit; new scans pause until it
+	// drains.
+	SkipSpoolFull = "spool_full"
 )
 
 // Resolve intersects a plan with the policy: the plan must be due, name

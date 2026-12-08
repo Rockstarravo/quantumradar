@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
@@ -89,6 +91,12 @@ func (f *fault) wrap(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusTooManyRequests)
 		case "503":
 			w.WriteHeader(http.StatusServiceUnavailable)
+		case "400":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"invalid_request","requestId":"r"}`))
+		case "500":
+			w.WriteHeader(http.StatusInternalServerError)
 		case "":
 			next.ServeHTTP(w, r)
 		default:
@@ -98,6 +106,7 @@ func (f *fault) wrap(next http.Handler) http.Handler {
 }
 
 type env struct {
+	pool      *pgxpool.Pool
 	clock     *clock
 	store     *inventory.Store
 	pki       *identitytest.PKI
@@ -143,7 +152,7 @@ func newEnv(t *testing.T) *env {
 		Sleep:  func(_ context.Context, d time.Duration) error { sleeps = append(sleeps, d); return nil },
 		Jitter: func(d time.Duration) time.Duration { return d },
 	}
-	return &env{clock: c, store: store, pki: pki, enroll: enroll, collector: collector, faults: faults, sleeps: &sleeps, retry: retry}
+	return &env{pool: pool, clock: c, store: store, pki: pki, enroll: enroll, collector: collector, faults: faults, sleeps: &sleeps, retry: retry}
 }
 
 func newState(t *testing.T) *State {
@@ -320,7 +329,7 @@ func TestRetriesAreBounded(t *testing.T) {
 	_, c := e.enrolled(t)
 	c.t.retry.Attempts = 3
 	e.faults.queue("/heartbeat", "503", "503", "503", "503")
-	err := c.Heartbeat(context.Background(), nil, nil)
+	err := c.Heartbeat(context.Background(), nil, 0, nil)
 	if err == nil || !strings.Contains(err.Error(), "gave up after 3 attempts") {
 		t.Fatalf("bounded retry: %v", err)
 	}
@@ -359,8 +368,12 @@ func TestRenewalAtHalfLifeRecoversALostAnswer(t *testing.T) {
 	// After the overlap the old certificate is dead; the client must be
 	// using the new one.
 	e.clock.advance(inventory.RenewalOverlap + time.Minute)
-	if err := c.Heartbeat(context.Background(), []string{"x509:1"}, nil); err != nil {
+	if err := c.Heartbeat(context.Background(), []string{"x509:1"}, 4096, nil); err != nil {
 		t.Fatalf("heartbeat on renewed certificate: %v", err)
+	}
+	var spoolBytes int64
+	if err := e.pool.QueryRow(context.Background(), `SELECT spool_bytes FROM collector WHERE id = $1`, c.CollectorID()).Scan(&spoolBytes); err != nil || spoolBytes != 4096 {
+		t.Fatalf("heartbeat spool bytes %d: %v", spoolBytes, err)
 	}
 }
 
