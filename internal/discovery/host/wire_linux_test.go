@@ -243,8 +243,14 @@ func TestWireUnattributableProblems(t *testing.T) {
 
 	r := complete()
 	r.Traversal.Excluded = 3
-	if w := r.Wire(wireTime); w.Outcome != "complete" || !slices.Equal(w.Omissions, []string{"excluded"}) {
-		t.Fatalf("operator exclusions are not a coverage gap: %+v", w)
+	w := r.Wire(wireTime)
+	if w.Outcome != "partial" || !slices.Equal(w.Omissions, []string{"excluded"}) {
+		t.Fatalf("an exclusion must make the scan partial: %+v", w)
+	}
+	for _, u := range w.Coverage {
+		if u.Eligible != nil {
+			t.Fatalf("an exclusion must leave %s coverage unknown: %+v", u.Detector, u)
+		}
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +22,11 @@ import (
 
 // uploadHostScan runs a real host scan of root and uploads it as one full
 // scan of scope revision 2, then projects it.
-func (f *fixture) uploadHostScan(t *testing.T, collectorID, root string, key [32]byte, maxObservations int) host.WireScan {
+func (f *fixture) uploadHostScan(t *testing.T, collectorID, root string, key [32]byte, maxObservations int, exclude ...string) host.WireScan {
 	t.Helper()
 	ctx := context.Background()
-	report, err := host.ScanWithKey(ctx, root, host.Limits{MaxEntries: 100, MaxDepth: 4}, 1<<20, maxObservations, host.CryptoParsers{}, key)
+	limits := host.Limits{MaxEntries: 100, MaxDepth: 4, Exclude: func(path string) bool { return slices.Contains(exclude, path) }}
+	report, err := host.ScanWithKey(ctx, root, limits, 1<<20, maxObservations, host.CryptoParsers{}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +117,19 @@ func TestHostScansNeverRemoveWhatTheyDidNotCover(t *testing.T) {
 		for _, s := range statuses {
 			if s == "confirmed_removed" {
 				t.Fatalf("partial scan removed a %s finding", d)
+			}
+		}
+	}
+
+	// Excluding a file is not evidence that it is gone: nothing is removed,
+	// not even the finding that really disappeared.
+	if w := f.uploadHostScan(t, collector, root, key, 100, "sshd_config"); w.Outcome != "partial" {
+		t.Fatalf("scan with an exclusion should be partial: %+v", w)
+	}
+	for d, statuses := range statusesByDetector(t, f) {
+		for _, s := range statuses {
+			if s == "confirmed_removed" {
+				t.Fatalf("scan with an exclusion removed a %s finding", d)
 			}
 		}
 	}

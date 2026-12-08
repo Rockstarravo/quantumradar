@@ -44,9 +44,11 @@ func (r ScanReport) Wire(observedAt time.Time) WireScan {
 	}
 
 	// Problems the walk cannot attribute to one detector leave every file
-	// detector's eligible count unknown.
+	// detector's eligible count unknown. Exclusions count too: the server
+	// cannot tell an excluded file from a deleted one, so a scan that
+	// skipped part of its root must not let findings there be removed.
 	unknown := r.Outcome == "failed" || r.Cancelled || r.Traversal.Inaccessible > 0 || r.Traversal.Skipped > 0 ||
-		r.Traversal.BudgetExhausted || r.Unattributed > 0
+		r.Traversal.Excluded > 0 || r.Traversal.BudgetExhausted || r.Unattributed > 0
 	for _, name := range FileDetectors {
 		d := r.Detectors[name]
 		if d == nil {
@@ -89,10 +91,8 @@ func (r ScanReport) Wire(observedAt time.Time) WireScan {
 				out.Outcome = "partial"
 			}
 		}
-		for _, o := range out.Omissions {
-			if o != "excluded" {
-				out.Outcome = "partial"
-			}
+		if len(out.Omissions) > 0 {
+			out.Outcome = "partial"
 		}
 	}
 	return out
