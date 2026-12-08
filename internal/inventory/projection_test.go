@@ -421,3 +421,131 @@ func TestRemovalNeedsCompleteCompatibleCoverage(t *testing.T) {
 	f.drain(t)
 	expectFindings(t, f.findings(t), map[string]string{"x509/a": "present", "x509/b": "confirmed_removed"})
 }
+
+// exhaust fails a scan's projection job through the queue until it is
+// marked failed, as repeated errors would.
+func (f *fixture) exhaust(t *testing.T, scanID string) {
+	t.Helper()
+	ctx := context.Background()
+	q := f.queue()
+	for range jobs.MaxAttempts + 1 {
+		lease, err := q.Claim(ctx, inventory.ProjectJob, time.Minute)
+		must(t, err)
+		if lease == nil {
+			break
+		}
+		if lease.Key != scanID {
+			t.Fatalf("claimed %s, want %s", lease.Key, scanID)
+		}
+		if err := q.Retry(ctx, lease, "projection_error"); err != nil && !errors.Is(err, jobs.ErrExhausted) {
+			t.Fatal(err)
+		}
+		f.clock.advance(jobs.Backoff(jobs.MaxAttempts))
+	}
+	var state string
+	must(t, f.pool.QueryRow(ctx, `SELECT state FROM job WHERE dedupe_key = $1`, scanID).Scan(&state))
+	if state != "failed" {
+		t.Fatalf("job state %s", state)
+	}
+}
+
+func TestFailedProjectionIsVisibleAndDoesNotStallSuccessors(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c, _ := f.enroll(t, hostAsset)
+	f.scan(t, c, scanSpec{seen: []sighting{cert("a", "RSA", 2048), cert("b", "RSA", 2048)}})
+	f.drain(t)
+
+	// Generation 2 sees a new certificate c, but its projection fails for good.
+	failed := f.scan(t, c, scanSpec{outcome: "partial", seen: []sighting{cert("a", "RSA", 2048), cert("c", "RSA", 2048)}})
+	f.exhaust(t, failed)
+	st, err := f.store.GetScan(ctx, failed)
+	must(t, err)
+	if st.Projection == nil || *st.Projection != "failed" || st.ProjectedAt != nil {
+		t.Fatalf("failed projection status %+v", st)
+	}
+	cov, err := f.store.Coverage(ctx)
+	must(t, err)
+	if cov.ProjectionFailed != 1 {
+		t.Fatalf("coverage %+v", cov)
+	}
+
+	// Generation 3 is not held back, and its complete coverage still
+	// decides removals correctly without the failed scan.
+	next := f.scan(t, c, scanSpec{seen: []sighting{cert("a", "RSA", 2048)}})
+	f.drain(t)
+	expectFindings(t, f.findings(t), map[string]string{"x509/a": "present", "x509/b": "confirmed_removed"})
+	if st, err := f.store.GetScan(ctx, next); err != nil || st.Projection == nil || *st.Projection != "projected" {
+		t.Fatalf("successor %+v %v", st, err)
+	}
+
+	// An operator retry applies it only as late input: newer state stands.
+	wantCode(t, f.store.RetryProjection(ctx, admin, "99999999-0000-4000-8000-00000000ffff"), inventory.KindNotFound, "projection_not_failed")
+	wantCode(t, f.store.RetryProjection(ctx, admin, "not-a-uuid"), inventory.KindNotFound, "projection_not_failed")
+	wantCode(t, f.store.RetryProjection(ctx, admin, next), inventory.KindNotFound, "projection_not_failed")
+	must(t, f.store.RetryProjection(ctx, admin, failed))
+	f.drain(t)
+	expectFindings(t, f.findings(t), map[string]string{"x509/a": "present", "x509/b": "confirmed_removed"})
+	st, err = f.store.GetScan(ctx, failed)
+	must(t, err)
+	if st.Projection == nil || *st.Projection != "projected" || st.ProjectedAt == nil {
+		t.Fatalf("retried projection status %+v", st)
+	}
+	cov, err = f.store.Coverage(ctx)
+	must(t, err)
+	if cov.ProjectionFailed != 0 {
+		t.Fatalf("coverage after retry %+v", cov)
+	}
+	var audited int
+	must(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_event WHERE action = 'projection.retry' AND target_id = $1`, failed).Scan(&audited))
+	if audited != 1 {
+		t.Fatalf("retry audited %d times", audited)
+	}
+}
+
+// A retry before any successor projected restores the normal order.
+func TestRetriedProjectionKeepsGenerationOrder(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c, _ := f.enroll(t, hostAsset)
+	failed := f.scan(t, c, scanSpec{seen: []sighting{cert("a", "RSA", 2048)}})
+	f.exhaust(t, failed)
+	must(t, f.store.RetryProjection(ctx, admin, failed))
+	f.scan(t, c, scanSpec{outcome: "partial", seen: []sighting{cert("b", "RSA", 2048)}})
+	f.drain(t)
+	expectFindings(t, f.findings(t), map[string]string{"x509/a": "new", "x509/b": "new"})
+}
+
+// A scan whose projection keeps failing reports a permanent failure on its
+// last attempt, and its successor then goes through.
+func TestPoisonScanFailsPermanentlyAndSuccessorProjects(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c, _ := f.enroll(t, hostAsset)
+	poison := f.scan(t, c, scanSpec{seen: []sighting{cert("a", "RSA", 2048)}})
+	_, err := f.pool.Exec(ctx, `UPDATE scan SET coverage = '{}'::jsonb WHERE id = $1`, poison)
+	must(t, err)
+	next := f.scan(t, c, scanSpec{outcome: "partial", seen: []sighting{cert("b", "RSA", 2048)}})
+	q := f.queue()
+	var permanent *inventory.ProjectionFailedError
+	for i := 0; i < 100 && permanent == nil; i++ {
+		_, err := f.store.ProjectNext(ctx, q)
+		switch {
+		case errors.As(err, &permanent):
+		case err != nil:
+			f.clock.advance(jobs.Backoff(jobs.MaxAttempts))
+		default:
+			f.clock.advance(time.Minute)
+		}
+	}
+	if permanent == nil || permanent.ScanID != poison || errors.Unwrap(permanent) == nil {
+		t.Fatalf("no permanent failure for the poison scan: %v", permanent)
+	}
+	f.drain(t)
+	f.clock.advance(time.Minute)
+	f.drain(t)
+	expectFindings(t, f.findings(t), map[string]string{"x509/b": "new"})
+	if st, err := f.store.GetScan(ctx, next); err != nil || *st.Projection != "projected" {
+		t.Fatalf("successor %+v %v", st, err)
+	}
+}

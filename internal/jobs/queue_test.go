@@ -150,8 +150,9 @@ func TestDeferRetryAndExhaustion(t *testing.T) {
 		if err != nil || l == nil {
 			t.Fatalf("attempt %d: %v %v", i, l, err)
 		}
-		if err := q.Retry(ctx, l, "boom"); err != nil {
-			t.Fatal(err)
+		err = q.Retry(ctx, l, "boom")
+		if last := i == jobs.MaxAttempts; last != errors.Is(err, jobs.ErrExhausted) || (!last && err != nil) {
+			t.Fatalf("attempt %d: %v", i, err)
 		}
 		if s, _, _ := state(t, pool, "d"); s == "failed" {
 			if i != jobs.MaxAttempts {

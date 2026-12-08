@@ -36,12 +36,51 @@ func (s *Store) ProjectNext(ctx context.Context, q *jobs.Queue) (bool, error) {
 	case errors.Is(err, jobs.ErrLeaseLost):
 		return true, nil // another worker owns it now; nothing was committed
 	case err != nil:
-		if retryErr := q.Retry(ctx, lease, "projection_error"); retryErr != nil && !errors.Is(retryErr, jobs.ErrLeaseLost) {
+		retryErr := q.Retry(ctx, lease, "projection_error")
+		if errors.Is(retryErr, jobs.ErrExhausted) {
+			return true, &ProjectionFailedError{ScanID: lease.Key, Cause: err}
+		}
+		if retryErr != nil && !errors.Is(retryErr, jobs.ErrLeaseLost) {
 			return true, retryErr
 		}
 		return true, err
 	}
 	return true, nil
+}
+
+// ProjectionFailedError reports that a scan's projection used its last
+// attempt. The scan is left unapplied, later generations of its scope go
+// on without it, and an operator can retry it with RetryProjection.
+type ProjectionFailedError struct {
+	ScanID string
+	Cause  error
+}
+
+func (e *ProjectionFailedError) Error() string {
+	return "projection of scan " + e.ScanID + " failed permanently: " + e.Cause.Error()
+}
+
+func (e *ProjectionFailedError) Unwrap() error { return e.Cause }
+
+// RetryProjection returns a permanently failed projection to the queue with
+// fresh attempts. If later generations were applied meanwhile, the scan is
+// then kept as late input and does not rewrite newer state.
+func (s *Store) RetryProjection(ctx context.Context, p Principal, scanID string) error {
+	if !contracts.ValidUUID(scanID) {
+		return fail(KindNotFound, "projection_not_failed")
+	}
+	now := s.now()
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE job SET state = 'pending', attempts = 0, lease_until = NULL, next_attempt_at = $3,
+			diagnostic_code = 'operator_retry' WHERE kind = $1 AND dedupe_key = $2 AND state = 'failed'`, ProjectJob, scanID, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return fail(KindNotFound, "projection_not_failed")
+		}
+		return audit(ctx, tx, now, p, "projection.retry", scanID, OutcomeAllowed)
+	})
 }
 
 // coveredDetectors lists the detectors, with their versions, whose coverage
@@ -99,12 +138,17 @@ func (s *Store) project(ctx context.Context, lease *jobs.Lease) error {
 			}
 			return lease.Complete(ctx, tx)
 		}
+		// A sealed predecessor whose projection failed permanently is passed
+		// over like an expired one: never applied, so it cannot hold the
+		// scope back, and a later complete scan decides removals from its
+		// own coverage. The failure stays visible until an operator retries.
 		var openBefore, sealedBefore bool
 		if err := tx.QueryRow(ctx, `SELECT
-				coalesce(bool_or(state = 'open'), false),
-				coalesce(bool_or(state = 'sealed' AND projected_at IS NULL), false)
-			FROM scan WHERE asset_id = $1 AND scope_id = $2 AND generation > $3 AND generation < $4`,
-			assetID, scopeID, cursor, generation).Scan(&openBefore, &sealedBefore); err != nil {
+				coalesce(bool_or(sc.state = 'open'), false),
+				coalesce(bool_or(sc.state = 'sealed' AND sc.projected_at IS NULL AND NOT EXISTS (
+					SELECT 1 FROM job j WHERE j.kind = $5 AND j.dedupe_key = sc.id::text AND j.state = 'failed')), false)
+			FROM scan sc WHERE sc.asset_id = $1 AND sc.scope_id = $2 AND sc.generation > $3 AND sc.generation < $4`,
+			assetID, scopeID, cursor, generation, ProjectJob).Scan(&openBefore, &sealedBefore); err != nil {
 			return err
 		}
 		// Defer under the cursor lock: a predecessor that commits after us is

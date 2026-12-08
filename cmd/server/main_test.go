@@ -44,6 +44,10 @@ func TestAdminCommandsRegisterScopeAndEnroll(t *testing.T) {
 	if code := run(ctx, []string{"admin", "collector-status", "-database-url", url, "-collector", "cccccccc-0000-4000-8000-000000000001", "-status", "revoked"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "collector_not_found") {
 		t.Fatalf("unknown collector: %d %s", code, errOut.String())
 	}
+	errOut.Reset()
+	if code := run(ctx, []string{"admin", "retry-projection", "-database-url", url, "-scan", "cccccccc-0000-4000-8000-000000000001"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "projection_not_failed") {
+		t.Fatalf("retry of a projection that has not failed: %d %s", code, errOut.String())
+	}
 }
 
 func TestUsageErrors(t *testing.T) {

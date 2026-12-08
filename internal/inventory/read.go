@@ -119,14 +119,17 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 // to expected. Registered counts scopes whose asset has a collector
 // assignment valid now, independently of scan results.
 type Coverage struct {
-	Expected   int64  `json:"expected"`
-	Registered int64  `json:"registered"`
-	Complete   int64  `json:"complete"`
-	Partial    int64  `json:"partial"`
-	Failed     int64  `json:"failed"`
-	Stale      int64  `json:"stale"`
-	Unknown    int64  `json:"unknown"`
-	AsOf       string `json:"asOf"`
+	Expected   int64 `json:"expected"`
+	Registered int64 `json:"registered"`
+	Complete   int64 `json:"complete"`
+	Partial    int64 `json:"partial"`
+	Failed     int64 `json:"failed"`
+	Stale      int64 `json:"stale"`
+	Unknown    int64 `json:"unknown"`
+	// ProjectionFailed counts sealed scans whose projection failed
+	// permanently and that wait for an operator retry.
+	ProjectionFailed int64  `json:"projectionFailed"`
+	AsOf             string `json:"asOf"`
 }
 
 // Coverage classifies each active scope of a non-retired asset by the most
@@ -165,19 +168,25 @@ func (s *Store) Coverage(ctx context.Context) (Coverage, error) {
 		SELECT count(*), count(*) FILTER (WHERE registered),
 			count(*) FILTER (WHERE class = 'complete'), count(*) FILTER (WHERE class = 'partial'),
 			count(*) FILTER (WHERE class = 'failed'), count(*) FILTER (WHERE class = 'stale'),
-			count(*) FILTER (WHERE class = 'unknown')
-		FROM class`, now).Scan(&c.Expected, &c.Registered, &c.Complete, &c.Partial, &c.Failed, &c.Stale, &c.Unknown)
+			count(*) FILTER (WHERE class = 'unknown'),
+			-- A projection job exists only for a sealed scan and completes in
+			-- the transaction that applies it, so a failed one is unapplied.
+			(SELECT count(*) FROM job WHERE kind = $2 AND state = 'failed')
+		FROM class`, now, ProjectJob).Scan(&c.Expected, &c.Registered, &c.Complete, &c.Partial, &c.Failed, &c.Stale, &c.Unknown, &c.ProjectionFailed)
 	return c, err
 }
 
 // ScanStatus is a scan's lifecycle state as reported to operators.
 type ScanStatus struct {
-	ID          string                   `json:"id"`
-	AssetID     string                   `json:"assetId"`
-	State       string                   `json:"state"`
-	Outcome     *string                  `json:"outcome"`
-	ProjectedAt *string                  `json:"projectedAt"`
-	Coverage    []contracts.CoverageUnit `json:"coverage"`
+	ID          string  `json:"id"`
+	AssetID     string  `json:"assetId"`
+	State       string  `json:"state"`
+	Outcome     *string `json:"outcome"`
+	ProjectedAt *string `json:"projectedAt"`
+	// Projection is pending, projected or failed for a sealed scan, and
+	// null for one that is open or expired.
+	Projection *string                  `json:"projection"`
+	Coverage   []contracts.CoverageUnit `json:"coverage"`
 }
 
 // GetScan returns one scan's status.
@@ -189,9 +198,12 @@ func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
 		st        ScanStatus
 		coverage  []byte
 		projected *time.Time
+		jobFailed bool
 	)
-	err := s.pool.QueryRow(ctx, `SELECT id::text, asset_id::text, state, outcome, projected_at, coverage FROM scan WHERE id = $1`, id).
-		Scan(&st.ID, &st.AssetID, &st.State, &st.Outcome, &projected, &coverage)
+	err := s.pool.QueryRow(ctx, `SELECT id::text, asset_id::text, state, outcome, projected_at, coverage,
+			EXISTS (SELECT 1 FROM job j WHERE j.kind = $2 AND j.dedupe_key = $1::text AND j.state = 'failed')
+		FROM scan WHERE id = $1::uuid`, id, ProjectJob).
+		Scan(&st.ID, &st.AssetID, &st.State, &st.Outcome, &projected, &coverage, &jobFailed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
 	}
@@ -201,6 +213,16 @@ func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
 	if projected != nil {
 		p := timestamp(*projected)
 		st.ProjectedAt = &p
+	}
+	if st.State == "sealed" {
+		projection := "pending"
+		switch {
+		case projected != nil:
+			projection = "projected"
+		case jobFailed:
+			projection = "failed"
+		}
+		st.Projection = &projection
 	}
 	st.Coverage = []contracts.CoverageUnit{}
 	if coverage != nil {

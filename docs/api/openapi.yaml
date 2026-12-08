@@ -1737,6 +1737,7 @@ components:
       - failed
       - stale
       - unknown
+      - projectionFailed
       - asOf
       properties:
         expected:
@@ -1767,6 +1768,11 @@ components:
           type: integer
           minimum: 0
           maximum: 100000000
+        projectionFailed:
+          description: Sealed scans whose projection failed permanently. Later scans of their scope go on without them until an operator retries them.
+          type: integer
+          minimum: 0
+          maximum: 100000000
         asOf: *id003
     ScanStatus:
       type: object
@@ -1777,6 +1783,7 @@ components:
       - state
       - outcome
       - projectedAt
+      - projection
       - coverage
       properties:
         id: *id001
@@ -1798,6 +1805,15 @@ components:
         projectedAt:
           oneOf:
           - *id003
+          - type: 'null'
+        projection:
+          description: For a sealed scan, whether it was applied to findings or its projection failed permanently. Null for an open or expired scan.
+          oneOf:
+          - type: string
+            enum:
+            - pending
+            - projected
+            - failed
           - type: 'null'
         coverage:
           type: array

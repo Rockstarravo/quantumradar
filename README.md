@@ -57,6 +57,8 @@ go build -o worker ./cmd/worker
 ./worker   # uses QR_DATABASE_URL
 ```
 
+A scan whose projection fails ten times is left unapplied and does not hold back later scans of its scope: they are applied without it, and a later complete scan still decides removals from its own coverage. The worker logs the scan's ID. `GET /v1/scans/{scanId}` reports `"projection": "failed"`, and `GET /v1/coverage` counts such scans in `projectionFailed`. Once the cause is fixed, `./server admin retry-projection -scan <uuid>` queues it again. If later scans were applied meanwhile, it is kept as late input and does not rewrite newer state.
+
 ### Operator API (Keycloak)
 
 The operator listener starts when the OIDC flags are given. It serves `GET /v1/findings`, `GET /v1/coverage` and `GET /v1/scans/{scanId}` to callers with a Keycloak access token whose realm roles include `quantumradar-viewer` or a higher role:
