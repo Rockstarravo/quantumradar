@@ -33,10 +33,17 @@ const (
 	scanTimeout           = 5 * time.Minute
 )
 
+// maxSpoolMiB keeps the spool, with its small progress files, below the
+// 2 GiB a heartbeat can report.
+const maxSpoolMiB = 2047
+
+// retryPolicy bounds the retries of every request; tests shorten it.
+var retryPolicy = agent.Retry{}
+
 // Exit statuses for managed commands.
 const (
 	exitOK       = 0
-	exitPartial  = 1 // uploaded, but the scan was not complete; or a transient failure
+	exitPartial  = 1 // the scan was not complete, is still spooled, or a transient failure
 	exitUsage    = 2
 	exitRejected = 3 // the server refused this collector; an operator must act
 )
@@ -112,6 +119,9 @@ func failure(diagnostics io.Writer, step string, err error) int {
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
 		fmt.Fprintf(diagnostics, "%s: stopped before the server confirmed\n", step)
 		return exitPartial
+	case errors.Is(err, agent.ErrSpoolFull):
+		fmt.Fprintf(diagnostics, "%s: the scan does not fit within the spool limit and was not kept\n", step)
+		return exitPartial
 	case errors.Is(err, agent.ErrGaveUp):
 		fmt.Fprintf(diagnostics, "%s: the server stayed unavailable; try again later\n", step)
 		return exitPartial
@@ -149,7 +159,7 @@ func runEnroll(ctx context.Context, args []string, output, diagnostics io.Writer
 	}
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
-	creds, err := agent.Enroll(ctx, state, *server, roots, authorization, collectorVersion, agent.Retry{})
+	creds, err := agent.Enroll(ctx, state, *server, roots, authorization, collectorVersion, retryPolicy)
 	if err != nil {
 		return failure(diagnostics, "enroll", err)
 	}
@@ -180,6 +190,70 @@ type managedResult struct {
 	Observations int    `json:"observations"`
 	Dropped      int    `json:"dropped"`
 	Renewed      bool   `json:"renewed"`
+	// Pending is set when the scan is safely spooled but not yet delivered.
+	Pending bool `json:"pending"`
+}
+
+// spoolSummary is the last output line of a managed command.
+type spoolSummary struct {
+	Spool struct {
+		Delivered []string        `json:"delivered"`
+		Discarded []agent.Discard `json:"discarded"`
+		Pending   int             `json:"pending"`
+		Bytes     int64           `json:"bytes"`
+	} `json:"spool"`
+	// deferred is set once delivery fails. The rest of the run then
+	// leaves the server alone: a rejected collector must stop, and an
+	// unreachable server would only make each attempt wait out its
+	// retries. The spool keeps everything for the next run.
+	deferred bool
+}
+
+// openSpool opens the state directory's spool with a limit in MiB.
+func openSpool(state *agent.State, mib int64) (*agent.Spool, error) {
+	return state.Spool(mib<<20, time.Now)
+}
+
+// drain delivers spooled scans and folds the outcome into the summary. It
+// returns the exit status a delivery failure calls for, or exitOK.
+func drain(ctx context.Context, client *agent.Client, sp *agent.Spool, sum *spoolSummary, diagnostics io.Writer) int {
+	if sum.deferred {
+		return exitPartial
+	}
+	dctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	res, err := client.Drain(dctx, sp)
+	sum.Spool.Delivered = append(sum.Spool.Delivered, res.Delivered...)
+	sum.Spool.Discarded = append(sum.Spool.Discarded, res.Discarded...)
+	for _, d := range res.Discarded {
+		fmt.Fprintf(diagnostics, "Discarded spooled scan %s: %s\n", d.ScanID, d.Reason)
+	}
+	if err != nil {
+		sum.deferred = true
+		return failure(diagnostics, "upload", err)
+	}
+	return exitOK
+}
+
+// finish writes the spool summary and returns the final exit status.
+func finish(output, diagnostics io.Writer, sp *agent.Spool, sum *spoolSummary, code int) int {
+	if entries, err := sp.Entries(); err == nil {
+		sum.Spool.Pending = len(entries)
+	}
+	sum.Spool.Bytes, _ = sp.Bytes()
+	if sum.Spool.Delivered == nil {
+		sum.Spool.Delivered = []string{}
+	}
+	if sum.Spool.Discarded == nil {
+		sum.Spool.Discarded = []agent.Discard{}
+	}
+	if c := writeResult(output, diagnostics, sum); c != exitOK && code == exitOK {
+		code = c
+	}
+	if code == exitOK && (sum.Spool.Pending > 0 || len(sum.Spool.Discarded) > 0) {
+		code = exitPartial
+	}
+	return code
 }
 
 // runManagedScan scans one authorized root for one assigned asset scope
@@ -187,7 +261,7 @@ type managedResult struct {
 // is not a stable identity across restarts, so its locator would change
 // and the server could not tell a restart from a removal.
 func runManagedScan(ctx context.Context, args []string, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
-	const line = "collector managed-scan -state DIR -server https://HOST:9443 -ca FILE -asset UUID -scope UUID -revision N -root /absolute/dir [-exclude relative/path]"
+	const line = "collector managed-scan -state DIR -server https://HOST:9443 -ca FILE -asset UUID -scope UUID -revision N -root /absolute/dir [-exclude relative/path] [-spool-mib N]"
 	flags := flag.NewFlagSet("managed-scan", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	stateDir := flags.String("state", "", "")
@@ -197,6 +271,7 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 	scopeID := flags.String("scope", "", "")
 	revision := flags.Int64("revision", 0, "")
 	root := flags.String("root", "", "")
+	spoolMiB := flags.Int64("spool-mib", agent.DefaultSpoolLimit>>20, "")
 	excluded := make(map[string]struct{})
 	flags.Func("exclude", "", func(path string) error {
 		if !fs.ValidPath(path) || path == "." {
@@ -207,7 +282,7 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *stateDir == "" || *server == "" || *caFile == "" ||
 		!contracts.ValidUUID(*assetID) || !contracts.ValidUUID(*scopeID) || *revision < 1 ||
-		!filepath.IsAbs(*root) || filepath.Clean(*root) == "/" {
+		!filepath.IsAbs(*root) || filepath.Clean(*root) == "/" || *spoolMiB < 1 || *spoolMiB > maxSpoolMiB {
 		return usage(diagnostics, line)
 	}
 	state, err := agent.OpenState(*stateDir)
@@ -220,7 +295,7 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 		fmt.Fprintln(diagnostics, "managed-scan: "+err.Error())
 		return exitUsage
 	}
-	client, err := agent.NewClient(state, *server, roots, collectorVersion, agent.Retry{}, time.Now)
+	client, err := agent.NewClient(state, *server, roots, collectorVersion, retryPolicy, time.Now)
 	if err != nil {
 		return failure(diagnostics, "managed-scan", err)
 	}
@@ -230,20 +305,68 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 	if err != nil {
 		return failure(diagnostics, "renew", err)
 	}
-	result, err := scanAndUpload(ctx, client, state, target{asset: *assetID, scope: *scopeID, revision: *revision,
-		selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}, parsers)
+	sp, err := openSpool(state, *spoolMiB)
 	if err != nil {
-		return failure(diagnostics, "upload", err)
+		return failure(diagnostics, "spool", err)
+	}
+	var sum spoolSummary
+	// Older scans go first, so that the new scan lands after them.
+	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
+		return finish(output, diagnostics, sp, &sum, code)
+	}
+	t := target{asset: *assetID, scope: *scopeID, revision: *revision,
+		selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}
+	if reason := spoolRefusal(sp, t); reason != "" {
+		fmt.Fprintln(diagnostics, "managed-scan: not scanning: "+reason)
+		heartbeat(ctx, client, sp, &sum, diagnostics)
+		return finish(output, diagnostics, sp, &sum, exitPartial)
+	}
+	result, err := scanToSpool(ctx, state, sp, t, parsers)
+	if err != nil {
+		code := failure(diagnostics, "spool", err)
+		heartbeat(ctx, client, sp, &sum, diagnostics)
+		return finish(output, diagnostics, sp, &sum, code)
 	}
 	result.Renewed = renewed
-	heartbeat(ctx, client, diagnostics, result.ScanID)
-	if code := writeResult(output, diagnostics, result); code != exitOK {
-		return code
+	code := drain(ctx, client, sp, &sum, diagnostics)
+	result.Pending = !slices.Contains(sum.Spool.Delivered, result.ScanID)
+	heartbeat(ctx, client, sp, &sum, diagnostics)
+	if c := writeResult(output, diagnostics, result); c != exitOK && code == exitOK {
+		code = c
 	}
-	if result.Outcome != "complete" {
-		return exitPartial
+	if code == exitOK && result.Outcome != "complete" {
+		code = exitPartial
 	}
-	return exitOK
+	return finish(output, diagnostics, sp, &sum, code)
+}
+
+// lastDelivered is the scan to name in a heartbeat. The server knows only
+// delivered scans, so a spooled one is never named.
+func (s *spoolSummary) lastDelivered() string {
+	if len(s.Spool.Delivered) == 0 {
+		return ""
+	}
+	return s.Spool.Delivered[len(s.Spool.Delivered)-1]
+}
+
+// spoolRefusal says why a target must not be scanned now, or "".
+func spoolRefusal(sp *agent.Spool, t target) string {
+	held, err := sp.Holds(t.asset, t.scope, t.revision)
+	if err != nil {
+		return "spool_unreadable"
+	}
+	if held {
+		// An earlier scan of this scope is still waiting for delivery.
+		return agent.SkipSpooled
+	}
+	full, err := sp.Full()
+	if err != nil {
+		return "spool_unreadable"
+	}
+	if full {
+		return agent.SkipSpoolFull
+	}
+	return ""
 }
 
 // target is one asset scope revision to scan at one permitted root.
@@ -255,15 +378,22 @@ type target struct {
 	detectors []string
 }
 
-func heartbeat(ctx context.Context, client *agent.Client, diagnostics io.Writer, lastScanID string) {
+// heartbeat reports health, the spool's size and the last scan delivered.
+// It is skipped once delivery was deferred, so a rejected collector stays
+// silent and an unreachable server is not waited on twice.
+func heartbeat(ctx context.Context, client *agent.Client, sp *agent.Spool, sum *spoolSummary, diagnostics io.Writer) {
+	if sum.deferred {
+		return
+	}
 	hbCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var last *string
-	if lastScanID != "" {
-		last = &lastScanID
+	if id := sum.lastDelivered(); id != "" {
+		last = &id
 	}
+	used, _ := sp.Bytes()
 	// Health only; a failed heartbeat does not undo a sealed upload.
-	if err := client.Heartbeat(hbCtx, capabilities(), last); err != nil {
+	if err := client.Heartbeat(hbCtx, capabilities(), used, last); err != nil {
 		failure(diagnostics, "heartbeat", err)
 	}
 }
@@ -284,7 +414,8 @@ func restrict(wire host.WireScan, detectors []string) host.WireScan {
 	return out
 }
 
-func scanAndUpload(ctx context.Context, client *agent.Client, state *agent.State, t target, parsers host.CryptoParsers) (managedResult, error) {
+// scanToSpool scans a target and stores the result durably for delivery.
+func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t target, parsers host.CryptoParsers) (managedResult, error) {
 	key, err := state.LocatorKey(t.asset, t.scope)
 	if err != nil {
 		return managedResult{}, err
@@ -302,9 +433,6 @@ func scanAndUpload(ctx context.Context, client *agent.Client, state *agent.State
 	cancelScan()
 	finishedAt := time.Now().UTC()
 	wire := restrict(report.Wire(finishedAt), t.detectors)
-
-	uploadCtx, cancelUpload := context.WithTimeout(ctx, uploadTimeout)
-	defer cancelUpload()
 	scan := agent.Scan{
 		ID: scanID,
 		Start: contracts.ScanStart{AssetID: t.asset, ScopeID: t.scope, Revision: t.revision, ContractVersion: 1,
@@ -313,7 +441,7 @@ func scanAndUpload(ctx context.Context, client *agent.Client, state *agent.State
 		Finalize: contracts.Finalize{Outcome: wire.Outcome, FinishedAt: finishedAt.Format(time.RFC3339),
 			Coverage: wire.Coverage, Omissions: wire.Omissions},
 	}
-	if err := client.Upload(uploadCtx, scan); err != nil {
+	if err := sp.Put(scan); err != nil {
 		return managedResult{}, err
 	}
 	return managedResult{ScanID: scanID, Outcome: wire.Outcome, Observations: len(wire.Observations), Dropped: wire.Dropped}, nil
@@ -337,19 +465,22 @@ type runResult struct {
 	Outcome      string `json:"outcome,omitempty"`
 	Observations int    `json:"observations"`
 	Dropped      int    `json:"dropped"`
+	Pending      bool   `json:"pending,omitempty"`
 }
 
 // runManaged fetches the server's plans and runs each one that is due and
 // that the local policy permits. Each plan's result is one JSON line.
 func runManaged(ctx context.Context, args []string, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
-	const line = "collector managed-run -state DIR -server https://HOST:9443 -ca FILE -policy FILE"
+	const line = "collector managed-run -state DIR -server https://HOST:9443 -ca FILE -policy FILE [-spool-mib N]"
 	flags := flag.NewFlagSet("managed-run", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	stateDir := flags.String("state", "", "")
 	server := flags.String("server", "", "")
 	caFile := flags.String("ca", "", "")
 	policyFile := flags.String("policy", "", "")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *stateDir == "" || *server == "" || *caFile == "" || *policyFile == "" {
+	spoolMiB := flags.Int64("spool-mib", agent.DefaultSpoolLimit>>20, "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *stateDir == "" || *server == "" || *caFile == "" || *policyFile == "" ||
+		*spoolMiB < 1 || *spoolMiB > maxSpoolMiB {
 		return usage(diagnostics, line)
 	}
 	state, err := agent.OpenState(*stateDir)
@@ -367,43 +498,58 @@ func runManaged(ctx context.Context, args []string, output, diagnostics io.Write
 		fmt.Fprintln(diagnostics, "managed-run: "+strings.TrimPrefix(err.Error(), "agent: "))
 		return exitUsage
 	}
-	client, err := agent.NewClient(state, *server, roots, collectorVersion, agent.Retry{}, time.Now)
+	client, err := agent.NewClient(state, *server, roots, collectorVersion, retryPolicy, time.Now)
 	if err != nil {
 		return failure(diagnostics, "managed-run", err)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, uploadTimeout)
-	_, err = client.RenewIfDue(reqCtx)
-	if err == nil {
-		var plans []contracts.Plan
-		plans, err = client.Plans(reqCtx)
-		cancel()
-		if err == nil {
-			return runPlans(ctx, client, state, policy, plans, output, diagnostics, parsers)
-		}
-		return failure(diagnostics, "plans", err)
+	sp, err := openSpool(state, *spoolMiB)
+	if err != nil {
+		return failure(diagnostics, "spool", err)
 	}
-	cancel()
-	return failure(diagnostics, "renew", err)
+	reqCtx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	if _, err := client.RenewIfDue(reqCtx); err != nil {
+		return failure(diagnostics, "renew", err)
+	}
+	var sum spoolSummary
+	// Deliver what earlier runs left before scanning anything new.
+	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
+		return finish(output, diagnostics, sp, &sum, code)
+	}
+	plans, err := client.Plans(reqCtx)
+	if err != nil {
+		return finish(output, diagnostics, sp, &sum, failure(diagnostics, "plans", err))
+	}
+	return finish(output, diagnostics, sp, &sum, runPlans(ctx, client, state, sp, &sum, policy, plans, output, diagnostics, parsers))
 }
 
-func runPlans(ctx context.Context, client *agent.Client, state *agent.State, policy *agent.Policy, plans []contracts.Plan,
-	output, diagnostics io.Writer, parsers host.CryptoParsers) int {
-	code, lastScanID := exitOK, ""
+func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp *agent.Spool, sum *spoolSummary, policy *agent.Policy,
+	plans []contracts.Plan, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
+	code := exitOK
 	enc := json.NewEncoder(output)
 	for _, plan := range plans {
 		sel, skip := policy.Resolve(plan, supportedDetectors(), time.Now())
+		t := target{asset: plan.AssetID, scope: plan.ScopeID, revision: plan.Revision, selector: sel, detectors: plan.Detectors}
+		if skip == "" {
+			skip = spoolRefusal(sp, t)
+		}
 		result := runResult{PlanID: plan.PlanID, Skipped: skip}
 		if skip == "" {
-			r, err := scanAndUpload(ctx, client, state, target{asset: plan.AssetID, scope: plan.ScopeID, revision: plan.Revision,
-				selector: sel, detectors: plan.Detectors}, parsers)
+			r, err := scanToSpool(ctx, state, sp, t, parsers)
 			if err != nil {
-				if c := failure(diagnostics, "upload", err); c == exitRejected || ctx.Err() != nil {
-					return c
-				}
+				failure(diagnostics, "spool", err)
 				code, result.Failed = exitPartial, true
 			} else {
 				result.ScanID, result.Outcome, result.Observations, result.Dropped = r.ScanID, r.Outcome, r.Observations, r.Dropped
-				lastScanID = r.ScanID
+				c := drain(ctx, client, sp, sum, diagnostics)
+				result.Pending = !slices.Contains(sum.Spool.Delivered, r.ScanID)
+				if c == exitRejected || ctx.Err() != nil {
+					_ = enc.Encode(result)
+					return c
+				}
+				if c != exitOK {
+					code = exitPartial
+				}
 			}
 		}
 		if skip != "" && skip != agent.SkipNotDue || result.Outcome != "" && result.Outcome != "complete" {
@@ -414,6 +560,6 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, pol
 			return exitPartial
 		}
 	}
-	heartbeat(ctx, client, diagnostics, lastScanID)
+	heartbeat(ctx, client, sp, sum, diagnostics)
 	return code
 }

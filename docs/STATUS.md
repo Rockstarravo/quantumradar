@@ -477,4 +477,50 @@ Found while chasing an intermittent CI failure of `TestParserRestrictions`. The 
 - **Tests**: the restricted child now holds 8 goroutines on their own OS threads at once, which forces new threads. It also checks the `clone3` answer and the `CLONE_PARENT` refusal. Against the old filter, the race build failed 5 of 5 runs. With the fix: 0 failures in 1,200 stressed runs.
 - **Production**: a cgo-built collector scanning 117 real CA certificates completed 200 of 200 parallel runs, with the old filter and with the new one. The crash was not seen outside tests, but any parser worker that needed a new thread would have died.
 
-Remaining M3 work: the UI; a spool for the managed collector; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
+## M3 inventory and fleet — slice 9 (collector spool)
+
+Owner direction on 2026-12-08: carry on through the remaining M3 work in order and polish before calling it done. Work is on `m3-collector-spool`.
+
+- **Spool** (`internal/agent/spool.go`): every finished managed scan is written to `<state>/spool/<scanId>/` before any of it is sent. Each entry holds:
+  - the exact request bodies (start, batches, finalization);
+  - `meta.json`, written last, with the scope, the spooling time and one SHA-256 per body;
+  - a `next` marker for the first step not yet acknowledged.
+  
+  An entry is built in a hidden temporary directory and renamed into place, so a crash leaves either nothing or a whole entry. Leftover temporary directories are removed on open. Directories must be `0700` and files `0600`, owned by the collector's user, and links are refused.
+- **Delivery** (`Client.Drain`): oldest first, before any new scan.
+  - Before sending anything of an entry, every remaining body is checked against its digest and strictly decoded, so a damaged entry sends nothing.
+  - A restart resumes at the marker. A lost or impossible marker starts over, which is safe because every resend is a replay.
+  - **Discarded and reported**: any other `4xx`, `asset_not_assigned`, damage, and entries older than seven days, the server's expiry for open scans. An empty reason would read as delivered, so a `4xx` without a code is reported as `unknown`.
+  - **Kept**: `5xx`, transient failures and a refused collector. Delivery stops, and the rest of the run leaves the server alone: no further delivery and no heartbeat. During an outage a run used to wait out three rounds of retries (about three minutes); it now waits one.
+- **Commands**: `managed-scan` and `managed-run` take `-spool-mib` (default 256, at most 2047).
+  - A scope whose earlier scan still waits is not scanned (`spooled`). Neither is any scope while the spool is at its limit (`spool_full`). A scan that would not fit is reported and not kept.
+  - The last output line summarises the spool. Exit status is 1 while anything is pending or was discarded.
+  - The heartbeat now sends the spool's size and the last scan delivered, never a spooled one.
+- Why the digests: a locator changed by one character still parses. Delivered as part of a complete scan, it would make the real artifact look removed. The end-to-end run below showed exactly that before the digests were added.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet`, `staticcheck -checks all` and `go mod tidy -diff` are clean. A shuffled race-enabled run of the whole repository passed. Coverage across packages is 84.4%, against a floor of 83.0%.
+- Spool tests run against the real server stack. They cover:
+  - resuming after a restart without resending acknowledged steps, and resending everything as replays when the marker is lost;
+  - oldest-first delivery with identical bytes;
+  - the limit refusing without storing;
+  - discarding final refusals, expired entries and unassigned assets while carrying on;
+  - keeping everything on rejection, server errors and transient errors;
+  - refusing links, loose permissions and half-written entries;
+  - discarding entries with an invalid start, an invalid batch whose digest was rewritten to match, a one-character change inside a valid locator, or too few digests, with nothing sent to the server.
+- Command tests cover delivery through an outage and recovery in order, the heartbeat's `last_scan_id`, a single attempt per run while the server is down, pausing on `spooled` and `spool_full`, the backlog going first in `managed-run`, a scan that does not fit, and the `-spool-mib` bounds.
+- End to end with the real `server`, `worker` and `collector` binaries:
+  - with the server stopped, two scopes were scanned in separate runs and both scans were spooled with private permissions;
+  - a third run skipped the waiting scope as `spooled`;
+  - after a restart, `managed-run` delivered both scans oldest first and skipped both plans as `not_due`;
+  - the heartbeat showed a spool size of 0 and the newer scan;
+  - the worker projected findings from both scans.
+  
+  A batch altered on disk was first delivered and recorded as a new artifact; that is the gap the digests close. With them it was discarded as `damaged`, exit 1, and no scan or artifact reached the server.
+- Mutation checks: 40 scripted changes and 11 targeted ones were applied one at a time, and all are caught. Three gaps found along the way were closed with tests:
+  - the strict decoders, now shadowed by the digest check, are exercised with bodies whose digests were rewritten;
+  - metadata listing too few digests;
+  - deferring delivery after rejection turned out to be a no-op, so the rule was simplified to defer after any failure.
+- Decided, not done: the spool trusts the state directory's owner, as the rest of the collector does. Anyone who can write it can also use the collector's key, so the digests guard against damage, not against that user.
+
+Remaining M3 work: the UI; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.

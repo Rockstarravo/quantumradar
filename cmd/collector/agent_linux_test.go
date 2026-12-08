@@ -10,12 +10,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Rockstarravo/quantumradar/internal/agent"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
@@ -35,6 +39,7 @@ const (
 var localAdmin = inventory.Principal{Kind: "local_admin", ID: "test"}
 
 type managedEnv struct {
+	pool               *pgxpool.Pool
 	store              *inventory.Store
 	enrollURL, scanURL string
 	caFile, dir        string
@@ -76,7 +81,7 @@ func newManagedEnv(t *testing.T) *managedEnv {
 	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pki.Root.Raw}), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &managedEnv{store: store, enrollURL: enroll.URL, scanURL: collector.URL, caFile: caFile, dir: dir}
+	return &managedEnv{pool: pool, store: store, enrollURL: enroll.URL, scanURL: collector.URL, caFile: caFile, dir: dir}
 }
 
 func (e *managedEnv) authorizationFile(t *testing.T, mode os.FileMode) string {
@@ -170,9 +175,11 @@ func TestManagedScanEndToEnd(t *testing.T) {
 		code, out, diag := runCmd(args...)
 		var r managedResult
 		if out != "" {
-			if err := json.Unmarshal([]byte(out), &r); err != nil {
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &r) != nil {
 				t.Fatalf("output %q", out)
 			}
+			checkSummary(t, lines[1], []runResult{{ScanID: r.ScanID, Pending: r.Pending}})
 		}
 		if strings.Contains(out+diag, "synthetic") {
 			t.Fatalf("path leaked: %q %q", out, diag)
@@ -195,7 +202,9 @@ func TestManagedScanEndToEnd(t *testing.T) {
 	if err := e.store.SetCollectorStatus(context.Background(), localAdmin, enrolled.CollectorID, "revoked"); err != nil {
 		t.Fatal(err)
 	}
-	if code, r, diag := scan(); code != exitRejected || r.ScanID != "" || !strings.Contains(diag, "rejected") {
+	// The scan is kept for delivery should the collector be re-authorized,
+	// and nothing more is sent once the server has refused it.
+	if code, r, diag := scan(); code != exitRejected || !r.Pending || strings.Count(diag, "rejected") != 1 {
 		t.Fatalf("revoked collector: %d %+v %q", code, r, diag)
 	}
 }
@@ -235,20 +244,61 @@ func writePolicy(t *testing.T, selectors map[string]string) string {
 	return path
 }
 
-func runLines(t *testing.T, args ...string) (int, []runResult, string) {
+func results0(t *testing.T, lines []string) []runResult {
 	t.Helper()
-	code, out, diag := runCmd(args...)
 	var results []runResult
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+	for _, line := range lines {
 		if line == "" {
 			continue
 		}
 		var r runResult
-		if err := json.Unmarshal([]byte(line), &r); err != nil {
+		dec := json.NewDecoder(strings.NewReader(line))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&r); err != nil {
 			t.Fatalf("output line %q", line)
 		}
 		results = append(results, r)
 	}
+	return results
+}
+
+// checkSummary parses the closing spool line and checks that it agrees
+// with the per-scan lines before it.
+func checkSummary(t *testing.T, line string, results []runResult) spoolSummary {
+	t.Helper()
+	var sum spoolSummary
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&sum); err != nil || sum.Spool.Delivered == nil || sum.Spool.Discarded == nil {
+		t.Fatalf("spool summary %q", line)
+	}
+	pending := 0
+	for _, r := range results {
+		if r.ScanID == "" {
+			continue
+		}
+		if r.Pending {
+			pending++
+		} else if !slices.Contains(sum.Spool.Delivered, r.ScanID) {
+			t.Fatalf("scan %s reported delivered but missing from %q", r.ScanID, line)
+		}
+	}
+	if sum.Spool.Pending < pending || (sum.Spool.Pending == 0) != (sum.Spool.Bytes == 0) {
+		t.Fatalf("spool summary %q disagrees with %d pending scans", line, pending)
+	}
+	return sum
+}
+
+func runLines(t *testing.T, args ...string) (int, []runResult, string) {
+	t.Helper()
+	code, out, diag := runCmd(args...)
+	var results []runResult
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if out != "" {
+		checkSummary(t, lines[len(lines)-1], results0(t, lines[:len(lines)-1]))
+		lines = lines[:len(lines)-1]
+	}
+	results = results0(t, lines)
 	if strings.Contains(out+diag, "synthetic") {
 		t.Fatalf("path leaked: %q %q", out, diag)
 	}
@@ -371,9 +421,312 @@ func TestManagedRunStopsAtTheFirstRejection(t *testing.T) {
 		Mode: "full", SelectorHandles: []string{"root"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-01-01T00:00:00Z"}
 	second := plan
 	second.PlanID = inventory.PlanID(managedAsset, managedScope, 2)
+	sp, err := openSpool(state, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out, diag bytes.Buffer
-	code := runPlans(ctx, client, state, policy, []contracts.Plan{plan, second}, &out, &diag, host.CryptoParsers{})
-	if code != exitRejected || out.Len() != 0 || strings.Count(diag.String(), "rejected") != 1 {
+	var sum spoolSummary
+	code := runPlans(ctx, client, state, sp, &sum, policy, []contracts.Plan{plan, second}, &out, &diag, host.CryptoParsers{})
+	if code != exitRejected || strings.Count(out.String(), "\n") != 1 || !strings.Contains(out.String(), `"pending":true`) ||
+		strings.Count(diag.String(), "rejected") != 1 {
 		t.Fatalf("rejection mid-run: %d %q %q", code, out.String(), diag.String())
+	}
+	// The scan the server refused to take is kept for when it accepts again.
+	if entries, err := sp.Entries(); err != nil || len(entries) != 1 {
+		t.Fatalf("spool after rejection: %v %v", entries, err)
+	}
+}
+
+func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
+	saved := retryPolicy
+	retryPolicy = agent.Retry{Attempts: 1}
+	t.Cleanup(func() { retryPolicy = saved })
+	e := newManagedEnv(t)
+	state := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", state, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A port nothing listens on: the server is down.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := "https://" + l.Addr().String()
+	l.Close()
+	scan := func(server string) (int, []string, string) {
+		code, out, diag := runCmd("managed-scan", "-state", state, "-server", server, "-ca", e.caFile,
+			"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root)
+		return code, strings.Split(strings.TrimSpace(out), "\n"), diag
+	}
+
+	code, lines, diag := scan(down)
+	var offline managedResult
+	if code != exitPartial || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &offline) != nil || !offline.Pending {
+		t.Fatalf("scan while the server is down: %d %q %q", code, lines, diag)
+	}
+	sum := checkSummary(t, lines[1], []runResult{{ScanID: offline.ScanID, Pending: true}})
+	if sum.Spool.Pending != 1 || sum.Spool.Bytes == 0 || len(sum.Spool.Delivered) != 0 {
+		t.Fatalf("summary while down %+v", sum)
+	}
+	// Once the server has proved unreachable, the run neither delivers
+	// again nor sends a heartbeat: each would only wait out its retries.
+	if strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
+		t.Fatalf("server tried more than once while down: %q", diag)
+	}
+	// The same scope is not scanned again while its scan waits.
+	if code, lines, diag := scan(down); code != exitPartial || len(lines) != 1 || !strings.Contains(diag, "spooled") ||
+		strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
+		t.Fatalf("rescan while a scan waits: %d %q %q", code, lines, diag)
+	}
+
+	// The server is back: the waiting scan goes first, then the new one.
+	code, lines, diag = scan(e.scanURL)
+	var online managedResult
+	if code != exitOK || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &online) != nil || online.Pending {
+		t.Fatalf("scan after recovery: %d %q %q", code, lines, diag)
+	}
+	sum = checkSummary(t, lines[1], []runResult{{ScanID: online.ScanID}})
+	if !slices.Equal(sum.Spool.Delivered, []string{offline.ScanID, online.ScanID}) || sum.Spool.Pending != 0 || sum.Spool.Bytes != 0 {
+		t.Fatalf("summary after recovery %+v", sum)
+	}
+	for _, id := range []string{offline.ScanID, online.ScanID} {
+		if st, err := e.store.GetScan(context.Background(), id); err != nil || st.State != "sealed" {
+			t.Fatalf("scan %s: %+v %v", id, st, err)
+		}
+	}
+	// The heartbeat names the last scan delivered.
+	var last string
+	if err := e.pool.QueryRow(context.Background(), `SELECT last_scan_id::text FROM collector`).Scan(&last); err != nil || last != online.ScanID {
+		t.Fatalf("heartbeat last scan %q: %v", last, err)
+	}
+
+	// A spooled scan that can never be delivered is discarded and reported,
+	// and the run is not called a success even though its own scan landed.
+	st, err := agent.OpenState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(st, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another revision, so that it does not hold the scope being scanned.
+	damaged := spooledScan(t, sp, 2)
+	if err := os.WriteFile(filepath.Join(state, "spool", damaged, "000000.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, lines, diag = scan(e.scanURL)
+	if code != exitPartial || len(lines) != 2 || !strings.Contains(diag, "Discarded spooled scan "+damaged+": damaged") {
+		t.Fatalf("run with a damaged spooled scan: %d %q %q", code, lines, diag)
+	}
+	sum = checkSummary(t, lines[1], nil)
+	if !slices.Equal(sum.Spool.Discarded, []agent.Discard{{ScanID: damaged, Reason: "damaged"}}) || len(sum.Spool.Delivered) != 1 {
+		t.Fatalf("summary %+v", sum)
+	}
+}
+
+// spooledScan puts an empty complete scan of the managed scope revision.
+func spooledScan(t *testing.T, sp *agent.Spool, revision int64) string {
+	t.Helper()
+	id, err := agent.NewScanID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eligible := int64(0)
+	// Coverage for every detector the managed scope names.
+	var coverage []contracts.CoverageUnit
+	for _, d := range host.FileDetectors {
+		name, version, _ := strings.Cut(d, "@")
+		coverage = append(coverage, contracts.CoverageUnit{Detector: name, DetectorVersion: version, Eligible: &eligible})
+	}
+	if err := sp.Put(agent.Scan{ID: id,
+		Start: contracts.ScanStart{AssetID: managedAsset, ScopeID: managedScope, Revision: revision, ContractVersion: 1, Mode: "full",
+			Source: "host", StartedAt: time.Now().UTC().Format(time.RFC3339)},
+		Finalize: contracts.Finalize{Outcome: "complete", FinishedAt: time.Now().UTC().Format(time.RFC3339), Omissions: []string{},
+			Coverage: coverage},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestSpoolRefusalPausesDuplicateAndOverLimitScans(t *testing.T) {
+	dir := stateDir(t)
+	state, err := agent.OpenState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(state, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt := target{asset: managedAsset, scope: managedScope, revision: 1}
+	if r := spoolRefusal(sp, tgt); r != "" {
+		t.Fatalf("empty spool refused: %q", r)
+	}
+	spooledScan(t, sp, 1)
+	if r := spoolRefusal(sp, tgt); r != agent.SkipSpooled {
+		t.Fatalf("waiting scan of the same revision: %q", r)
+	}
+	next := tgt
+	next.revision = 2
+	if r := spoolRefusal(sp, next); r != "" {
+		t.Fatalf("another revision: %q", r)
+	}
+	small, err := state.Spool(1, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := spoolRefusal(small, next); r != agent.SkipSpoolFull {
+		t.Fatalf("full spool: %q", r)
+	}
+	for _, args := range [][]string{
+		{"managed-scan", "-state", dir, "-server", "https://x", "-ca", "c", "-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", "/srv", "-spool-mib", "0"},
+		{"managed-run", "-state", dir, "-server", "https://x", "-ca", "c", "-policy", "p", "-spool-mib", "2048"},
+	} {
+		if code, _, diag := runCmd(args...); code != exitUsage || !strings.HasPrefix(diag, "Usage: collector "+args[0]) {
+			t.Fatalf("%v: %d %q", args, code, diag)
+		}
+	}
+}
+
+func TestManagedRunDoesNotRescanAScopeWhoseScanIsSpooled(t *testing.T) {
+	e := newManagedEnv(t)
+	dir := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", dir, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	state, err := agent.OpenState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := readCABundle(e.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := agent.NewClient(state, e.scanURL, roots, collectorVersion, agent.Retry{Attempts: 1}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(state, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := spooledScan(t, sp, 1)
+	policy, _ := agent.ParsePolicy([]byte(fmt.Sprintf(`{"selectors":{"root":{"root":%q,"exclude":[]}}}`, t.TempDir())))
+	plan := contracts.Plan{PlanID: inventory.PlanID(managedAsset, managedScope, 1), AssetID: managedAsset, ScopeID: managedScope, Revision: 1,
+		Mode: "full", SelectorHandles: []string{"root"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-01-01T00:00:00Z"}
+	var out, diag bytes.Buffer
+	var sum spoolSummary
+	code := runPlans(context.Background(), client, state, sp, &sum, policy, []contracts.Plan{plan}, &out, &diag, host.CryptoParsers{})
+	results := results0(t, strings.Split(strings.TrimSpace(out.String()), "\n"))
+	if code != exitPartial || len(results) != 1 || results[0].Skipped != agent.SkipSpooled || results[0].ScanID != "" {
+		t.Fatalf("plan with a waiting scan: %d %+v %q", code, results, diag.String())
+	}
+	if entries, err := sp.Entries(); err != nil || len(entries) != 1 || entries[0].ScanID != waiting {
+		t.Fatalf("spool %+v %v", entries, err)
+	}
+}
+
+func TestManagedRunDeliversTheBacklogBeforeScanning(t *testing.T) {
+	e := newManagedEnv(t)
+	dir := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", dir, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	state, err := agent.OpenState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(state, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := spooledScan(t, sp, 1)
+	policy := writePolicy(t, map[string]string{"root": t.TempDir()})
+	code, results, diag := runLines(t, "managed-run", "-state", dir, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
+	// Delivered first, the waiting scan makes the plan fresh: nothing new
+	// is scanned, and nothing is wrong.
+	if code != exitOK || len(results) != 1 || results[0].Skipped != agent.SkipNotDue {
+		t.Fatalf("run with a backlog: %d %+v %q", code, results, diag)
+	}
+	if st, err := e.store.GetScan(context.Background(), waiting); err != nil || st.State != "sealed" {
+		t.Fatalf("backlog scan %+v %v", st, err)
+	}
+}
+
+func TestDeferredDeliveryLeavesTheServerAlone(t *testing.T) {
+	state, err := agent.OpenState(stateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := state.Spool(agent.DefaultSpoolLimit, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := spoolSummary{deferred: true}
+	var diag strings.Builder
+	// A nil client panics if it is used at all.
+	if code := drain(context.Background(), nil, sp, &sum, &diag); code != exitPartial {
+		t.Fatalf("deferred drain: %d", code)
+	}
+	heartbeat(context.Background(), nil, sp, &sum, &diag)
+	if diag.Len() != 0 {
+		t.Fatalf("diagnostics %q", diag.String())
+	}
+}
+
+func TestManagedScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
+	saved := retryPolicy
+	retryPolicy = agent.Retry{Attempts: 1}
+	t.Cleanup(func() { retryPolicy = saved })
+	e := newManagedEnv(t)
+	dir := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", dir, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	state, err := agent.OpenState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(state, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older scan of another revision leaves less room than a scan needs.
+	older := spooledScan(t, sp, 2)
+	used, err := sp.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "spool", older, "pad"), make([]byte, 1<<20-used-100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if full, err := sp.Full(); err != nil || full {
+		t.Fatalf("the spool must be under its limit: %v %v", full, err)
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := "https://" + l.Addr().String()
+	l.Close()
+	code, out, diag := runCmd("managed-scan", "-state", dir, "-server", down, "-ca", e.caFile,
+		"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root, "-spool-mib", "1")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != exitPartial || len(lines) != 1 || !strings.Contains(diag, "spool: the scan does not fit within the spool limit and was not kept") {
+		t.Fatalf("%d %q %q", code, out, diag)
+	}
+	if sum := checkSummary(t, lines[0], nil); sum.Spool.Pending != 1 || len(sum.Spool.Delivered) != 0 {
+		t.Fatalf("summary %+v", sum)
 	}
 }
