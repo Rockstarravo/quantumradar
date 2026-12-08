@@ -25,6 +25,14 @@ func run(ctx context.Context, args []string, output, diagnostics io.Writer) int 
 }
 
 func runWithParsers(ctx context.Context, args []string, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "enroll":
+			return runEnroll(ctx, args[1:], output, diagnostics)
+		case "managed-scan":
+			return runManagedScan(ctx, args[1:], output, diagnostics, parsers)
+		}
+	}
 	flags := flag.NewFlagSet("collector", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	root := flags.String("root", "", "absolute authorized root")

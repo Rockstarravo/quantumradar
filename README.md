@@ -16,6 +16,19 @@ The report contains a scope-local traversal summary and opaque locators that cha
 
 All standalone detector parsers use restricted subprocesses and require Linux seccomp support. A candidate that cannot be processed in the restricted worker is counted as an omission.
 
+## Managed collector (M3 development)
+
+The same binary can enroll with a server and upload scans of one assigned asset scope.
+
+```sh
+install -d -m 0700 /var/lib/quantumradar
+./collector enroll -state /var/lib/quantumradar -server https://server:8443 -ca server-ca.pem -authorization-file authorization.txt
+./collector managed-scan -state /var/lib/quantumradar -server https://server:9443 -ca server-ca.pem \
+  -asset ASSET-UUID -scope SCOPE-UUID -revision 1 -root /absolute/authorized/directory
+```
+
+The authorization comes from `server admin create-enrollment` or the operator API. It is used once, and its file must not be readable by group or others. The state directory must be mode `0700` and owned by the collector's user. It holds the private key with its certificate, and a locator secret. Keep the directory: the locator secret makes each file's opaque locator stable across scans, and a new secret makes every finding look removed and found again. `managed-scan` renews the certificate once half its lifetime has passed. It retries lost answers, `429`, `502`, `503` and `504` with backoff and `Retry-After`, and resends the same bytes, so the server acknowledges a repeat as a replay. The scope's detectors must be the five file detectors (`x509-certificate`, `public-key`, `crypto-config`, `dpkg-installed`, `elf-needed`). Any exclusion, unreadable file or budget stop makes the scan partial, and a partial scan never removes findings. Process targets are not offered, because a process ID does not survive a restart. Exit status: 0 for a complete upload, 1 for a partial scan or a transient failure, 2 for invalid arguments or state, and 3 when the server refuses the collector or its certificate is not trusted.
+
 ## Inventory server (M3 development)
 
 `cmd/server` runs the collector protocol against PostgreSQL 16. It applies migrations at startup.
