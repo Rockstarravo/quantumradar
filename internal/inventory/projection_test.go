@@ -25,6 +25,7 @@ type sighting struct {
 	detector, kind, locator string
 	algorithm, library      string
 	keyBits                 int
+	version                 string // detector version; "1" when empty
 }
 
 func (s sighting) json() string {
@@ -39,8 +40,12 @@ func (s sighting) json() string {
 		bits = fmt.Sprint(s.keyBits)
 	}
 	evidence := map[string]string{"certificate": "public_metadata", "package": "installed", "library": "linked", "config": "configured"}[s.kind]
-	return fmt.Sprintf(`{"detector":%q,"detectorVersion":"1","artifactKind":%q,"source":"host","locator":%q,"line":null,"observedAt":"2026-12-07T00:00:00Z","evidenceType":%q,"confidence":"high","algorithm":%s,"purpose":null,"keyBits":%s,"curve":null,"library":%s,"libraryVersion":null}`,
-		s.detector, s.kind, s.locator, evidence, str(s.algorithm), bits, str(s.library))
+	version := s.version
+	if version == "" {
+		version = "1"
+	}
+	return fmt.Sprintf(`{"detector":%q,"detectorVersion":%q,"artifactKind":%q,"source":"host","locator":%q,"line":null,"observedAt":"2026-12-07T00:00:00Z","evidenceType":%q,"confidence":"high","algorithm":%s,"purpose":null,"keyBits":%s,"curve":null,"library":%s,"libraryVersion":null}`,
+		s.detector, version, s.kind, s.locator, evidence, str(s.algorithm), bits, str(s.library))
 }
 
 type scanSpec struct {
@@ -77,13 +82,25 @@ func (f *fixture) startScan(t *testing.T, collectorID string, spec scanSpec) str
 func (f *fixture) sealScan(t *testing.T, collectorID, id string, spec scanSpec) {
 	t.Helper()
 	ctx := context.Background()
+	if _, err := f.store.PutBatch(ctx, collectorID, id, 0, spec.batchBody()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.FinalizeScan(ctx, collectorID, id, spec.finalizeBody()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// batchBody is the scan's single batch of observations.
+func (spec scanSpec) batchBody() []byte {
 	items := make([]string, len(spec.seen))
 	for i, s := range spec.seen {
 		items[i] = s.json()
 	}
-	if _, err := f.store.PutBatch(ctx, collectorID, id, 0, []byte(`{"observations":[`+strings.Join(items, ",")+`]}`)); err != nil {
-		t.Fatal(err)
-	}
+	return []byte(`{"observations":[` + strings.Join(items, ",") + `]}`)
+}
+
+// finalizeBody seals the scan after one batch.
+func (spec scanSpec) finalizeBody() []byte {
 	if spec.covered == nil {
 		spec.covered = []string{"x509"}
 	}
@@ -96,10 +113,7 @@ func (f *fixture) sealScan(t *testing.T, collectorID, id string, spec scanSpec) 
 			units = append(units, fmt.Sprintf(`{"detector":%q,"detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}`, d))
 		}
 	}
-	body := fmt.Appendf(nil, `{"batchCount":1,"outcome":%q,"finishedAt":"2026-12-07T00:01:00Z","coverage":[%s],"omissions":[]}`, spec.outcome, strings.Join(units, ","))
-	if _, err := f.store.FinalizeScan(ctx, collectorID, id, body); err != nil {
-		t.Fatal(err)
-	}
+	return fmt.Appendf(nil, `{"batchCount":1,"outcome":%q,"finishedAt":"2026-12-07T00:01:00Z","coverage":[%s],"omissions":[]}`, spec.outcome, strings.Join(units, ","))
 }
 
 func (f *fixture) scan(t *testing.T, collectorID string, spec scanSpec) string {
