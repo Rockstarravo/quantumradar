@@ -316,3 +316,28 @@ func TestCertificateRenewalOverMutualTLS(t *testing.T) {
 		t.Fatalf("old certificate after successor use: %d %s", r.status, r.body)
 	}
 }
+
+func TestPlansOverMutualTLS(t *testing.T) {
+	e := newEnv(t)
+	client, _ := e.enrollOverHTTP(t)
+	url := e.collector.URL + "/v1/collector/plans"
+
+	r := do(t, client, "GET", url, "")
+	if r.status != http.StatusOK {
+		t.Fatalf("plans: %d %s", r.status, r.body)
+	}
+	plans, err := contracts.DecodePlans(r.body)
+	if err != nil || len(plans) != 1 || plans[0].AssetID != assetID || plans[0].ScopeID != scopeID {
+		t.Fatalf("plans %s: %v", r.body, err)
+	}
+	if r := do(t, client, "GET", url, `{"x":1}`); r.status != http.StatusBadRequest {
+		t.Fatalf("body on GET: %d", r.status)
+	}
+	if r := do(t, client, "GET", url+"?asset="+assetID, ""); r.status != http.StatusBadRequest {
+		t.Fatalf("query on GET: %d", r.status)
+	}
+	// Without a client certificate the TLS handshake itself fails.
+	if _, err := e.client().Get(url); err == nil {
+		t.Fatal("plans served without a client certificate")
+	}
+}

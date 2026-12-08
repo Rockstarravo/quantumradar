@@ -314,3 +314,60 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 // ValidToken reports whether s is a bounded protocol token: 1 to 96
 // characters from [A-Za-z0-9_.:-].
 func ValidToken(s string) bool { return validToken(s) }
+
+// MaxPlans bounds one plan listing.
+const MaxPlans = 100
+
+// Plan asks a collector to scan one active scope revision of an assigned
+// asset. Selector handles name roots the collector's local policy must
+// already permit; the server never learns paths.
+type Plan struct {
+	PlanID          string   `json:"planId"`
+	AssetID         string   `json:"assetId"`
+	ScopeID         string   `json:"scopeId"`
+	Revision        int64    `json:"revision"`
+	Mode            string   `json:"mode"`
+	SelectorHandles []string `json:"selectorHandles"`
+	Detectors       []string `json:"detectors"`
+	NotBefore       string   `json:"notBefore"`
+}
+
+// ValidPlan checks one plan's fields.
+func ValidPlan(p Plan) bool {
+	_, timeOK := validTime(p.NotBefore)
+	return ValidUUID(p.PlanID) && ValidUUID(p.AssetID) && ValidUUID(p.ScopeID) && inRange(p.Revision, 0, maxCount) &&
+		oneOf(p.Mode, "full", "incremental") && validTokens(p.SelectorHandles) && len(p.SelectorHandles) > 0 &&
+		validTokens(p.Detectors) && len(p.Detectors) > 0 && timeOK
+}
+
+// DecodePlans strictly decodes a plan listing.
+func DecodePlans(data []byte) ([]Plan, error) {
+	d, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	items, ok := d.tree.([]any)
+	if !ok || len(items) > MaxPlans {
+		return nil, invalid("plan listing out of bounds")
+	}
+	for _, item := range items {
+		if err := requireKeys(item, "planId", "assetId", "scopeId", "revision", "mode", "selectorHandles", "detectors", "notBefore"); err != nil {
+			return nil, err
+		}
+	}
+	var plans []Plan
+	if err := d.Into(&plans); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(plans))
+	for _, p := range plans {
+		if !ValidPlan(p) || seen[p.PlanID] {
+			return nil, invalid("plan fields out of bounds")
+		}
+		seen[p.PlanID] = true
+	}
+	if plans == nil {
+		plans = []Plan{}
+	}
+	return plans, nil
+}

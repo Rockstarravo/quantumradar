@@ -35,6 +35,7 @@ type Service interface {
 	StartScan(ctx context.Context, collectorID, scanID string, body []byte) (contracts.Ack, error)
 	PutBatch(ctx context.Context, collectorID, scanID string, sequence int, body []byte) (contracts.Ack, error)
 	FinalizeScan(ctx context.Context, collectorID, scanID string, body []byte) (contracts.Ack, error)
+	ListPlans(ctx context.Context, collectorID string) ([]contracts.Plan, error)
 }
 
 type api struct {
@@ -140,22 +141,8 @@ type collectorHandler func(w http.ResponseWriter, r *http.Request, id, collector
 func (a *api) authenticated(next collectorHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
-		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-			writeError(w, http.StatusUnauthorized, "unauthenticated", id)
-			return
-		}
-		peer, ok := identity.PeerFromChain(r.TLS.VerifiedChains[0])
+		collectorID, ok := a.identify(w, r, id)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "unauthenticated", id)
-			return
-		}
-		// Keyed by the chain-verified certificate, before any database work.
-		if !allow(w, a.limiter, peer.IssuerID+"/"+peer.Serial, id) {
-			return
-		}
-		collectorID, err := a.svc.Authenticate(r.Context(), peer)
-		if err != nil {
-			a.fail(w, r, id, err)
 			return
 		}
 		body, ok := readBody(w, r, id)
@@ -164,6 +151,30 @@ func (a *api) authenticated(next collectorHandler) http.HandlerFunc {
 		}
 		next(w, r, id, collectorID, body)
 	}
+}
+
+// identify maps the request's chain-verified client certificate to an
+// active collector, charging the certificate's rate budget first.
+func (a *api) identify(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", id)
+		return "", false
+	}
+	peer, ok := identity.PeerFromChain(r.TLS.VerifiedChains[0])
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", id)
+		return "", false
+	}
+	// Keyed by the chain-verified certificate, before any database work.
+	if !allow(w, a.limiter, peer.IssuerID+"/"+peer.Serial, id) {
+		return "", false
+	}
+	collectorID, err := a.svc.Authenticate(r.Context(), peer)
+	if err != nil {
+		a.fail(w, r, id, err)
+		return "", false
+	}
+	return collectorID, true
 }
 
 func (a *api) ack(w http.ResponseWriter, r *http.Request, id string, ack contracts.Ack, err error) {
@@ -207,6 +218,23 @@ func CollectorHandler(svc Service, logger *slog.Logger, limits Limits) http.Hand
 		ack, err := a.svc.PutBatch(r.Context(), collectorID, r.PathValue("scanId"), sequence, body)
 		a.ack(w, r, id, ack, err)
 	}))
+	mux.HandleFunc("GET /v1/collector/plans", func(w http.ResponseWriter, r *http.Request) {
+		id := requestID()
+		collectorID, ok := a.identify(w, r, id)
+		if !ok {
+			return
+		}
+		if r.ContentLength != 0 || len(r.URL.RawQuery) != 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request", id)
+			return
+		}
+		plans, err := a.svc.ListPlans(r.Context(), collectorID)
+		if err != nil {
+			a.fail(w, r, id, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, plans)
+	})
 	mux.HandleFunc("PUT /v1/collector/scans/{scanId}/finalization", a.authenticated(func(w http.ResponseWriter, r *http.Request, id, collectorID string, body []byte) {
 		ack, err := a.svc.FinalizeScan(r.Context(), collectorID, r.PathValue("scanId"), body)
 		a.ack(w, r, id, ack, err)

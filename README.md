@@ -29,6 +29,14 @@ install -d -m 0700 /var/lib/quantumradar
 
 The authorization comes from `server admin create-enrollment` or the operator API. It is used once, and its file must not be readable by group or others. The state directory must be mode `0700` and owned by the collector's user. It holds the private key with its certificate, and a locator secret. Keep the directory: the locator secret makes each file's opaque locator stable across scans, and a new secret makes every finding look removed and found again. `managed-scan` renews the certificate once half its lifetime has passed. It retries lost answers, `429`, `502`, `503` and `504` with backoff and `Retry-After`, and resends the same bytes, so the server acknowledges a repeat as a replay. The scope's detectors must be the five file detectors (`x509-certificate`, `public-key`, `crypto-config`, `dpkg-installed`, `elf-needed`). Any exclusion, unreadable file or budget stop makes the scan partial, and a partial scan never removes findings. Process targets are not offered, because a process ID does not survive a restart. Exit status: 0 for a complete upload, 1 for a partial scan or a transient failure, 2 for invalid arguments or state, and 3 when the server refuses the collector or its certificate is not trusted.
 
+With a local policy, the collector can follow the server's plans instead of being told what to scan:
+
+```sh
+./collector managed-run -state /var/lib/quantumradar -server https://server:9443 -ca server-ca.pem -policy /etc/quantumradar/policy.json
+```
+
+The policy maps the selector handles a scope may name to roots on this host, for example `{"selectors":{"etc":{"root":"/etc","exclude":[]}}}`. The server never sees these paths. The policy file must not be writable by group or others, and must belong to root or the collector's user. `managed-run` fetches plans from `GET /v1/collector/plans`, one per active scope revision of each host asset the collector is assigned to. It runs each plan that is due. A plan is skipped, and reported on its own output line, when it is not yet due (`not_due`), names a handle the policy does not list (`selector_not_permitted`), names more than one handle (`multiple_selectors_unsupported`), or asks for a detector this build lacks (`detector_unsupported`). Only the detectors a scope asks for are uploaded. A plan is due at once for a new revision, and otherwise half the scope's freshness window after the last complete full scan. Exclusions in the policy still make a scan partial. Exit status is as for `managed-scan`, plus 1 when a plan was skipped for any reason other than `not_due`. Run it from a timer; it runs each due plan once and exits.
+
 ## Inventory server (M3 development)
 
 `cmd/server` runs the collector protocol against PostgreSQL 16. It applies migrations at startup.

@@ -173,6 +173,12 @@ func (t *transport) send(ctx context.Context, method, path string, in any, want 
 	if err != nil {
 		return err
 	}
+	return t.exchange(ctx, method, path, body, want, func(data []byte) error { return json.Unmarshal(data, out) })
+}
+
+// exchange delivers body (nil for none) until an answer is final; decode
+// receives the body of the one success status.
+func (t *transport) exchange(ctx context.Context, method, path string, body []byte, want int, decode func([]byte) error) error {
 	var last error
 	for attempt := 0; attempt < t.retry.attempts(); attempt++ {
 		if attempt > 0 {
@@ -180,7 +186,7 @@ func (t *transport) send(ctx context.Context, method, path string, in any, want 
 				return err
 			}
 		}
-		wait, err := t.once(ctx, method, path, body, want, out)
+		wait, err := t.once(ctx, method, path, body, want, decode)
 		if err == nil {
 			return nil
 		}
@@ -205,12 +211,18 @@ func (t *transport) send(ctx context.Context, method, path string, in any, want 
 var errRetry = errors.New("agent: retryable server answer")
 
 // once performs one exchange. A negative wait means "use backoff".
-func (t *transport) once(ctx context.Context, method, path string, body []byte, want int, out any) (time.Duration, error) {
-	req, err := http.NewRequestWithContext(ctx, method, t.base.String()+path, bytes.NewReader(body))
+func (t *transport) once(ctx context.Context, method, path string, body []byte, want int, decode func([]byte) error) (time.Duration, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, t.base.String()+path, reader)
 	if err != nil {
 		return -1, &StatusError{Code: "request_invalid"}
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
@@ -233,7 +245,7 @@ func (t *transport) once(ctx context.Context, method, path string, body []byte, 
 	}
 	switch {
 	case resp.StatusCode == want:
-		if err := json.Unmarshal(data, out); err != nil {
+		if err := decode(data); err != nil {
 			return -1, &StatusError{Status: resp.StatusCode, Code: "response_invalid"}
 		}
 		return 0, nil
@@ -495,4 +507,15 @@ func (c *Client) Upload(ctx context.Context, scan Scan) error {
 		return fmt.Errorf("finalize: %w", err)
 	}
 	return nil
+}
+
+// Plans fetches the collector's current plans, strictly validated.
+func (c *Client) Plans(ctx context.Context) ([]contracts.Plan, error) {
+	var plans []contracts.Plan
+	err := c.t.exchange(ctx, http.MethodGet, "/v1/collector/plans", nil, http.StatusOK, func(data []byte) error {
+		var err error
+		plans, err = contracts.DecodePlans(data)
+		return err
+	})
+	return plans, err
 }

@@ -366,6 +366,55 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
   - A first run against a scratch issuer that expired in under 7 days got `503` from the server, which correctly refused a certificate outliving its issuer. The client retried, then exited 1.
 - Mutation checks: 39 changes to the agent and command were applied one at a time. 32 were caught at first; 5 more after a new chain-binding test and stricter usage assertions. One change is not caught: removing the temp-file cleanup on a failed write, which only matters when a write fails. A redundant `chmod` was removed, because `CreateTemp` already makes the file `0600`. Two mutations of the part 1 exclusion fix were both caught.
 
+## M3 inventory and fleet — slice 8 (plans and plan delivery)
+
+Slice 7 merged to `main` through #12 and #13. Owner decision on 2026-12-08: plans and their delivery next. Work is on `m3-scan-plans`.
+
+- **Plans are derived, not stored** (`inventory.ListPlans`). A collector's plans are one full scan of each active scope revision of every host asset it is currently assigned to (assignment started and not ended, asset `expected`), at most 100, most overdue first.
+  - The plan ID is a version 8 UUID hashed from asset, scope and revision, so a revision keeps its ID and a new revision gets a new one.
+  - `notBefore` is the revision's creation time until it has a complete full scan. After that it is that scan's sealing time plus half the freshness window. Partial and incremental scans do not postpone it, and neither do scans of an earlier revision.
+  - No migration was needed.
+- **Contract change**: `Plan` gains `selectorHandles` (required, 1–100 tokens), because the collector cannot otherwise tell which permitted root a plan means. `detectors` now needs at least one entry. Both are updated in `docs/api/openapi.yaml`. `DecodePlans` refuses non-arrays, more than 100 plans, duplicate plan IDs, unknown or missing fields, duplicate keys and trailing data.
+- **`GET /v1/collector/plans`** on the mTLS listener uses the same certificate check, rate budget and active-collector rule as the other collector routes. A body or a query string is refused.
+- **Local policy and `collector managed-run`**: the host's owner lists selector handles and their roots in a policy file that group and others cannot write.
+  - A plan runs only if it is due, names exactly one handle the policy lists, and asks only for detectors this build has. Anything else is skipped with a reason, on its own output line.
+  - Only the requested detectors' observations and coverage are uploaded: the scope, not the scanner, decides what is collected.
+  - A refused collector stops the run at once, and a transient failure moves on to the next plan.
+  - `managed-scan` now shares the same scan-and-upload path.
+- Decided, not done:
+  - Scopes with more than one selector are skipped until coverage can be merged across roots.
+  - Policy exclusions still make scans partial. Allowing removal under exclusions would need the server to bind findings to a digest of the selector's definition, so that a changed exclusion cannot read as a deletion.
+  - Skipped plans are reported locally only; the contract has no field for them yet.
+- Confirmed on the real binaries: a complete scan under a new scope revision does not remove findings last seen under the previous revision. Projection already requires `last_revision` to match. The next complete scan under the same revision does remove them.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `go vet ./...`, a shuffled race-enabled run of the whole repository and an arm64 cross-build passed.
+- Store tests check plans against the real schema. They cover:
+  - assignment start, end and removal;
+  - other collectors' assets, repository assets and retired assets;
+  - active-revision replacement and plan ID stability;
+  - the `notBefore` rules: partial, incremental and earlier-revision scans do not count, and a complete full scan postpones by half the window.
+  
+  Every listing is also passed through the client's strict decoder.
+- HTTP tests cover the route over mutual TLS, refusal without a client certificate, and refusal of a body or query string.
+- Client tests cover fetching plans with a retried `503`, an immediate halt for a suspended collector, and refusal of malformed plan listings.
+- Policy tests cover strict parsing, roots, handles and exclusions, file permissions and links, and every skip reason.
+- Command tests run `managed-run` against the real server stack:
+  - a due plan is uploaded with only the requested detector;
+  - an up-to-date plan is skipped;
+  - an unpermitted selector is skipped with exit 1;
+  - a revoked collector exits 3;
+  - a writable policy is refused;
+  - a rejection in the middle of a run stops before the next plan.
+- End to end with the real `server`, `worker` and `collector` binaries:
+  - enroll, then `managed-run` uploaded the due plan;
+  - an immediate rerun skipped it as `not_due`;
+  - a new revision was due at once;
+  - an unpermitted selector was skipped;
+  - a world-writable policy was refused;
+  - a deleted certificate was confirmed removed by the next complete scan under the same revision.
+- Mutation checks: 42 changes were applied one at a time. 36 were caught at first. Five gaps were closed with new tests: assignment start, the revision filter on the last scan, the 100-plan limit (the old test hid it behind duplicate IDs), stopping mid-run on rejection, and client-side plan validation. One change is not caught: sending `Content-Type` on the bodyless `GET`, which the server ignores.
+
 ## Quality gates (CI)
 
 Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the security and licenses of dependencies. Work is on `m3-ci-quality`.
@@ -374,7 +423,7 @@ Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the
   - `gofmt`, `go mod tidy -diff` and `go mod verify`, `go vet`, and `staticcheck` v0.8.2 with `-checks all`.
   - A license allowlist check with `go-licenses` v2.0.1.
   - On pull requests, GitHub's dependency review (v5.0.1, pinned by commit), failing on any known vulnerability or a license outside the allowlist.
-- **Coverage gate** in the PostgreSQL job: statement coverage across packages against the floor in `.github/coverage-floor`. The floor starts at 83.0%; it measured 83.9% on this branch. The job summary lists coverage per package. `internal/discovery/sandbox` shows 0% because its filter runs only inside the seccomp-restricted parser processes, where coverage is not recorded; its own tests exercise it there.
+- **Coverage gate** in the PostgreSQL job: statement coverage across packages against the floor in `.github/coverage-floor`. The floor starts at 83.0%; it measured 83.9% on this branch, and 84.3% once merged with slice 8. The job summary lists coverage per package. `internal/discovery/sandbox` shows 0% because its filter runs only inside the seccomp-restricted parser processes, where coverage is not recorded; its own tests exercise it there.
 - **Licenses today**:
   - MIT: pgx, puddle, pgpassfile, pgservicefile.
   - Apache-2.0: go-jose. It ships no NOTICE file, so there is nothing extra to carry.
@@ -394,4 +443,4 @@ Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the
   - The Dockerfile's base images (`python`, `eclipse-temurin`, `golang`, `buildpack-deps`) are pinned by tag, not by digest. Pinning by digest, as the Keycloak image in `compose.yaml` already is, would close that supply-chain gap.
   - `govulncheck` could not run in this development sandbox, which has no route to `vuln.go.dev`; it runs in CI.
 
-Remaining M3 work: the UI; plans; spool and plan delivery for the managed collector; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
+Remaining M3 work: the UI; a spool for the managed collector; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
