@@ -423,3 +423,19 @@ func TestServerURLMustBeBareHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPlansAreFetchedAndRetried(t *testing.T) {
+	e := newEnv(t)
+	_, c := e.enrolled(t)
+	e.faults.queue("/plans", "503")
+	plans, err := c.Plans(context.Background())
+	if err != nil || len(plans) != 1 || plans[0].ScopeID != scopeID || plans[0].SelectorHandles[0] != "root" {
+		t.Fatalf("plans %+v %v", plans, err)
+	}
+	if err := e.store.SetCollectorStatus(context.Background(), admin, c.CollectorID(), "suspended"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Plans(context.Background()); !errors.Is(err, ErrRejected) {
+		t.Fatalf("suspended collector: %v", err)
+	}
+}

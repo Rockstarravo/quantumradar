@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rockstarravo/quantumradar/internal/agent"
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
@@ -217,4 +220,160 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func writePolicy(t *testing.T, selectors map[string]string) string {
+	t.Helper()
+	parts := []string{}
+	for handle, root := range selectors {
+		parts = append(parts, fmt.Sprintf(`%q:{"root":%q,"exclude":[]}`, handle, root))
+	}
+	path := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(path, []byte(`{"selectors":{`+strings.Join(parts, ",")+`}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func runLines(t *testing.T, args ...string) (int, []runResult, string) {
+	t.Helper()
+	code, out, diag := runCmd(args...)
+	var results []runResult
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
+			continue
+		}
+		var r runResult
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("output line %q", line)
+		}
+		results = append(results, r)
+	}
+	if strings.Contains(out+diag, "synthetic") {
+		t.Fatalf("path leaked: %q %q", out, diag)
+	}
+	return code, results, diag
+}
+
+func TestManagedRunFollowsPlansWithinTheLocalPolicy(t *testing.T) {
+	e := newManagedEnv(t)
+	ctx := context.Background()
+	state := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", state, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	root := filepath.Join(t.TempDir(), "synthetic-secret-root")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sshd_config"), []byte("Ciphers aes256-gcm@openssh.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The scope asks for certificates only; the config file must not be sent.
+	if err := e.store.PutScope(ctx, localAdmin, managedAsset, managedScope, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 24, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	policy := writePolicy(t, map[string]string{"root": root})
+	run := func() (int, []runResult, string) {
+		return runLines(t, "managed-run", "-state", state, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
+	}
+
+	code, results, diag := run()
+	if code != exitOK || len(results) != 1 || results[0].Outcome != "complete" || results[0].Observations != 1 ||
+		results[0].PlanID != inventory.PlanID(managedAsset, managedScope, 2) {
+		t.Fatalf("first run: %d %+v %q", code, results, diag)
+	}
+	st, err := e.store.GetScan(ctx, results[0].ScanID)
+	if err != nil || st.State != "sealed" || len(st.Coverage) != 1 || st.Coverage[0].Detector != "x509-certificate" {
+		t.Fatalf("stored scan %+v %v", st, err)
+	}
+
+	// Freshly scanned: the plan is not due, nothing runs, nothing is wrong.
+	if code, results, _ := run(); code != exitOK || len(results) != 1 || results[0].Skipped != "not_due" || results[0].ScanID != "" {
+		t.Fatalf("second run: %d %+v", code, results)
+	}
+
+	// A revision naming a root the host has not permitted is skipped.
+	if err := e.store.PutScope(ctx, localAdmin, managedAsset, managedScope, inventory.ScopeInput{Revision: 3, SelectorHandles: []string{"home"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 24, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, results, _ := run(); code != exitPartial || len(results) != 1 || results[0].Skipped != "selector_not_permitted" || results[0].ScanID != "" {
+		t.Fatalf("unpermitted selector: %d %+v", code, results)
+	}
+
+	// A refused collector stops at once.
+	var enrolled []string
+	rows, _ := e.store.ListCollectors(ctx, "", 10)
+	for _, c := range rows.Items {
+		enrolled = append(enrolled, c.ID)
+	}
+	if len(enrolled) != 1 {
+		t.Fatalf("collectors %v", enrolled)
+	}
+	if err := e.store.SetCollectorStatus(ctx, localAdmin, enrolled[0], "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	if code, results, diag := run(); code != exitRejected || len(results) != 0 || !strings.Contains(diag, "rejected") {
+		t.Fatalf("revoked: %d %+v %q", code, results, diag)
+	}
+}
+
+func TestManagedRunRefusesAPolicyOthersCanChange(t *testing.T) {
+	policy := writePolicy(t, map[string]string{"root": "/srv"})
+	if err := os.Chmod(policy, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	state := stateDir(t)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	pki := identitytest.New(t)
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pki.Root.Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, diag := runCmd("managed-run", "-state", state, "-server", "https://127.0.0.1:1", "-ca", ca, "-policy", policy)
+	if code != exitUsage || out != "" || !strings.Contains(diag, "writable") {
+		t.Fatalf("writable policy: %d %q %q", code, out, diag)
+	}
+}
+
+func TestManagedRunStopsAtTheFirstRejection(t *testing.T) {
+	e := newManagedEnv(t)
+	ctx := context.Background()
+	stateDirPath := stateDir(t)
+	if code, out, diag := runCmd("enroll", "-state", stateDirPath, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	} else {
+		var r struct{ CollectorID string }
+		_ = json.Unmarshal([]byte(out), &r)
+		if err := e.store.SetCollectorStatus(ctx, localAdmin, r.CollectorID, "revoked"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := agent.OpenState(stateDirPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := readCABundle(e.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := agent.NewClient(state, e.scanURL, roots, collectorVersion, agent.Retry{Attempts: 1}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	policy, _ := agent.ParsePolicy([]byte(fmt.Sprintf(`{"selectors":{"root":{"root":%q,"exclude":[]}}}`, root)))
+	plan := contracts.Plan{PlanID: inventory.PlanID(managedAsset, managedScope, 1), AssetID: managedAsset, ScopeID: managedScope, Revision: 1,
+		Mode: "full", SelectorHandles: []string{"root"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-01-01T00:00:00Z"}
+	second := plan
+	second.PlanID = inventory.PlanID(managedAsset, managedScope, 2)
+	var out, diag bytes.Buffer
+	code := runPlans(ctx, client, state, policy, []contracts.Plan{plan, second}, &out, &diag, host.CryptoParsers{})
+	if code != exitRejected || out.Len() != 0 || strings.Count(diag.String(), "rejected") != 1 {
+		t.Fatalf("rejection mid-run: %d %q %q", code, out.String(), diag.String())
+	}
 }
