@@ -44,20 +44,22 @@ func (s *Store) ProjectNext(ctx context.Context, q *jobs.Queue) (bool, error) {
 	return true, nil
 }
 
-// coveredDetectors lists detectors whose coverage in a complete full scan
-// is complete enough to confirm that unseen findings were removed.
-func coveredDetectors(raw []byte) ([]string, error) {
+// coveredDetectors lists the detectors, with their versions, whose coverage
+// in a complete full scan lets an unseen finding be confirmed removed: the
+// eligible count is known and every eligible unit was visited. A skipped,
+// unsupported, inaccessible or over-budget unit could hold the finding.
+func coveredDetectors(raw []byte) (detectors, versions []string, err error) {
 	var units []contracts.CoverageUnit
 	if err := json.Unmarshal(raw, &units); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
 	for _, u := range units {
-		if u.Eligible != nil && u.Inaccessible == 0 && u.BudgetExceeded == 0 {
-			out = append(out, u.Detector)
+		if u.Eligible != nil && u.Visited == *u.Eligible {
+			detectors = append(detectors, u.Detector)
+			versions = append(versions, u.DetectorVersion)
 		}
 	}
-	return out, nil
+	return detectors, versions, nil
 }
 
 // project applies one sealed scan to its asset scope's findings in one
@@ -150,17 +152,22 @@ func (s *Store) project(ctx context.Context, lease *jobs.Lease) error {
 		}
 
 		// Removal is confirmed only by a complete full run of the same scope
-		// revision whose coverage for the finding's detector was complete.
+		// revision whose coverage for the finding's detector was complete,
+		// from the detector version that last saw the finding: another
+		// version may identify the same artifact differently.
 		if outcome != nil && *outcome == "complete" && mode == "full" {
-			covered, err := coveredDetectors(coverage)
+			detectors, versions, err := coveredDetectors(coverage)
 			if err != nil {
 				return err
 			}
-			if len(covered) > 0 {
-				if _, err := tx.Exec(ctx, `UPDATE finding SET status = 'confirmed_removed', updated_generation = $3
-					WHERE asset_id = $1 AND scope_id = $2 AND status <> 'confirmed_removed'
-					  AND last_generation < $3 AND last_revision = $4 AND detector = ANY($5)`,
-					assetID, scopeID, generation, revision, covered); err != nil {
+			if len(detectors) > 0 {
+				if _, err := tx.Exec(ctx, `UPDATE finding f SET status = 'confirmed_removed', updated_generation = $3
+					FROM observation o
+					WHERE o.id = f.last_observation_id
+					  AND f.asset_id = $1 AND f.scope_id = $2 AND f.status <> 'confirmed_removed'
+					  AND f.last_generation < $3 AND f.last_revision = $4
+					  AND (o.detector, o.detector_version) IN (SELECT * FROM unnest($5::text[], $6::text[]))`,
+					assetID, scopeID, generation, revision, detectors, versions); err != nil {
 					return err
 				}
 			}

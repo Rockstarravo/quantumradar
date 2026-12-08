@@ -48,6 +48,7 @@ type scanSpec struct {
 	mode     string // full or incremental
 	outcome  string // complete, partial, failed
 	covered  []string
+	units    []string // raw coverage units, replacing covered
 	seen     []sighting
 }
 
@@ -89,9 +90,11 @@ func (f *fixture) sealScan(t *testing.T, collectorID, id string, spec scanSpec) 
 	if spec.outcome == "" {
 		spec.outcome = "complete"
 	}
-	units := make([]string, len(spec.covered))
-	for i, d := range spec.covered {
-		units[i] = fmt.Sprintf(`{"detector":%q,"detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}`, d)
+	units := spec.units
+	if units == nil {
+		for _, d := range spec.covered {
+			units = append(units, fmt.Sprintf(`{"detector":%q,"detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}`, d))
+		}
 	}
 	body := fmt.Appendf(nil, `{"batchCount":1,"outcome":%q,"finishedAt":"2026-12-07T00:01:00Z","coverage":[%s],"omissions":[]}`, spec.outcome, strings.Join(units, ","))
 	if _, err := f.store.FinalizeScan(ctx, collectorID, id, body); err != nil {
@@ -388,4 +391,33 @@ func TestStalenessSweepAndRecovery(t *testing.T) {
 	f.scan(t, c, scanSpec{outcome: "partial", seen: []sighting{cert("a", "RSA", 2048)}})
 	f.drain(t)
 	expectFindings(t, f.findings(t), map[string]string{"x509/a": "present"})
+}
+
+// unit is a coverage unit for x509 with the given version and counts.
+func unit(version string, visited, skipped, unsupported int) string {
+	return fmt.Sprintf(`{"detector":"x509","detectorVersion":%q,"eligible":%d,"visited":%d,"skipped":%d,"inaccessible":0,"unsupported":%d,"budgetExceeded":0}`,
+		version, visited+skipped+unsupported, visited, skipped, unsupported)
+}
+
+// Removal needs every eligible unit of the finding's detector visited, by
+// the same detector version that produced the finding.
+func TestRemovalNeedsCompleteCompatibleCoverage(t *testing.T) {
+	f := setup(t)
+	c, _ := f.enroll(t, hostAsset)
+	f.scan(t, c, scanSpec{seen: []sighting{cert("a", "RSA", 2048), cert("b", "RSA", 2048)}})
+	f.drain(t)
+	for name, u := range map[string]string{
+		"skipped units":     unit("1", 1, 1, 0),
+		"unsupported units": unit("1", 1, 0, 1),
+		"another version":   unit("2", 1, 0, 0),
+	} {
+		f.scan(t, c, scanSpec{units: []string{u}, seen: []sighting{cert("a", "RSA", 2048)}})
+		f.drain(t)
+		if got := f.findings(t)["x509/b"]; got == "confirmed_removed" {
+			t.Fatalf("%s confirmed a removal", name)
+		}
+	}
+	f.scan(t, c, scanSpec{units: []string{unit("1", 1, 0, 0)}, seen: []sighting{cert("a", "RSA", 2048)}})
+	f.drain(t)
+	expectFindings(t, f.findings(t), map[string]string{"x509/a": "present", "x509/b": "confirmed_removed"})
 }
