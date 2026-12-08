@@ -580,4 +580,41 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
 - 500 histories passed in 271 seconds, with no false removal. At their peaks the histories held 1,107 confirmed removals between them, each checked after every pass. They also included 4,207 scans sealed while an older one was still open, 14,678 replayed requests, 1,715 expired scans, 1,244 projections that failed for good and were retried, 1,162 scope revisions and 393 worker crashes.
 - Mutation checks: 13 changes to the projection rules were applied one at a time, and 12 are caught. They broke the coverage, outcome, mode, revision, version and same-generation conditions; applied late input; ignored open, sealed or failed predecessors; disabled removal; and stopped removed findings from returning. The survivor accepted coverage with an unknown eligible count. It is equivalent: the wire contract already refuses a complete outcome without one.
 
-Remaining M3 work: the UI; multi-selector scopes; scanner upload; and the load exit gate on the reference profile.
+## M3 exit gate: load
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. This slice covers the gate's load half: 100 collectors, 1M seeded observations and 1k observations/s sustained for 30 minutes, with p95 ingest acknowledgement under 500 ms and p95 projection lag under 60 s. Work is on `m3-exit-gate-load`. The server is unchanged.
+
+- **`loadgen`** (`cmd/loadgen`, `internal/loadgen`) is a lab tool, built by no image:
+  - `pki` writes a throwaway root, collector issuer and localhost server identity.
+  - `prepare` registers one host asset and scope per collector and enrolls each collector through the real enrollment listener. It can be run again and keeps the fleet.
+  - `run` uses the real agent client over mutual TLS. It first uploads unmeasured scans until the database holds the seed count, and waits for projection to catch up. It then drives the target rate for the window: each collector starts a complete full scan on a fixed schedule from a random offset, and its certificates churn between scans (2% replaced and 1% rotated by default), so projection adds, changes and removes findings.
+- **Measurement**:
+  - Acknowledgement latency is timed per request attempt on the client, through a new `agent.Client.Observe` hook.
+  - Projection lag is read from the database as `projected_at − sealed_at` for every scan in the window, so the server and worker should share a clock.
+  - Every acknowledged observation must be stored exactly once.
+  - The rate counts every scan that started inside the window. No scan starts after it, so a server that cannot keep up shows as a shortfall rather than a longer run.
+  - The report is JSON, and the command exits 1 if any threshold is missed.
+- **`scripts/load/lab-run.sh WORKDIR`** builds the three binaries, starts the server and worker against the dedicated database in `QR_DATABASE_URL`, then prepares and runs. It never creates or drops databases. Enrolling 100 collectors takes about 7.5 minutes, because the enrollment listener allows one every 5 s per source address after a burst of 10.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed. Coverage across packages is 84.4%, against a floor of 83.0%.
+- New tests:
+  - prepare and run against the real enrollment and collector listeners with a projection worker; the run passes the gate, and findings were added and removed;
+  - without a worker, the run fails the gate on unprojected scans instead of hanging;
+  - each threshold failing on its own;
+  - nearest-rank percentiles;
+  - scan validity and churn;
+  - the lab PKI working as issuer and server identity;
+  - command-line errors;
+  - the agent observer seeing every attempt, including lost answers and throttling.
+- **The full gate profile passed on this container: 4 vCPUs (Xeon, 2.3 GHz), 15 GiB of memory, PostgreSQL with default settings** (128 MB shared buffers, synchronous commit on). The server, worker, PostgreSQL and the load generator all shared that one host, with one worker and a server pool of 20 connections.
+  - 100 collectors; 1,049,500 observations seeded in about 90 s before measuring.
+  - 30-minute window at 1,000 observations/s: 3,600 scans of 500 observations, all uploaded, and 1,000.0 observations/s achieved with no late starts.
+  - Acknowledgement over 10,800 requests, all `200`: p50 2.9 ms, **p95 41.0 ms**, p99 48.8 ms, max 286 ms. Batches of 500 observations: p95 45.9 ms.
+  - Projection lag over all 3,600 scans: p50 105 ms, **p95 195 ms**, p99 202 ms, max 303 ms.
+  - 1,800,000 observations stored for 1,800,000 acknowledged: no duplicates. No errors in the server or worker logs.
+  - The database ended at 2.85M observations, 105,567 findings (55,567 confirmed removed) and 1.2 GB.
+- This is a cloud container, not dedicated reference hardware with a known SSD. The margins are wide, about 12× on acknowledgement and 300× on lag, but the gate should be confirmed on the reference machine with `scripts/load/lab-run.sh` before M3 is called done.
+- Not covered by this run: collectors spread over many hosts and networks, and runs longer than 30 minutes, where retention and vacuum would start to matter.
+
+Remaining M3 work: the UI; multi-selector scopes; scanner upload; and confirming the load gate on the reference hardware.

@@ -145,11 +145,16 @@ func checkBaseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// Observer receives every request attempt: its method and path, the HTTP
+// status (0 when no answer arrived) and the time until the answer was read.
+type Observer func(method, path string, status int, elapsed time.Duration)
+
 // transport sends JSON requests with bounded retries.
 type transport struct {
-	base   *url.URL
-	client *http.Client
-	retry  Retry
+	base    *url.URL
+	client  *http.Client
+	retry   Retry
+	observe Observer
 }
 
 func newTransport(base string, roots *x509.CertPool, getCert func(*tls.CertificateRequestInfo) (*tls.Certificate, error), retry Retry) (*transport, error) {
@@ -237,6 +242,10 @@ func (t *transport) once(ctx context.Context, method, path string, body []byte, 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	status, started := 0, time.Now()
+	if t.observe != nil {
+		defer func() { t.observe(method, path, status, time.Since(started)) }()
+	}
 	resp, err := t.client.Do(req)
 	if err != nil {
 		var unknown x509.UnknownAuthorityError
@@ -256,6 +265,7 @@ func (t *transport) once(ctx context.Context, method, path string, body []byte, 
 	if len(data) > maxResponse {
 		return -1, &StatusError{Status: resp.StatusCode, Code: "response_too_large"}
 	}
+	status = resp.StatusCode
 	switch {
 	case resp.StatusCode == want:
 		if err := decode(data); err != nil {
@@ -355,6 +365,10 @@ func NewClient(state *State, base string, roots *x509.CertPool, version string, 
 	}
 	return c, nil
 }
+
+// Observe reports every later request attempt to o. Set it before the
+// client is used.
+func (c *Client) Observe(o Observer) { c.t.observe = o }
 
 // CollectorID is the enrolled identity.
 func (c *Client) CollectorID() string {
