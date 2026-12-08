@@ -444,4 +444,17 @@ Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the
   - The Dockerfile's base images (`python`, `eclipse-temurin`, `golang`, `buildpack-deps`) are pinned by tag, not by digest. Pinning by digest, as the Keycloak image in `compose.yaml` already is, would close that supply-chain gap.
   - `govulncheck` could not run in this development sandbox, which has no route to `vuln.go.dev`; it runs in CI.
 
+## Parser sandbox: threads in cgo builds
+
+Found while chasing an intermittent CI failure of `TestParserRestrictions`. The failure was 1 in about 400 runs under `-race` and parallel load, and the child process died with `runtime/cgo: pthread_create failed: Operation not permitted`.
+
+- **Cause**: the seccomp filter allowed `clone` only with the flags the Go runtime uses for a new thread. A cgo build creates threads through glibc's `pthread_create` instead. It calls `clone3`, whose flags a filter cannot read, or `clone` with three extra bookkeeping flags. Both were refused, so any thread the runtime started after restriction killed the process. Race builds always use cgo. So does the collector itself when built with plain `go build`, as the README says, because the `net` package links it.
+- **Fix**:
+  - `clone3` now fails with `ENOSYS`, the documented signal for glibc to fall back to `clone`;
+  - `clone` is allowed when its flags are exactly a thread's once `CLONE_SETTLS`, `CLONE_PARENT_SETTID` and `CLONE_CHILD_CLEARTID` are masked off.
+  
+  Process creation stays refused, including a thread's flags plus `CLONE_PARENT`.
+- **Tests**: the restricted child now holds 8 goroutines on their own OS threads at once, which forces new threads. It also checks the `clone3` answer and the `CLONE_PARENT` refusal. Against the old filter, the race build failed 5 of 5 runs. With the fix: 0 failures in 1,200 stressed runs.
+- **Production**: a cgo-built collector scanning 117 real CA certificates completed 200 of 200 parallel runs, with the old filter and with the new one. The crash was not seen outside tests, but any parser worker that needed a new thread would have died.
+
 Remaining M3 work: the UI; a spool for the managed collector; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
