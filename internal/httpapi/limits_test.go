@@ -67,7 +67,7 @@ func TestOperatorRateLimits(t *testing.T) {
 	}}
 	limits := httpapi.Limits{OperatorSource: tight(c.now, 6), OperatorSubject: tight(c.now, 2)}
 	svc := &fakeOperatorService{}
-	srv := httptest.NewServer(httpapi.OperatorHandler(svc, v, slog.New(slog.NewTextHandler(io.Discard, nil)), limits))
+	srv := httptest.NewServer(httpapi.OperatorHandler(svc, v, slog.New(slog.NewTextHandler(io.Discard, nil)), limits, nil))
 	t.Cleanup(srv.Close)
 
 	// The subject budget spans that subject's tokens.
@@ -171,10 +171,10 @@ func TestHandlersRequireTheirLimiters(t *testing.T) {
 			httpapi.CollectorHandler(&fakeEnrollService{}, logger, httpapi.Limits{Enrollment: full.Enrollment})
 		},
 		"operator source": func() {
-			httpapi.OperatorHandler(&fakeOperatorService{}, fakeVerifier{}, logger, httpapi.Limits{OperatorSubject: full.OperatorSubject})
+			httpapi.OperatorHandler(&fakeOperatorService{}, fakeVerifier{}, logger, httpapi.Limits{OperatorSubject: full.OperatorSubject}, nil)
 		},
 		"operator subject": func() {
-			httpapi.OperatorHandler(&fakeOperatorService{}, fakeVerifier{}, logger, httpapi.Limits{OperatorSource: full.OperatorSource})
+			httpapi.OperatorHandler(&fakeOperatorService{}, fakeVerifier{}, logger, httpapi.Limits{OperatorSource: full.OperatorSource}, nil)
 		},
 	} {
 		func() {

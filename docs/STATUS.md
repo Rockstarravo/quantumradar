@@ -280,3 +280,33 @@ Known limits:
 - Rate-limit budgets are not configurable, and limits are per server process, not shared between replicas.
 
 Remaining M3 work: browser login session; plans; collector and scanner uploaders with keyed locators and renewal; and the load and zero-false-removal exit gates on the reference profile.
+
+## M3 inventory and fleet — slice 6 (browser login session)
+
+Slice 5 merged to `main` through #10. Slice 6 is on `m3-browser-session`.
+
+- **Flow**: the operator listener runs the login as a backend for the future UI. `GET /auth/login` redirects to Keycloak using the authorization-code flow with PKCE (`S256`). The server is a confidential client (`quantumradar-web`), and its secret is read from a file. `GET /auth/callback` exchanges the code and verifies the access token with the existing bearer verifier, so issuer, audience, expiry and roles follow one path. It then creates a session and redirects to `/`. `POST /auth/logout` ends the session, and `GET /auth/session` returns the caller's subject and role.
+- **Decided here**:
+  - **Login state**: the `state` value is random and single-use. It is bound to the browser by a `__Host-qr_login` cookie (SameSite=Lax, so it survives the redirect back from Keycloak). It is stored in PostgreSQL only as a SHA-256 hash, together with the PKCE verifier, for at most 10 minutes. A callback must match the cookie and the stored state, and must name the configured issuer in `iss` (RFC 9207). Provider errors, replays and any failed check all return the same `401 login_failed`.
+  - **No open redirect**: login takes no parameters and always lands on `/`.
+  - **Sessions**: the session is a random 256-bit token in a `__Host-qr_session` cookie (Secure, HttpOnly, SameSite=Strict). The database stores only its SHA-256 hash. A session ends after 30 minutes without use, and 8 hours after login in any case. Role changes and disabled accounts therefore take effect at the next login, or after at most 8 hours. Last-use updates are written at most once a minute. The server purges expired sessions hourly.
+  - **CSRF**: a write authenticated by cookie (any method except GET and HEAD) needs both an `Origin` header equal to `-public-origin` and an `X-CSRF-Token` header. The token comes from the script-readable `__Host-qr_csrf` cookie and is checked against a stored hash. The cookie's SameSite=Strict setting is a further layer, not the defence.
+  - **One credential per request**: a request with both a bearer token and a session cookie is refused. A duplicated session cookie is refused too, since it could be a planted value shadowing the real one. Bearer clients are unaffected.
+  - **Accounts without a role** get no session; the attempt is audited as a denied `session.login`. Logins and logouts are audited, and failed callbacks are not, like other unauthenticated requests.
+  - **Response headers**: every operator response carries `Referrer-Policy: no-referrer` (the callback URL holds the code), `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. The UI will need its own policy when it is served.
+- **Configuration**: `-oidc-client-id`, `-oidc-client-secret-file` and `-public-origin` enable browser login, and require the verifier flags. The server refuses a secret file that is readable by group or others. The dev realm adds the `quantumradar-web` client; Keycloak generates its secret on import, and the realm file still holds none.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Keycloak 26.8.2, Go 1.26.11:
+- `go vet ./...` and a shuffled race-enabled run of the whole repository passed.
+- Store tests cover single-use and expiring logins, idle and absolute session expiry, throttled last-use writes, audit with request IDs, purging, and database checks on malformed hashes, verifiers, subjects and roles.
+- Login-client tests cover the RFC 7636 PKCE test vector, authorization parameters (the verifier never leaves the server), the token request, client authentication in the header rather than the body, status mapping, the response size cap and https-only configuration.
+- HTTP tests run the whole flow against the real store with a simulated provider. They cover cookie attributes, CSRF with nine variants of missing or wrong proof, logout, a cookie plus a bearer token, duplicate cookies, and callback refusals: no cookie, another browser's state, wrong or missing issuer, provider error, replay, a code bound to another login's verifier, no role, and the provider being down.
+- Mutation checks: 40 changes to the new checks were applied one at a time, and 37 were caught by a test at once. Two gaps were closed with new tests and are now caught: a provider error that also carries a code, and an oversized token response that stays valid JSON once cut. The last one, redirecting to a query parameter after login, cannot happen, because the callback already rejects unknown parameters.
+- End to end with real Keycloak and Chromium: a user signed in on Keycloak's login form and got the session cookies with the attributes above; script could not read the session cookie. `GET /auth/session` returned the Keycloak subject and the operator role. A write without the CSRF token got `403 csrf_failed`, and with it `200`. Logout returned `204`, cleared both cookies and ended the session. A second login went through on Keycloak's SSO session. A cross-site page could not read the API. A Keycloak user without a QuantumRadar role got `403` and no cookies. The audit trail showed each login, the write and each logout under `operator:oidc:<subject>`, plus the denied login. The server refused a group-readable secret file.
+
+Known limits:
+- Logout ends the QuantumRadar session only, not Keycloak's SSO session.
+- The UI itself is not built yet; `/` answers `404`.
+- No per-asset authorization or audit retention job yet.
+
+Remaining M3 work: the UI; plans; collector and scanner uploaders with keyed locators and renewal; and the load and zero-false-removal exit gates on the reference profile.

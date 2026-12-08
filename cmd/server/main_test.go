@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,10 +47,51 @@ func TestAdminCommandsRegisterScopeAndEnroll(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"bogus"}, {"admin"}, {"serve", "-tls-cert", "x"}, {"serve", "-oidc-issuer", "https://idp.test/realms/qr"}, {"admin", "register-asset", "-nope"}} {
+	for _, args := range [][]string{nil, {"bogus"}, {"admin"}, {"serve", "-tls-cert", "x"}, {"serve", "-oidc-issuer", "https://idp.test/realms/qr"}, {"admin", "register-asset", "-nope"},
+		{"serve", "-oidc-client-id", "quantumradar-web"},
+		{"serve", "-oidc-client-id", "w", "-oidc-client-secret-file", "f", "-public-origin", "https://qr.test"}, // without the verifier flags
+	} {
 		var out, errOut bytes.Buffer
 		if code := run(context.Background(), args, &out, &errOut); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+func TestBrowserLoginConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string, mode os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good := write("good", "s3cret\n", 0o600)
+	const issuer, origin = "https://idp.test/realms/qr", "https://qr.test:10443"
+	b, err := newBrowserLogin(issuer, "quantumradar-web", good, origin, http.DefaultClient)
+	if err != nil || b.Origin != origin {
+		t.Fatalf("valid configuration: %v", err)
+	}
+	for name, secretFile := range map[string]string{
+		"group readable": write("group", "s3cret", 0o640),
+		"world readable": write("world", "s3cret", 0o604),
+		"empty":          write("empty", "\n", 0o600),
+		"two words":      write("two", "s3cret other", 0o600),
+		"too long":       write("long", strings.Repeat("s", maxClientSecretBytes+1), 0o600),
+		"missing":        filepath.Join(dir, "missing"),
+		"directory":      dir,
+	} {
+		if _, err := newBrowserLogin(issuer, "quantumradar-web", secretFile, origin, http.DefaultClient); err == nil {
+			t.Errorf("%s secret file accepted", name)
+		}
+	}
+	for _, o := range []string{"http://qr.test", "https://qr.test/", "https://qr.test/ui", "https://u@qr.test", "qr.test", "https://qr.test?x=1"} {
+		if _, err := newBrowserLogin(issuer, "quantumradar-web", good, o, http.DefaultClient); err == nil {
+			t.Errorf("origin %q accepted", o)
 		}
 	}
 }

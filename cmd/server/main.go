@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -30,7 +31,8 @@ import (
 
 const usage = `usage:
   server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-enroll-addr ADDR] [-collector-addr ADDR]
-                [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]]
+                [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
+                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT]]]
   server admin register-asset -id UUID -kind host|repository -namespace NS -external-id ID -display HANDLE
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
   server admin create-enrollment -asset UUID
@@ -39,7 +41,9 @@ const usage = `usage:
 The database URL may also come from QR_DATABASE_URL. Admin commands act as
 the local_admin principal and are audited. The operator listener starts only
 when the -oidc-* flags are given; -oidc-ca trusts a private CA for the
-Keycloak key set endpoint in addition to the system roots.
+Keycloak key set endpoint in addition to the system roots. The three
+browser-login flags enable interactive login on the operator listener; the
+client secret file must not be readable by group or others.
 `
 
 func main() {
@@ -117,11 +121,18 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	oidcCA := fs.String("oidc-ca", "", "")
 	oidcRoles := fs.String("oidc-roles-claim", "", "")
 	oidcPrefix := fs.String("oidc-role-prefix", "", "")
+	clientID := fs.String("oidc-client-id", "", "")
+	clientSecretFile := fs.String("oidc-client-secret-file", "", "")
+	publicOrigin := fs.String("public-origin", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return usageError("invalid serve arguments")
 	}
 	if oidcSet := []bool{*oidcIssuer != "", *oidcAudience != "", *oidcJWKS != ""}; oidcSet[0] != oidcSet[1] || oidcSet[1] != oidcSet[2] {
 		return usageError("-oidc-issuer, -oidc-audience and -oidc-jwks-url go together")
+	}
+	if browserSet := []bool{*clientID != "", *clientSecretFile != "", *publicOrigin != ""}; browserSet[0] != browserSet[1] || browserSet[1] != browserSet[2] ||
+		(browserSet[0] && *oidcIssuer == "") {
+		return usageError("-oidc-client-id, -oidc-client-secret-file and -public-origin go together, with the -oidc-* verifier flags")
 	}
 	for _, required := range []string{*issuerChain, *issuerKey, *tlsCert, *tlsKey, *clientCA} {
 		if required == "" {
@@ -153,9 +164,20 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return errors.New("client CA bundle holds no certificates")
 	}
 	var verifier *oidc.Verifier
+	var browser *httpapi.BrowserLogin
 	if *oidcIssuer != "" || *oidcAudience != "" || *oidcJWKS != "" {
-		if verifier, err = newVerifier(*oidcIssuer, *oidcAudience, *oidcJWKS, *oidcCA, *oidcRoles, *oidcPrefix); err != nil {
+		client, err := oidcHTTPClient(*oidcCA)
+		if err != nil {
 			return err
+		}
+		if verifier, err = oidc.New(oidc.Config{Issuer: *oidcIssuer, Audience: *oidcAudience, JWKSURL: *oidcJWKS,
+			RolesClaim: *oidcRoles, RolePrefix: *oidcPrefix, HTTPClient: client}); err != nil {
+			return err
+		}
+		if *clientID != "" {
+			if browser, err = newBrowserLogin(*oidcIssuer, *clientID, *clientSecretFile, *publicOrigin, client); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -176,7 +198,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	listening := []any{"enroll", *enrollAddr, "collector", *collectorAddr}
 	if verifier != nil {
-		servers = append(servers, newServer(*operatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits), httpapi.OperatorTLS(serverCert)))
+		servers = append(servers, newServer(*operatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits, browser), httpapi.OperatorTLS(serverCert)))
 		listening = append(listening, "operator", *operatorAddr)
 	}
 	errs := make(chan error, len(servers))
@@ -205,10 +227,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 // newVerifier builds the operator token verifier. The key set client trusts
 // the system roots plus an optional private CA, never skips verification and
 // does not follow redirects off the configured endpoint.
-func newVerifier(issuer, audience, jwksURL, caFile, rolesClaim, rolePrefix string) (*oidc.Verifier, error) {
-	if issuer == "" || audience == "" || jwksURL == "" {
-		return nil, usageError("-oidc-issuer, -oidc-audience and -oidc-jwks-url go together")
-	}
+// oidcHTTPClient talks to Keycloak: system roots plus an optional private
+// CA, TLS 1.2 or newer, and no redirects.
+func oidcHTTPClient(caFile string) (*http.Client, error) {
 	pool, err := x509.SystemCertPool()
 	if err != nil {
 		pool = x509.NewCertPool()
@@ -222,15 +243,44 @@ func newVerifier(issuer, audience, jwksURL, caFile, rolesClaim, rolePrefix strin
 			return nil, errors.New("OIDC CA bundle holds no certificates")
 		}
 	}
-	client := &http.Client{
+	return &http.Client{
 		Timeout:   5 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, Proxy: http.ProxyFromEnvironment},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
+	}, nil
+}
+
+// maxClientSecretBytes bounds the client secret file.
+const maxClientSecretBytes = 512
+
+func newBrowserLogin(issuer, clientID, secretFile, origin string, client *http.Client) (*httpapi.BrowserLogin, error) {
+	info, err := os.Stat(secretFile)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("cannot read OIDC client secret file")
 	}
-	return oidc.New(oidc.Config{Issuer: issuer, Audience: audience, JWKSURL: jwksURL,
-		RolesClaim: rolesClaim, RolePrefix: rolePrefix, HTTPClient: client})
+	if info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New("OIDC client secret file must not be readable by group or others")
+	}
+	raw, err := os.ReadFile(secretFile)
+	if err != nil || len(raw) > maxClientSecretBytes {
+		return nil, errors.New("cannot read OIDC client secret file")
+	}
+	secret := strings.TrimRight(string(raw), "\r\n")
+	if secret == "" || strings.ContainsAny(secret, " \t\r\n") {
+		return nil, errors.New("OIDC client secret file must hold one secret")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.String() != origin {
+		return nil, usageError("-public-origin must be an https origin such as https://host:10443")
+	}
+	flow, err := oidc.NewLogin(oidc.LoginConfig{Issuer: issuer, ClientID: clientID, ClientSecret: secret,
+		RedirectURL: origin + "/auth/callback", HTTPClient: client})
+	if err != nil {
+		return nil, err
+	}
+	return &httpapi.BrowserLogin{Flow: flow, Origin: origin}, nil
 }
 
 func newServer(addr string, h http.Handler, cfg *tls.Config) *http.Server {
@@ -249,6 +299,11 @@ func expireLoop(ctx context.Context, store *inventory.Store, logger *slog.Logger
 			logger.Error("expire open scans failed")
 		} else if n > 0 {
 			logger.Info("expired open scans", "count", n)
+		}
+		if n, err := store.PurgeSessions(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("purge operator sessions failed")
+		} else if n > 0 {
+			logger.Info("purged operator sessions", "count", n)
 		}
 		select {
 		case <-ctx.Done():

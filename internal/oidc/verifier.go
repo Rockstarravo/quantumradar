@@ -46,6 +46,17 @@ func (r Role) String() string {
 	return roleNames[r]
 }
 
+// ParseRole maps a role name from String back to its Role. RoleNone and
+// unknown names are not accepted.
+func ParseRole(name string) (Role, bool) {
+	for i := RoleViewer; int(i) < len(roleNames); i++ {
+		if roleNames[i] == name {
+			return i, true
+		}
+	}
+	return RoleNone, false
+}
+
 // Principal is an authenticated operator.
 type Principal struct {
 	Subject string

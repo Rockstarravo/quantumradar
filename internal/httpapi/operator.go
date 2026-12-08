@@ -34,6 +34,8 @@ type OperatorService interface {
 	AssignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string, expiresAt *time.Time) (bool, error)
 	UnassignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string) (bool, error)
 	RecordAudit(ctx context.Context, p inventory.Principal, action, target, outcome string) error
+
+	SessionService
 }
 
 // TokenVerifier authenticates operator bearer tokens.
@@ -47,6 +49,8 @@ type operatorAPI struct {
 	logger   *slog.Logger
 	source   *ratelimit.Limiter
 	subject  *ratelimit.Limiter
+	browser  *BrowserLogin // nil: bearer tokens only
+	sessions SessionService
 }
 
 type operatorHandler func(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal)
@@ -54,10 +58,17 @@ type operatorHandler func(w http.ResponseWriter, r *http.Request, id string, p o
 // OperatorHandler serves the operator read API. Every request, including
 // one for an unknown route, is authenticated before it is routed, so
 // unauthenticated callers learn nothing about the route table.
-func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.Logger, limits Limits) http.Handler {
-	a := &operatorAPI{svc: svc, verifier: verifier, logger: logger,
+//
+// With browser set, the listener also serves interactive login under
+// /auth/ and accepts session cookies; otherwise cookies are ignored.
+func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.Logger, limits Limits, browser *BrowserLogin) http.Handler {
+	if browser != nil && (browser.Flow == nil || !validOrigin(browser.Origin)) {
+		panic("httpapi: browser login needs a flow and an https origin")
+	}
+	a := &operatorAPI{svc: svc, verifier: verifier, logger: logger, browser: browser, sessions: svc,
 		source: mustLimiter(limits.OperatorSource, "operator source"), subject: mustLimiter(limits.OperatorSubject, "operator subject")}
 	routes := http.NewServeMux()
+	routes.Handle("GET /auth/session", a.require(oidc.RoleViewer, "", a.whoami))
 	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
@@ -74,8 +85,27 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 		id := requestID()
 		// The source budget bounds token verification work; the subject
 		// budget follows the operator across addresses.
+		// API responses are never framed, never run content, and never
+		// leak the URL (the login callback carries a one-time code).
+		h := w.Header()
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		if !allowSource(w, r, a.source, id) {
 			return
+		}
+		if a.browser != nil {
+			switch route := r.Method + " " + r.URL.Path; route {
+			case "GET /auth/login":
+				a.login(w, r, id)
+				return
+			case "GET /auth/callback":
+				a.callback(w, r, id)
+				return
+			case "POST /auth/logout":
+				a.logout(w, r, id)
+				return
+			}
 		}
 		p, ok := a.authenticate(w, r, id)
 		if !ok || !allow(w, a.subject, p.Subject, id) {
@@ -107,6 +137,17 @@ func withOperator(ctx context.Context, id string, p oidc.Principal) context.Cont
 // token content; an unreachable issuer key set is reported as 503.
 func (a *operatorAPI) authenticate(w http.ResponseWriter, r *http.Request, id string) (oidc.Principal, bool) {
 	values := r.Header.Values("Authorization")
+	if a.browser != nil {
+		if _, present, _ := cookieValue(r, sessionCookie); present {
+			if len(values) != 0 {
+				// One credential per request: a bearer token next to a
+				// session cookie is ambiguous, so neither is used.
+				writeError(w, http.StatusUnauthorized, "unauthenticated", id)
+				return oidc.Principal{}, false
+			}
+			return a.sessionPrincipal(w, r, id)
+		}
+	}
 	if len(values) != 1 {
 		w.Header().Set("WWW-Authenticate", `Bearer`)
 		writeError(w, http.StatusUnauthorized, "unauthenticated", id)
@@ -445,4 +486,13 @@ func (a *operatorAPI) listAudit(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// whoami reports the caller's identity, for a UI deciding what to offer.
+func (a *operatorAPI) whoami(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"subject": p.Subject, "role": p.Role.String()})
 }
