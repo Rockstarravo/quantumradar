@@ -1,0 +1,55 @@
+name: Dependency vulnerability scan
+
+# OSV-Scanner checks every Go module in go.mod against the open OSV
+# database (which includes the Go vulnerability database) and against the
+# license allowlist. It needs no repository setting. The daily run catches
+# advisories published after a dependency was added.
+on:
+  push:
+    branches: [main, 'm3-*']
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osv-scanner:
+    name: OSV-Scanner (vulnerabilities and licenses)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build OSV-Scanner v2.7.1
+        # go install verifies the module against the Go checksum database.
+        # The scanner itself needs a newer Go than this project pins.
+        env:
+          GOTOOLCHAIN: go1.27.3
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+      - name: Scan
+        # Call analysis is off, so a known vulnerability anywhere in a
+        # dependency fails, reachable or not. govulncheck in the PostgreSQL
+        # workflow gives the reachability-aware view.
+        run: |
+          set +e
+          "$RUNNER_TEMP/bin/osv-scanner" scan source --recursive \
+            --no-call-analysis=go \
+            --licenses=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC \
+            --format markdown --output-file "$RUNNER_TEMP/osv.md" .
+          status=$?
+          set -e
+          {
+            echo '### OSV-Scanner'
+            cat "$RUNNER_TEMP/osv.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/osv.md"
+          exit "$status"

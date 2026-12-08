@@ -94,7 +94,8 @@ Every push to `main` or an `m3-*` branch, and every pull request, runs:
 - **Coverage**: statement coverage across all packages must stay at or above `.github/coverage-floor`. The job summary lists coverage per package. Raise the floor when coverage rises; never lower it to let a change through.
 - **Static analysis**: `gofmt`, `go mod tidy -diff`, `go mod verify`, `go vet` and `staticcheck -checks all`, which includes the style checks.
 - **Vulnerabilities**: `govulncheck` on the code and its dependencies.
-- **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. On pull requests, GitHub's dependency review also refuses new dependencies with a known vulnerability or a license outside that list.
+- **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. OSV-Scanner checks the same allowlist independently.
+- **Known vulnerabilities**: OSV-Scanner checks every module in `go.mod` against the OSV database on each push and pull request, and daily. Any known vulnerability fails, whether or not our code calls it. `govulncheck` also reports the vulnerabilities our code can actually reach.
 
 To check coverage locally against the floor:
 

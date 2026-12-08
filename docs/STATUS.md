@@ -422,7 +422,8 @@ Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the
 - **New workflow `quality.yml`**:
   - `gofmt`, `go mod tidy -diff` and `go mod verify`, `go vet`, and `staticcheck` v0.8.2 with `-checks all`.
   - A license allowlist check with `go-licenses` v2.0.1.
-  - On pull requests, GitHub's dependency review (v5.0.1, pinned by commit), failing on any known vulnerability or a license outside the allowlist.
+  - New workflow `dependency-scan.yml`: OSV-Scanner v2.7.1 on every push, pull request and daily. It fails on any known vulnerability in any module, called or not, or a license outside the allowlist.
+  - Owner decision on 2026-12-08: GitHub's dependency review was dropped in favour of OSV-Scanner. Dependency review needs the repository's dependency graph setting; OSV-Scanner is open source and needs no setting. OSV's servers are not reachable from the development sandbox, so the scan was tried only in CI.
 - **Coverage gate** in the PostgreSQL job: statement coverage across packages against the floor in `.github/coverage-floor`. The floor starts at 83.0%; it measured 83.9% on this branch, and 84.3% once merged with slice 8. The job summary lists coverage per package. `internal/discovery/sandbox` shows 0% because its filter runs only inside the seccomp-restricted parser processes, where coverage is not recorded; its own tests exercise it there.
 - **Licenses today**:
   - MIT: pgx, puddle, pgpassfile, pgservicefile.
