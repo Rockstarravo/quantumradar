@@ -69,7 +69,7 @@ func operatorServer(t *testing.T, svc *fakeOperatorService) *httptest.Server {
 		"admin":   {Subject: "a", Role: oidc.RoleAdministrator},
 		"no-role": {Subject: "n", Role: oidc.RoleNone},
 	}
-	srv := httptest.NewServer(httpapi.OperatorHandler(svc, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil)))
+	srv := httptest.NewServer(httpapi.OperatorHandler(svc, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil), nil))
 	t.Cleanup(srv.Close)
 	return srv
 }

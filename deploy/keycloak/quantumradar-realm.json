@@ -47,6 +47,29 @@
       ]
     },
     {
+      "clientId": "quantumradar-web",
+      "name": "QuantumRadar browser login",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "redirectUris": ["https://localhost:10443/auth/callback"],
+      "webOrigins": [],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "quantumradar-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "quantumradar-api", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    },
+    {
       "clientId": "quantumradar-automation",
       "name": "QuantumRadar API automation",
       "enabled": true,
