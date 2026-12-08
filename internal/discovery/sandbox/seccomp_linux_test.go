@@ -30,6 +30,32 @@ func TestParserRestrictions(t *testing.T) {
 		if _, _, errno := unix.RawSyscall(unix.SYS_CLONE, uintptr(unix.SIGCHLD), 0, 0); errno != unix.EPERM {
 			os.Exit(85)
 		}
+		// A thread's flags plus CLONE_PARENT still make a new process.
+		if _, _, errno := unix.RawSyscall(unix.SYS_CLONE, uintptr(unix.CLONE_VM|unix.CLONE_FS|unix.CLONE_FILES|
+			unix.CLONE_SIGHAND|unix.CLONE_SYSVSEM|unix.CLONE_PARENT|unix.SIGCHLD), 0, 0); errno != unix.EPERM {
+			os.Exit(87)
+		}
+		// clone3 reports ENOSYS so that glibc falls back to clone.
+		if _, _, errno := unix.RawSyscall(unix.SYS_CLONE3, 0, 0, 0); errno != unix.ENOSYS {
+			os.Exit(88)
+		}
+		// New threads must still be possible after restriction, however the
+		// runtime creates them: hold several goroutines on their own
+		// threads at once, so that the runtime has to start new ones.
+		const threads = 8
+		ready, release := make(chan struct{}), make(chan struct{})
+		for range threads {
+			go func() {
+				runtime.LockOSThread()
+				defer runtime.UnlockOSThread()
+				ready <- struct{}{}
+				<-release
+			}()
+		}
+		for range threads {
+			<-ready
+		}
+		close(release)
 		// Exercise the scheduler and allocation after synchronization. A
 		// dedicated thread can still run Go code but cannot open a file.
 		result := make(chan bool, 1)
