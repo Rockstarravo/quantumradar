@@ -17,8 +17,12 @@ RUN --mount=type=bind,target=/src \
     && rm -rf /tmp/build-cache
 
 # Only git is installed: the scanner reads committed snapshots with it.
+# Debian's published security updates are applied at build time, so a
+# fix does not wait for the pinned base to be rebuilt; the Trivy gate in
+# CI checks the result.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS scanner
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=python /usr/local /usr/local

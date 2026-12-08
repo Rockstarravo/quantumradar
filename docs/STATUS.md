@@ -453,7 +453,7 @@ Owner direction on 2026-12-08: polish before M3 is called done. Work is on `m3-i
   - 6 HIGH Debian vulnerabilities with fixes, among 92 HIGH and 2 CRITICAL in all;
   - 5 HIGH in pip's and setuptools' bundled packages (urllib3, msgpack, setuptools).
   
-  The final stage is now `debian:trixie-slim` with only `git` installed, and the Python runtime ships without pip or ensurepip. In a stand-in build, Trivy then found no vulnerabilities in the Python or Java layers.
+  The final stage is now `debian:trixie-slim` with only `git` installed, and the Python runtime ships without pip or ensurepip. The build applies Debian's published security updates. CI's first run of the real image found 5 fixed HIGH vulnerabilities (OpenSSL, zstd) in packages the pinned base had not yet picked up, so pinning alone is not enough. In a stand-in build, Trivy then found no vulnerabilities in the Python or Java layers.
 - **Bug found and fixed**: the scanner starts Python with an empty environment, so Python cannot search `PATH` for itself. Started as plain `python3`, it guessed `/bin/python3`. Where another Python 3.13 is installed there, it loaded that Python's standard library, and `pyproject.toml` manifests failed silently: the acceptance report showed 1 failed file and a missing PyNaCl finding. The scanner now passes the absolute interpreter path it resolved. A unit test pins this, and removing the fix makes the test fail.
 - **CI**: `source-compose.yml` used to run on a single verification branch, so the Dockerfile was not built for pull requests. It now runs on every push to `main` and `m3-*`, every pull request, and daily. It:
   - builds the image;
