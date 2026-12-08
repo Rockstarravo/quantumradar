@@ -69,6 +69,8 @@ The operator listener starts when the OIDC flags are given. It serves `GET /v1/f
   -oidc-ca keycloak-ca.pem   # only if Keycloak uses a private CA; listens on :10443
 ```
 
+Signing keys are fetched from the key set URL and trusted for at most five minutes before being fetched again, at most once every ten seconds. A key Keycloak withdraws stops verifying within five minutes. If Keycloak cannot be reached, the last key set keeps working for up to an hour after it was fetched; after that, requests get `503` until Keycloak answers again.
+
 With `quantumradar-operator`, callers can also manage the fleet: `PUT /v1/assets/{id}`, `PUT /v1/assets/{id}/scopes/{scopeId}`, `POST` and `DELETE` on `/v1/assets/{id}/enrollments`, `PUT /v1/collectors/{id}/status`, `PUT` and `DELETE` on `/v1/collectors/{id}/assignments/{assetId}`, and `GET /v1/collectors`. `quantumradar-administrator` adds `GET /v1/audit`. Every write is audited under the caller's identity and request ID, including denied and failed attempts. Asset names, selector handles and detectors are tokens of up to 96 characters from `A-Z a-z 0-9 _ . : -`; the `admin` commands follow the same rule.
 
 Browser login for the coming UI is enabled with three more flags. Keycloak generates the `quantumradar-web` client secret; save it in a file only the server's user can read:

@@ -410,3 +410,151 @@ func TestCallerCancellationDoesNotAbortFetch(t *testing.T) {
 		t.Fatalf("fetch with cancelled caller: %v", err)
 	}
 }
+
+func TestRemovedKeysStopVerifyingAndStaleKeysAreBounded(t *testing.T) {
+	p := newIDP(t, pub("old", rsaKey, jose.RS256), pub("new", ecKey, jose.ES256))
+	var c clock
+	v := newVerifier(t, p, &c)
+	ctx := context.Background()
+	long := good()
+	long["exp"] = baseTime.Add(3 * time.Hour).Unix()
+	old, current := sign(t, jose.RS256, rsaKey, "old", long), sign(t, jose.ES256, ecKey, "new", long)
+	if _, err := v.Verify(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+
+	// The issuer withdraws "old" while tokens keep naming it.
+	p.set(http.StatusOK, pub("new", ecKey, jose.ES256))
+	c.advance(maxKeyAge - time.Second)
+	if _, err := v.Verify(ctx, old); err != nil {
+		t.Fatalf("within the key set's lifetime: %v", err)
+	}
+	if n := p.fetches.Load(); n != 1 {
+		t.Fatalf("fetches within the lifetime = %d, want 1", n)
+	}
+	c.advance(time.Second)
+	for i := 0; i < 5; i++ {
+		if _, err := v.Verify(ctx, old); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("withdrawn key, attempt %d: %v", i, err)
+		}
+	}
+	if n := p.fetches.Load(); n != 2 {
+		t.Fatalf("fetches = %d, want 2: one refresh, then the refresh limit", n)
+	}
+	if _, err := v.Verify(ctx, current); err != nil {
+		t.Fatalf("published key: %v", err)
+	}
+
+	// During an outage the last good set serves, but only for so long.
+	p.set(http.StatusInternalServerError)
+	c.advance(maxKeyAge)
+	if _, err := v.Verify(ctx, current); err != nil {
+		t.Fatalf("stale key during an outage: %v", err)
+	}
+	c.advance(maxStaleAge - maxKeyAge)
+	if _, err := v.Verify(ctx, current); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("key set past its stale limit: %v", err)
+	}
+	c.advance(minRefresh)
+	if _, err := v.Verify(ctx, current); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("still unconfirmed: %v", err)
+	}
+	p.set(http.StatusOK, pub("new", ecKey, jose.ES256))
+	c.advance(minRefresh)
+	if _, err := v.Verify(ctx, current); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+}
+
+func TestStaleKeysAndFetchesInFlight(t *testing.T) {
+	p := newIDP(t, pub("rsa", rsaKey, jose.RS256))
+	var c clock
+	v := newVerifier(t, p, &c)
+	ctx := context.Background()
+	long := good()
+	long["exp"] = baseTime.Add(3 * time.Hour).Unix()
+	known, rotated := sign(t, jose.RS256, rsaKey, "rsa", long), sign(t, jose.ES256, ecKey, "new", long)
+	if _, err := v.Verify(ctx, known); err != nil {
+		t.Fatal(err)
+	}
+	hold := func() func() {
+		gate := make(chan struct{})
+		var once sync.Once
+		release := func() { once.Do(func() { close(gate) }) }
+		t.Cleanup(release)
+		p.mu.Lock()
+		p.gate = gate
+		p.mu.Unlock()
+		return func() {
+			release()
+			p.mu.Lock()
+			p.gate = nil
+			p.mu.Unlock()
+		}
+	}
+	prompt := func(want error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { _, err := v.Verify(ctx, known); done <- err }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, want) && !(want == nil && err == nil) {
+				t.Fatalf("known key: %v, want %v", err, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("known key waited behind a fetch")
+		}
+	}
+
+	// A stale set: misses queue behind one fetch, a known key does not.
+	c.advance(maxKeyAge)
+	release := hold()
+	p.set(http.StatusOK, pub("rsa", rsaKey, jose.RS256), pub("new", ecKey, jose.ES256))
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() { defer wg.Done(); _, err := v.Verify(ctx, rotated); errs <- err }()
+	}
+	for p.fetches.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	prompt(nil)
+	// Time passes while the fetch hangs; the waiters still share its result.
+	c.advance(minRefresh)
+	release()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("rotated key: %v", err)
+		}
+	}
+	if n := p.fetches.Load(); n != 2 {
+		t.Fatalf("fetches = %d, want 2", n)
+	}
+
+	// Past the stale limit, a known key waits for the fetch in flight and
+	// is refused when that fetch fails.
+	p.set(http.StatusInternalServerError)
+	c.advance(maxStaleAge)
+	release = hold()
+	first := make(chan error, 1)
+	go func() { _, err := v.Verify(ctx, rotated); first <- err }()
+	for p.fetches.Load() < 3 {
+		time.Sleep(time.Millisecond)
+	}
+	waiting := make(chan error, 1)
+	go func() { _, err := v.Verify(ctx, known); waiting <- err }()
+	select {
+	case err := <-waiting:
+		t.Fatalf("a key past its stale limit was used without waiting: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	for _, ch := range []chan error{first, waiting} {
+		if err := <-ch; !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("past the stale limit: %v", err)
+		}
+	}
+}

@@ -83,7 +83,15 @@ const (
 	// unknown key ID or by an earlier failure, so forged kids or an issuer
 	// outage cannot turn the server into a request amplifier.
 	minRefresh = 10 * time.Second
-	maxSubject = 255
+	// maxKeyAge bounds how long a fetched key set is trusted before the
+	// issuer must confirm it again: a key removed at the issuer stops
+	// verifying within this time.
+	maxKeyAge = 5 * time.Minute
+	// maxStaleAge bounds how long the last good key set keeps serving
+	// while it cannot be confirmed. Past it, verification is unavailable
+	// rather than trusting keys that may have been withdrawn.
+	maxStaleAge = time.Hour
+	maxSubject  = 255
 )
 
 // Algorithms are the accepted JWS algorithms. Symmetric and "none" are
@@ -106,12 +114,48 @@ type Verifier struct {
 	cfg       Config
 	rolesPath []string
 
-	// mu guards keys for lookups. refreshMu serializes fetches and guards
-	// lastAttempt, so a slow fetch never blocks tokens with known keys.
+	// mu guards keys and fetchedAt for lookups. refreshMu serializes
+	// fetches and guards lastAttempt, so a slow fetch never blocks tokens
+	// with known keys.
 	mu          sync.RWMutex
 	keys        map[string]jose.JSONWebKey
+	fetchedAt   time.Time
 	refreshMu   sync.Mutex
 	lastAttempt time.Time
+}
+
+// cached is a key lookup in the current key set.
+type cached struct {
+	key    jose.JSONWebKey
+	found  bool
+	loaded bool          // a key set has been fetched at least once
+	age    time.Duration // since that set was fetched
+}
+
+func (v *Verifier) lookup(kid string) cached {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	k, ok := v.keys[kid]
+	return cached{key: k, found: ok, loaded: v.keys != nil, age: v.cfg.Now().Sub(v.fetchedAt)}
+}
+
+// usable reports whether a cached key may be used without fetching.
+func (c cached) usable() bool { return c.found && c.age < maxKeyAge }
+
+// fallback answers when no fetch could confirm the key set: the last good
+// set serves until maxStaleAge, then verification is unavailable.
+func (c cached) fallback(cause error) (jose.JSONWebKey, error) {
+	switch {
+	case !c.loaded || c.age >= maxStaleAge:
+		if cause != nil {
+			return jose.JSONWebKey{}, fmt.Errorf("%w: %v", ErrUnavailable, cause)
+		}
+		return jose.JSONWebKey{}, ErrUnavailable
+	case c.found:
+		return c.key, nil
+	default:
+		return jose.JSONWebKey{}, ErrUnauthenticated
+	}
 }
 
 // New validates cfg and returns a verifier. Keys are fetched lazily.
@@ -216,13 +260,12 @@ func (v *Verifier) role(claims map[string]any) Role {
 	return best
 }
 
-// key returns the verification key for kid, refreshing the key set when kid
-// is unknown.
+// key returns the verification key for kid, refreshing the key set when
+// kid is unknown or the set is older than maxKeyAge.
 func (v *Verifier) key(ctx context.Context, kid string, alg jose.SignatureAlgorithm) (jose.JSONWebKey, error) {
-	v.mu.RLock()
-	k, ok := v.keys[kid]
-	v.mu.RUnlock()
-	if !ok {
+	c := v.lookup(kid)
+	k := c.key
+	if !c.usable() {
 		var err error
 		if k, err = v.refresh(ctx, kid); err != nil {
 			return jose.JSONWebKey{}, err
@@ -236,39 +279,38 @@ func (v *Verifier) key(ctx context.Context, kid string, alg jose.SignatureAlgori
 
 // refresh fetches the key set at most once per minRefresh. Concurrent
 // misses wait for one fetch and then re-check, instead of each fetching.
+// A known key in a stale set does not wait behind a fetch already in
+// flight: it serves from the cache within maxStaleAge.
 func (v *Verifier) refresh(ctx context.Context, kid string) (jose.JSONWebKey, error) {
-	v.refreshMu.Lock()
+	if c := v.lookup(kid); c.found && c.age < maxStaleAge {
+		if !v.refreshMu.TryLock() {
+			return c.key, nil
+		}
+	} else {
+		v.refreshMu.Lock()
+	}
 	defer v.refreshMu.Unlock()
-	v.mu.RLock()
-	k, ok := v.keys[kid]
-	loaded := v.keys != nil
-	v.mu.RUnlock()
-	if ok {
-		return k, nil // another request's fetch brought it in
+	c := v.lookup(kid)
+	if c.usable() {
+		return c.key, nil // another request's fetch confirmed it
 	}
 	now := v.cfg.Now()
 	if !v.lastAttempt.IsZero() && now.Sub(v.lastAttempt) < minRefresh {
-		if !loaded {
-			return jose.JSONWebKey{}, ErrUnavailable
-		}
-		return jose.JSONWebKey{}, ErrUnauthenticated
+		return c.fallback(nil)
 	}
 	v.lastAttempt = now
 	// A caller that disconnects must not abort the shared fetch and start
 	// the backoff; the HTTP client timeout still bounds it.
 	keys, err := v.fetch(context.WithoutCancel(ctx))
 	if err != nil {
-		// Keep serving the last good key set; only a never-loaded set
-		// makes verification unavailable.
-		if !loaded {
-			return jose.JSONWebKey{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
-		}
-		return jose.JSONWebKey{}, ErrUnauthenticated
+		return c.fallback(err)
 	}
 	v.mu.Lock()
-	v.keys = keys
+	v.keys, v.fetchedAt = keys, now
 	v.mu.Unlock()
-	if k, ok = keys[kid]; !ok {
+	k, ok := keys[kid]
+	if !ok {
+		// Removed or never published: either way no longer trusted.
 		return jose.JSONWebKey{}, ErrUnauthenticated
 	}
 	return k, nil
