@@ -392,3 +392,109 @@ func TestRegistryIdempotenceAndConflicts(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// An open scan keeps no right to write once the assignment that allowed it
+// has ended, whether by expiry or by an operator.
+func TestScanWritesRequireALiveAssignment(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collectorID, _ := f.enroll(t, hostAsset)
+	id := func(n int) string { return fmt.Sprintf("cccccccc-0000-4000-8000-%012d", n) }
+	open := func(scanID string) {
+		t.Helper()
+		_, err := f.store.StartScan(ctx, collectorID, scanID, startBody(hostAsset, "host", nil))
+		must(t, err)
+		_, err = f.store.PutBatch(ctx, collectorID, scanID, 0, batchBody("host", "loc-a"))
+		must(t, err)
+	}
+	refused := func(scanID string) {
+		t.Helper()
+		_, err := f.store.PutBatch(ctx, collectorID, scanID, 1, batchBody("host", "loc-b"))
+		wantCode(t, err, inventory.KindForbidden, "asset_not_assigned")
+		_, err = f.store.FinalizeScan(ctx, collectorID, scanID, finalizeBody(1, "complete"))
+		wantCode(t, err, inventory.KindForbidden, "asset_not_assigned")
+		// What was accepted before stays answerable: an exact replay
+		// changes nothing.
+		if ack, err := f.store.PutBatch(ctx, collectorID, scanID, 0, batchBody("host", "loc-a")); err != nil || !ack.Replayed {
+			t.Fatalf("replay of an accepted batch: %+v %v", ack, err)
+		}
+		var state string
+		var jobs int
+		must(t, f.pool.QueryRow(ctx, `SELECT state, (SELECT count(*) FROM job WHERE dedupe_key = $1::text) FROM scan WHERE id = $1::uuid`, scanID).Scan(&state, &jobs))
+		if state != "open" || jobs != 0 {
+			t.Fatalf("scan %s is %s with %d jobs", scanID, state, jobs)
+		}
+	}
+
+	// Expiry: the assignment runs out while the scan is open.
+	until := f.clock.now().Add(time.Hour)
+	_, err := f.store.AssignCollector(ctx, operator, collectorID, hostAsset, &until)
+	must(t, err)
+	open(id(1))
+	f.clock.advance(time.Hour)
+	refused(id(1))
+
+	// Unassignment: an operator ends the assignment while the scan is open.
+	_, err = f.store.AssignCollector(ctx, operator, collectorID, hostAsset, nil)
+	must(t, err)
+	open(id(2))
+	_, err = f.store.UnassignCollector(ctx, operator, collectorID, hostAsset)
+	must(t, err)
+	refused(id(2))
+
+	// A new assignment does not revive scans opened under an ended one...
+	f.clock.advance(time.Second)
+	_, err = f.store.AssignCollector(ctx, operator, collectorID, hostAsset, nil)
+	must(t, err)
+	refused(id(1))
+	refused(id(2))
+	// ...but a scan opened under the live one completes, and extending a
+	// live assignment does not interrupt it.
+	open(id(3))
+	later := f.clock.now().Add(48 * time.Hour)
+	_, err = f.store.AssignCollector(ctx, operator, collectorID, hostAsset, &later)
+	must(t, err)
+	_, err = f.store.FinalizeScan(ctx, collectorID, id(3), finalizeBody(1, "complete"))
+	must(t, err)
+}
+
+// An unassignment that commits while a write waits on it wins, and a
+// retired asset takes no more writes.
+func TestScanWritesWaitForAConcurrentUnassignment(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collectorID, _ := f.enroll(t, hostAsset)
+	scanID := "cccccccc-0000-4000-8000-000000000001"
+	_, err := f.store.StartScan(ctx, collectorID, scanID, startBody(hostAsset, "host", nil))
+	must(t, err)
+
+	tx, err := f.pool.Begin(ctx)
+	must(t, err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `UPDATE collector_assignment SET valid_until = $3 WHERE collector_id = $1 AND asset_id = $2`,
+		collectorID, hostAsset, f.clock.now())
+	must(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.store.PutBatch(ctx, collectorID, scanID, 0, batchBody("host", "loc-a"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the write did not wait for the unassignment: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	must(t, tx.Commit(ctx))
+	wantCode(t, <-done, inventory.KindForbidden, "asset_not_assigned")
+
+	// Retirement: a scan opened before it takes no more writes.
+	_, err = f.store.AssignCollector(ctx, operator, collectorID, hostAsset, nil)
+	must(t, err)
+	retired := "cccccccc-0000-4000-8000-000000000002"
+	_, err = f.store.StartScan(ctx, collectorID, retired, startBody(hostAsset, "host", nil))
+	must(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE asset SET status = 'retired' WHERE id = $1`, hostAsset)
+	must(t, err)
+	_, err = f.store.FinalizeScan(ctx, collectorID, retired, finalizeBody(0, "complete"))
+	wantCode(t, err, inventory.KindForbidden, "asset_not_assigned")
+}

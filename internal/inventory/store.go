@@ -471,7 +471,8 @@ func (s *Store) StartScan(ctx context.Context, collectorID, scanID string, body 
 		var kind string
 		err := tx.QueryRow(ctx, `SELECT a.kind FROM collector_assignment g JOIN asset a ON a.id = g.asset_id
 			WHERE g.collector_id = $1 AND g.asset_id = $2 AND a.status = 'expected'
-			  AND g.valid_from <= $3 AND (g.valid_until IS NULL OR g.valid_until > $3)`, collectorID, start.AssetID, now).Scan(&kind)
+			  AND g.valid_from <= $3 AND (g.valid_until IS NULL OR g.valid_until > $3)
+			FOR SHARE OF g, a`, collectorID, start.AssetID, now).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fail(KindForbidden, "asset_not_assigned")
 		}
@@ -515,6 +516,7 @@ func (s *Store) StartScan(ctx context.Context, collectorID, scanID string, body 
 type openScan struct {
 	assetID, scopeID, source, state string
 	revision                        int64
+	receivedAt                      time.Time
 }
 
 // lockScan locks a scan owned by the collector. Scans owned by others are
@@ -522,12 +524,29 @@ type openScan struct {
 func lockScan(ctx context.Context, tx pgx.Tx, collectorID, scanID string) (openScan, error) {
 	var sc openScan
 	var owner string
-	err := tx.QueryRow(ctx, `SELECT collector_id, asset_id, scope_id, revision, source, state FROM scan WHERE id = $1 FOR UPDATE`,
-		scanID).Scan(&owner, &sc.assetID, &sc.scopeID, &sc.revision, &sc.source, &sc.state)
+	err := tx.QueryRow(ctx, `SELECT collector_id, asset_id, scope_id, revision, source, state, received_at FROM scan WHERE id = $1 FOR UPDATE`,
+		scanID).Scan(&owner, &sc.assetID, &sc.scopeID, &sc.revision, &sc.source, &sc.state, &sc.receivedAt)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && owner != collectorID) {
 		return sc, fail(KindNotFound, "scan_not_found")
 	}
 	return sc, err
+}
+
+// checkAssigned allows a write to an open scan only while one continuous
+// assignment has covered it since it was opened: a scan keeps no right to
+// write once that assignment expires or ends, or the asset is retired, and
+// a later assignment does not revive it. The share locks make a concurrent
+// unassignment or retirement wait for this transaction, or this one see it.
+func checkAssigned(ctx context.Context, tx pgx.Tx, collectorID string, sc openScan, now time.Time) error {
+	var assigned bool
+	err := tx.QueryRow(ctx, `SELECT true FROM collector_assignment g JOIN asset a ON a.id = g.asset_id
+		WHERE g.collector_id = $1 AND g.asset_id = $2 AND a.status = 'expected'
+		  AND g.valid_from <= $3 AND (g.valid_until IS NULL OR g.valid_until > $4)
+		FOR SHARE OF g, a`, collectorID, sc.assetID, sc.receivedAt, now).Scan(&assigned)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fail(KindForbidden, "asset_not_assigned")
+	}
+	return err
 }
 
 func checkOpen(state string) error {
@@ -564,6 +583,9 @@ func (s *Store) PutBatch(ctx context.Context, collectorID, scanID string, sequen
 			return err
 		}
 		if err := checkOpen(sc.state); err != nil {
+			return err
+		}
+		if err := checkAssigned(ctx, tx, collectorID, sc, now); err != nil {
 			return err
 		}
 		n := len(batch.Observations)
@@ -642,6 +664,9 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 			return err
 		}
 		if err := checkOpen(sc.state); err != nil {
+			return err
+		}
+		if err := checkAssigned(ctx, tx, collectorID, sc, now); err != nil {
 			return err
 		}
 		var count, maxSequence int64
