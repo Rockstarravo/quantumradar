@@ -366,4 +366,32 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
   - A first run against a scratch issuer that expired in under 7 days got `503` from the server, which correctly refused a certificate outliving its issuer. The client retried, then exited 1.
 - Mutation checks: 39 changes to the agent and command were applied one at a time. 32 were caught at first; 5 more after a new chain-binding test and stricter usage assertions. One change is not caught: removing the temp-file cleanup on a failed write, which only matters when a write fails. A redundant `chmod` was removed, because `CreateTemp` already makes the file `0600`. Two mutations of the part 1 exclusion fix were both caught.
 
+## Quality gates (CI)
+
+Owner request on 2026-12-08: CI must cover tests, coverage, code smells, and the security and licenses of dependencies. Work is on `m3-ci-quality`.
+
+- **New workflow `quality.yml`**:
+  - `gofmt`, `go mod tidy -diff` and `go mod verify`, `go vet`, and `staticcheck` v0.8.2 with `-checks all`.
+  - A license allowlist check with `go-licenses` v2.0.1.
+  - On pull requests, GitHub's dependency review (v5.0.1, pinned by commit), failing on any known vulnerability or a license outside the allowlist.
+- **Coverage gate** in the PostgreSQL job: statement coverage across packages against the floor in `.github/coverage-floor`. The floor starts at 83.0%; it measured 83.9% on this branch. The job summary lists coverage per package. `internal/discovery/sandbox` shows 0% because its filter runs only inside the seccomp-restricted parser processes, where coverage is not recorded; its own tests exercise it there.
+- **Licenses today**:
+  - MIT: pgx, puddle, pgpassfile, pgservicefile.
+  - Apache-2.0: go-jose. It ships no NOTICE file, so there is nothing extra to carry.
+  - BSD-3-Clause: `golang.org/x/crypto`, `sys`, `sync`, `text`, and go-jose's `json` package.
+  
+  All are compatible with the MIT license.
+- **staticcheck findings fixed** (13 under `-checks all`):
+  - A test enrolled five collectors but only checked that five were listed. It now checks they are the same five. This was flagged as an unused `append` result.
+  - Two error strings now start in lower case.
+  - Package comments were added for `host` and `sandbox`.
+  - A stale duplicate comment in `cmd/server` was removed.
+- **Startup tests**: `cmd/server` went from 53.7% to 90.0%, and `cmd/worker` from 48.8% to 80.5%.
+  - `serve` is now tested starting both listeners, refusing a collector without a client certificate, logging, and shutting down cleanly on cancel. It is also tested reporting a port that is already taken, and refusing bad issuer, TLS, CA and OIDC inputs.
+  - The OIDC HTTP client is tested refusing untrusted servers and redirects.
+  - `worker run` is tested migrating and projecting a sealed scan into a finding, then stopping on cancel, and refusing unusable databases.
+- Open, not changed here:
+  - The Dockerfile's base images (`python`, `eclipse-temurin`, `golang`, `buildpack-deps`) are pinned by tag, not by digest. Pinning by digest, as the Keycloak image in `compose.yaml` already is, would close that supply-chain gap.
+  - `govulncheck` could not run in this development sandbox, which has no route to `vuln.go.dev`; it runs in CI.
+
 Remaining M3 work: the UI; plans; spool and plan delivery for the managed collector; scanner upload; and the load and zero-false-removal exit gates on the reference profile.

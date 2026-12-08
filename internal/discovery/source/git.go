@@ -14,7 +14,7 @@ import (
 var (
 	ErrRevision = errors.New("source scan requires an exact Git commit")
 	ErrGitRead  = errors.New("could not read Git snapshot")
-	ErrGitLimit = errors.New("Git snapshot read exceeded its limit")
+	ErrGitLimit = errors.New("source scan: Git snapshot read exceeded its limit")
 )
 
 type Blob struct {

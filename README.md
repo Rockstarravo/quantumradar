@@ -77,3 +77,20 @@ Browser login for the coming UI is enabled with three more flags. Keycloak gener
 For development, `docker compose --profile identity up keycloak` runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumradar-realm.json`. The comments in `compose.yaml` list the git-ignored TLS and admin-password files it needs first. The realm defines the four roles (`quantumradar-viewer`, `-analyst`, `-operator`, `-administrator`). It also defines a PKCE login client (`quantumradar-cli`), the server's browser-login client (`quantumradar-web`) and a service-account client (`quantumradar-automation`). Both add the `quantumradar-api` audience. The realm file creates no users and stores no client secrets.
 
 `issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. A collector renews with `POST /v1/collector/certificate` and a CSR for a new key once half its certificate's lifetime has passed. Every listener answers `429` with `Retry-After` when a budget is spent: per source address on enrollment and before operator token checks, per certificate for collectors, and per token subject for operators. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. See the engineering status for what M3 still lacks.
+
+## Quality gates
+
+Every push to `main` or an `m3-*` branch, and every pull request, runs:
+
+- **Tests**: `go test -race -shuffle=on -count=3 ./...` against PostgreSQL 16, with the JDK the Java source parser needs.
+- **Coverage**: statement coverage across all packages must stay at or above `.github/coverage-floor`. The job summary lists coverage per package. Raise the floor when coverage rises; never lower it to let a change through.
+- **Static analysis**: `gofmt`, `go mod tidy -diff`, `go mod verify`, `go vet` and `staticcheck -checks all`, which includes the style checks.
+- **Vulnerabilities**: `govulncheck` on the code and its dependencies.
+- **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. On pull requests, GitHub's dependency review also refuses new dependencies with a known vulnerability or a license outside that list.
+
+To check coverage locally against the floor:
+
+```sh
+go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
+scripts/ci/coverage-gate.sh cover.out
+```

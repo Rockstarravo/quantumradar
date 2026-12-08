@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -207,8 +208,13 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 		}
 		cursor = *page.NextCursor
 	}
-	if len(listed) != 5 {
-		t.Fatalf("listed %d collectors", len(listed))
+	listedIDs := make([]string, len(listed))
+	for i, c := range listed {
+		listedIDs[i] = c.ID
+	}
+	slices.Sort(ids)
+	if !slices.Equal(listedIDs, ids) {
+		t.Fatalf("listed %v, enrolled %v", listedIDs, ids)
 	}
 	for i, c := range listed {
 		if c.Status != "active" || c.Version != "0.1.0" || c.Capabilities == nil || c.Heartbeat != nil || c.LastScanID != nil {

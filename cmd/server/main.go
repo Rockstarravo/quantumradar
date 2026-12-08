@@ -224,9 +224,6 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	return runErr
 }
 
-// newVerifier builds the operator token verifier. The key set client trusts
-// the system roots plus an optional private CA, never skips verification and
-// does not follow redirects off the configured endpoint.
 // oidcHTTPClient talks to Keycloak: system roots plus an optional private
 // CA, TLS 1.2 or newer, and no redirects.
 func oidcHTTPClient(caFile string) (*http.Client, error) {

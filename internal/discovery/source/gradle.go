@@ -21,7 +21,7 @@ func InspectGradleManifest(data []byte) ([]Evidence, error) {
 		return nil, ErrGitLimit
 	}
 	if bytes.Contains(data, []byte{34, 34, 34}) || bytes.Contains(data, []byte{39, 39, 39}) {
-		return nil, errors.New("Gradle multiline literals are unsupported")
+		return nil, errors.New("source scan: Gradle multiline literals are unsupported")
 	}
 	var facts []Evidence
 	inDependencies, inComment := false, false
