@@ -1295,6 +1295,7 @@ components:
       - scopeId
       - revision
       - mode
+      - selectorHandles
       - detectors
       - notBefore
       properties:
@@ -1310,9 +1311,15 @@ components:
           enum:
           - full
           - incremental
+        selectorHandles:
+          type: array
+          items: *id002
+          minItems: 1
+          maxItems: 100
         detectors:
           type: array
           items: *id002
+          minItems: 1
           maxItems: 100
         notBefore: *id003
     ScanStart:

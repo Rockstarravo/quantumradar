@@ -1,0 +1,158 @@
+package inventory_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
+	"github.com/Rockstarravo/quantumradar/internal/inventory"
+)
+
+func plansFor(t *testing.T, f *fixture, collectorID string) []contracts.Plan {
+	t.Helper()
+	plans, err := f.store.ListPlans(context.Background(), collectorID)
+	must(t, err)
+	// Whatever the store returns must pass the collector's strict decoder.
+	data, err := json.Marshal(plans)
+	must(t, err)
+	if _, err := contracts.DecodePlans(data); err != nil {
+		t.Fatalf("plans fail the contract: %v: %s", err, data)
+	}
+	return plans
+}
+
+func TestPlansFollowAssignmentsAndActiveRevisions(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collector, _ := f.enroll(t, hostAsset)
+	created := f.clock.now()
+
+	plans := plansFor(t, f, collector)
+	if len(plans) != 1 {
+		t.Fatalf("plans %+v", plans)
+	}
+	p := plans[0]
+	want := contracts.Plan{PlanID: inventory.PlanID(hostAsset, scopeID, 1), AssetID: hostAsset, ScopeID: scopeID, Revision: 1,
+		Mode: "full", SelectorHandles: []string{"root"}, Detectors: []string{"x509"}}
+	if p.PlanID != want.PlanID || p.AssetID != want.AssetID || p.ScopeID != want.ScopeID || p.Revision != 1 || p.Mode != "full" ||
+		len(p.SelectorHandles) != 1 || p.SelectorHandles[0] != "root" || len(p.Detectors) != 1 || p.Detectors[0] != "x509" {
+		t.Fatalf("plan %+v", p)
+	}
+	if nb, _ := time.Parse(time.RFC3339Nano, p.NotBefore); nb.After(created) {
+		t.Fatalf("an unscanned revision must be due now: %s", p.NotBefore)
+	}
+
+	// A new revision replaces the old one with a new plan ID, due at once.
+	must(t, f.store.PutScope(ctx, admin, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"etc", "opt"}, Detectors: []string{"x509", "crypto-config"}, FreshnessHours: 24, Origin: "manual"}))
+	plans = plansFor(t, f, collector)
+	if len(plans) != 1 || plans[0].Revision != 2 || plans[0].PlanID == want.PlanID || len(plans[0].SelectorHandles) != 2 {
+		t.Fatalf("after revision 2: %+v", plans)
+	}
+
+	// Another collector, assigned to another asset, sees only its own.
+	other, _ := f.enroll(t, repoAsset)
+	if plans := plansFor(t, f, other); len(plans) != 0 {
+		t.Fatalf("repository assets are not host plans: %+v", plans)
+	}
+
+	// Unassigned: nothing.
+	_, err := f.store.UnassignCollector(ctx, admin, collector, hostAsset)
+	must(t, err)
+	if plans := plansFor(t, f, collector); len(plans) != 0 {
+		t.Fatalf("unassigned collector still has plans: %+v", plans)
+	}
+}
+
+func TestPlansExpireWithTheAssignmentAndSkipRetiredAssets(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collector, _ := f.enroll(t, hostAsset)
+	_, err := f.store.UnassignCollector(ctx, admin, collector, hostAsset)
+	must(t, err)
+	until := f.clock.now().Add(time.Hour)
+	_, err = f.store.AssignCollector(ctx, admin, collector, hostAsset, &until)
+	must(t, err)
+	if len(plansFor(t, f, collector)) != 1 {
+		t.Fatal("assignment with a future end must give a plan")
+	}
+	f.clock.advance(time.Hour)
+	if len(plansFor(t, f, collector)) != 0 {
+		t.Fatal("expired assignment still gives a plan")
+	}
+
+	g, _ := f.enroll(t, hostAsset)
+	if len(plansFor(t, f, g)) != 1 {
+		t.Fatal("fresh enrollment has no plan")
+	}
+	_, err = f.pool.Exec(ctx, `UPDATE asset SET status = 'retired' WHERE id = $1`, hostAsset)
+	must(t, err)
+	if len(plansFor(t, f, g)) != 0 {
+		t.Fatal("retired asset still planned")
+	}
+}
+
+func TestPlanBecomesDueHalfAFreshnessWindowAfterACompleteFullScan(t *testing.T) {
+	f := setup(t)
+	collector, _ := f.enroll(t, hostAsset)
+	dueAt := func() time.Time {
+		plans := plansFor(t, f, collector)
+		if len(plans) != 1 {
+			t.Fatalf("plans %+v", plans)
+		}
+		nb, err := time.Parse(time.RFC3339Nano, plans[0].NotBefore)
+		must(t, err)
+		return nb
+	}
+	before := dueAt()
+
+	// Neither partial nor incremental scans postpone the plan.
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{outcome: "partial"})
+	f.scan(t, collector, scanSpec{mode: "incremental"})
+	if got := dueAt(); !got.Equal(before) {
+		t.Fatalf("partial or incremental scan moved notBefore: %s -> %s", before, got)
+	}
+
+	f.clock.advance(time.Minute)
+	sealed := f.clock.now().Truncate(time.Microsecond)
+	f.scan(t, collector, scanSpec{})
+	if got, want := dueAt(), sealed.Add(12*time.Hour); !got.Equal(want) {
+		t.Fatalf("after a complete full scan: notBefore %s, want %s", got, want)
+	}
+}
+
+func TestPlanIDsAreStableAndDistinct(t *testing.T) {
+	a := inventory.PlanID(hostAsset, scopeID, 1)
+	if a != inventory.PlanID(hostAsset, scopeID, 1) || !contracts.ValidUUID(a) {
+		t.Fatalf("plan ID %q", a)
+	}
+	for _, other := range []string{inventory.PlanID(hostAsset, scopeID, 2), inventory.PlanID(repoAsset, scopeID, 1), inventory.PlanID(hostAsset, repoAsset, 1)} {
+		if other == a {
+			t.Fatal("plan IDs collide")
+		}
+	}
+}
+
+func TestPlansIgnoreFutureAssignmentsAndOtherRevisionsScans(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collector, _ := f.enroll(t, hostAsset)
+	f.scan(t, collector, scanSpec{})
+	if nb, _ := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore); !nb.After(f.clock.now()) {
+		t.Fatal("a complete full scan must postpone the plan")
+	}
+	// A new revision needs its own reconciliation: due at once.
+	f.clock.advance(time.Minute)
+	must(t, f.store.PutScope(ctx, admin, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"}, Detectors: []string{"x509"}, FreshnessHours: 24, Origin: "manual"}))
+	if nb, _ := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore); nb.After(f.clock.now()) {
+		t.Fatalf("revision 2 inherited revision 1's scan: %s", nb)
+	}
+	// An assignment that has not started yet gives no plan.
+	_, err := f.pool.Exec(ctx, `UPDATE collector_assignment SET valid_from = $2 WHERE collector_id = $1`, collector, f.clock.now().Add(time.Hour))
+	must(t, err)
+	if plans := plansFor(t, f, collector); len(plans) != 0 {
+		t.Fatalf("future assignment gave plans: %+v", plans)
+	}
+}
