@@ -1,12 +1,30 @@
-FROM python:3.13-slim-bookworm AS python
-FROM eclipse-temurin:21-jdk-jammy AS java
+# Base images are pinned by digest; the tag is kept for readability. To
+# refresh one, resolve its tag's current digest and let the Compose
+# acceptance workflow build, test and Trivy-scan the result.
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python
+# The scanner runs only the standard library. Drop the packaging tools
+# (pip, ensurepip and the wheels they bundle), which it never uses.
+RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.13/ensurepip \
+        /usr/local/lib/python3.13/site-packages/pip \
+        /usr/local/lib/python3.13/site-packages/pip-*
 
-FROM golang:1.26-alpine AS build
+FROM eclipse-temurin:21-jdk-jammy@sha256:d8f38a1b0dd10ea48bfdd161614157d29ef6154ca86371446dcd54cadcda8faf AS java
+
+FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+WORKDIR /src
 RUN --mount=type=bind,target=/src \
-    cd /src && CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/scanner ./cmd/scanner \
+    CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/scanner ./cmd/scanner \
     && rm -rf /tmp/build-cache
 
-FROM buildpack-deps:bookworm-scm AS scanner
+# Only git is installed: the scanner reads committed snapshots with it.
+# Debian's published security updates are applied at build time, so a
+# fix does not wait for the pinned base to be rebuilt; the Trivy gate in
+# CI checks the result.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS scanner
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=python /usr/local /usr/local
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 COPY --from=build --chmod=0555 /out/scanner /usr/local/bin/scanner

@@ -1,16 +1,30 @@
-name: Source scanner Compose acceptance
+name: Source scanner image
 
+# Builds the scanner image from digest-pinned bases, runs the Compose
+# acceptance fixture, and scans the image with Trivy. The daily run catches
+# advisories published after the image's packages were chosen.
 on:
   push:
-    branches: [verify/m2-source-compose]
+    branches: [main, 'm3-*']
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  # Run as a container pinned by digest, not through trivy-action, whose
+  # release tags were hijacked in 2026.
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 jobs:
   source-compose:
+    name: Build, accept and scan the scanner image
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -21,3 +35,28 @@ jobs:
           docker compose build scanner
           docker compose run --rm scanner > "$RUNNER_TEMP/source-report.json"
           python3 testdata/source/verify_demo.py "$RUNNER_TEMP/source-report.json"
+      - name: Trivy image scan
+        # Fails on a HIGH or CRITICAL vulnerability that has a fix. Every
+        # finding, fixed or not, goes to the job summary.
+        run: |
+          image=quantumradar-scanner:local
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" "$@"
+          }
+          trivy image --quiet --scanners vuln --format table "$image" > "$RUNNER_TEMP/trivy-all.txt"
+          {
+            echo '### Trivy: all vulnerabilities in the scanner image'
+            echo '```'
+            cat "$RUNNER_TEMP/trivy-all.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          trivy image --quiet --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 --format table "$image"
+      - name: Trivy configuration and secret scan
+        # Checks the Dockerfile and Compose file for misconfigurations and
+        # the repository for committed secrets.
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            "$TRIVY_IMAGE" fs --quiet --scanners misconfig,secret \
+            --severity HIGH,CRITICAL --exit-code 1 /src
