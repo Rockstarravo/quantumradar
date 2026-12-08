@@ -38,18 +38,27 @@ func RestrictParser() error {
 		{Code: loadWord, K: 0}, // seccomp_data.nr
 	}
 	// Thread creation is needed by the Go runtime; process creation is not.
-	// Permit only the thread flags used by the supported Go runtime.
-	const goThreadFlags = unix.CLONE_VM | unix.CLONE_FS | unix.CLONE_FILES |
+	// Permit clone only with the flags of a new thread in this process. Go
+	// creates threads with exactly these flags; glibc's pthread_create,
+	// which a cgo build uses, adds the three bookkeeping flags masked off
+	// below. None of them can create a process.
+	const threadFlags = unix.CLONE_VM | unix.CLONE_FS | unix.CLONE_FILES |
 		unix.CLONE_SIGHAND | unix.CLONE_SYSVSEM | unix.CLONE_THREAD
+	const threadBookkeeping = unix.CLONE_SETTLS | unix.CLONE_PARENT_SETTID | unix.CLONE_CHILD_CLEARTID
 	filters = append(filters,
 		unix.SockFilter{Code: equal, K: unix.SYS_CLONE, Jf: 7},
 		unix.SockFilter{Code: loadWord, K: 20}, // args[0] high half
 		unix.SockFilter{Code: equal, K: 0, Jf: 3},
 		unix.SockFilter{Code: loadWord, K: 16}, // args[0] low half
-		unix.SockFilter{Code: unix.BPF_ALU | unix.BPF_AND | unix.BPF_K, K: ^uint32(unix.CLONE_SETTLS)},
-		unix.SockFilter{Code: equal, K: goThreadFlags, Jt: 1},
+		unix.SockFilter{Code: unix.BPF_ALU | unix.BPF_AND | unix.BPF_K, K: ^uint32(threadBookkeeping)},
+		unix.SockFilter{Code: equal, K: threadFlags, Jt: 1},
 		unix.SockFilter{Code: ret, K: deny},
 		unix.SockFilter{Code: ret, K: allow},
+		// clone3 passes its flags in memory, where a filter cannot read
+		// them. Report it as unimplemented: glibc then falls back to clone,
+		// whose flags are checked above.
+		unix.SockFilter{Code: equal, K: unix.SYS_CLONE3, Jf: 1},
+		unix.SockFilter{Code: ret, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.ENOSYS)},
 	)
 	for _, call := range []uint32{
 		unix.SYS_READ, unix.SYS_WRITE, unix.SYS_CLOSE, unix.SYS_FSTAT, unix.SYS_FCNTL,
