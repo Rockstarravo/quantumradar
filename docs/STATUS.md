@@ -310,3 +310,24 @@ Known limits:
 - No per-asset authorization or audit retention job yet.
 
 Remaining M3 work: the UI; plans; collector and scanner uploaders with keyed locators and renewal; and the load and zero-false-removal exit gates on the reference profile.
+
+## M3 inventory and fleet — slice 7 (collector upload, part 1: coverage and wire form)
+
+Slice 6 merged to `main` through #11. Owner decision on 2026-12-08: build the collector uploader next, counting coverage conservatively. Part 1 is on `m3-collector-uploader`. It prepares host scans for upload. Part 2 will add enrollment, the upload client with retries, renewal and the managed command.
+
+- **Coverage per detector** (`internal/discovery/host`): the scanner now accounts for each file detector separately: certificates, public keys, crypto config, dpkg and ELF. Every candidate a detector receives ends in exactly one outcome: visited, unsupported (a config read only in part), rejected (unparseable), or over budget. A file that hits the budget before its detector is known counts as *unattributed*. A cancelled scan is now recorded as cancelled, not reported as an ordinary partial scan with zero counts.
+- **Stable keyed locators**: `ScanWithKey` keys locators with a key the caller keeps, so a file has the same opaque locator in every scan under that key, and the server still never sees paths. The standalone command keeps a fresh random key per scan, so its locators cannot be linked between runs.
+- **Wire form** (`ScanReport.Wire`): converts a report into protocol observations, coverage units, outcome and omission codes. Decided here, conservatively:
+  - A file detector reports `eligible` only when the walk accounted for every file. That rules out unreadable, skipped or unattributed files, a walk budget stop, cancellation, failure, and counts that do not add up. Otherwise `eligible` is unknown, which blocks removal for that detector. Process coverage follows the same rule.
+  - The outcome is never better than the scanner's own. A `complete` result also needs every unit known and no omission other than operator exclusions.
+  - Config values come from the existing allowlist. `@` becomes `:` (tokens cannot carry `@`, and no allowed value contains `:`), and the directive sets the purpose: `Ciphers` is encryption, `KexAlgorithms` is key establishment, protocol versions are other.
+  - Observations that would fail protocol validation are dropped and counted, and the scan becomes partial with an `unsupported` omission. Timestamps are sent in UTC, to the second.
+- **Open for part 2**: process locators hash the process ID, which changes after a restart. That would read as removed and reappearing. The managed command will need a stable process identity, or will leave process targets out until it has one.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `go vet ./...`, a shuffled race-enabled run of the whole repository and an arm64 cross-build passed.
+- Mapping tests pass every result through the server's own batch and finalization decoders. They cover a complete scan of all five detectors, rejected and partially read inputs, byte and observation budgets, cancellation, unreadable, skipped or failed inputs, missing or inconsistent detector counts, process coverage, values the protocol cannot carry, and timestamps. Locator tests check stability under one key, change under another key, and distinctness across files.
+- An end-to-end test runs real host scans through ingest and projection against PostgreSQL. An identical rescan keeps every finding present. A deleted file with a scan stopped early removes nothing. The next complete scan removes exactly that file's finding.
+- Mutation checks: 34 changes were applied one at a time, and 28 were caught at once. Five gaps were closed with new tests: process gating in failed scans, the single-process boundary, the unsupported omission, per-detector budget charging and partial-config accounting, and timestamp normalization. One change is redundant by design and was not caught: the outcome check on inaccessible or budget counts, because those counts always also add a blocking omission. One test was made independent of directory order.
+
+Remaining M3 work: upload part 2 (enrollment, upload with retries, renewal, managed command); the UI; plans; scanner upload; and the load and zero-false-removal exit gates on the reference profile.

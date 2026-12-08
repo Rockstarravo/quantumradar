@@ -227,6 +227,10 @@ func DecodeBatch(data []byte) (Batch, Decoded, error) {
 	return v, d, nil
 }
 
+// ValidObservation reports whether o would pass batch validation, so a
+// client can check what it builds before sending it.
+func ValidObservation(o Observation) bool { return validateObservation(o) == nil }
+
 func validateObservation(o Observation) error {
 	_, timeOK := validTime(o.ObservedAt)
 	switch {

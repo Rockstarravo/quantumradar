@@ -38,6 +38,20 @@ type ProcessCoverage struct {
 	OverBudget   int `json:"overBudget"`
 }
 
+// DetectorCoverage accounts for every candidate routed to one file
+// detector. Each candidate ends in exactly one of the four outcomes, so
+// Candidates equals their sum once a scan has finished without error.
+type DetectorCoverage struct {
+	Candidates  int `json:"candidates"`
+	Visited     int `json:"visited"`
+	Unsupported int `json:"unsupported"`
+	Rejected    int `json:"rejected"`
+	OverBudget  int `json:"overBudget"`
+}
+
+// FileDetectors are the detectors every root walk runs.
+var FileDetectors = []string{"x509-certificate@1", "public-key@1", "crypto-config@1", "dpkg-installed@1", "elf-needed@1"}
+
 type ScanReport struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	Outcome       string          `json:"outcome"`
@@ -47,7 +61,13 @@ type ScanReport struct {
 	Unsupported   int             `json:"unsupported"`
 	Rejected      int             `json:"rejected"`
 	OverBudget    int             `json:"overBudget"`
-	Observations  []Observation   `json:"observations"`
+	// Unattributed counts files that hit the budget before their detector
+	// was known. Any of them leaves every file detector's coverage unknown.
+	Unattributed int `json:"unattributed"`
+	// Cancelled reports a scan stopped by its context before it finished.
+	Cancelled    bool                         `json:"cancelled"`
+	Detectors    map[string]*DetectorCoverage `json:"detectors"`
+	Observations []Observation                `json:"observations"`
 }
 
 // CryptoParsers provides the parser boundary for standalone detectors.
@@ -66,8 +86,22 @@ func Scan(ctx context.Context, root string, limits Limits, maxBytes int64, maxOb
 	return ScanWithCryptoParsers(ctx, root, limits, maxBytes, maxObservations, CryptoParsers{}, processIDs...)
 }
 
-// ScanWithCryptoParsers runs the standalone scan with the selected parser boundary.
+// ScanWithCryptoParsers runs the standalone scan with the selected parser
+// boundary. Its locators are keyed by a fresh random key, so they cannot be
+// linked across scans.
 func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxBytes int64, maxObservations int, parsers CryptoParsers, processIDs ...int) (ScanReport, error) {
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return ScanReport{SchemaVersion: 1, Outcome: "failed", Observations: []Observation{}}, ErrScanIdentity
+	}
+	return ScanWithKey(ctx, root, limits, maxBytes, maxObservations, parsers, key, processIDs...)
+}
+
+// ScanWithKey runs the scan with locators keyed by key. A managed collector
+// passes a key it keeps per scope, so the same file or process gets the same
+// opaque locator in every scan of that scope, while the server never learns
+// paths or process IDs.
+func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64, maxObservations int, parsers CryptoParsers, key [32]byte, processIDs ...int) (ScanReport, error) {
 	if parsers.Configuration == nil {
 		parsers.Configuration = func(_ context.Context, reader io.Reader, dialect string) ([]ConfigurationMetadata, bool, error) {
 			return InspectConfiguration(reader, dialect)
@@ -98,13 +132,12 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 			return InspectPublicKey(reader)
 		}
 	}
-	report := ScanReport{SchemaVersion: 1, Outcome: "failed", Observations: []Observation{}}
+	report := ScanReport{SchemaVersion: 1, Outcome: "failed", Observations: []Observation{}, Detectors: map[string]*DetectorCoverage{}}
+	for _, d := range FileDetectors {
+		report.Detectors[d] = &DetectorCoverage{}
+	}
 	if maxBytes <= 0 || maxObservations <= 0 || len(processIDs) > MaxProcessTargets {
 		return report, ErrLimits
-	}
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		return report, ErrScanIdentity
 	}
 	stats, err := Walk(ctx, root, limits, func(path string, file *os.File) error {
 		ext := strings.ToLower(filepath.Ext(path))
@@ -130,6 +163,7 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 		if maxBytes == 0 || len(report.Observations) == maxObservations {
 			report.Candidates++
 			report.OverBudget++
+			report.Unattributed++
 			return nil
 		}
 
@@ -145,6 +179,7 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 				if maxBytes == 0 {
 					report.Candidates++
 					report.OverBudget++
+					report.Unattributed++
 				}
 				return nil
 			}
@@ -153,8 +188,23 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 		const publicHeader = "-----BEGIN PUBLIC KEY-----"
 		prefix, _ := reader.Peek(len(publicHeader))
 		isKey := ext == ".pub" || string(prefix) == publicHeader
+		var detector *DetectorCoverage
+		switch {
+		case isELF:
+			detector = report.Detectors["elf-needed@1"]
+		case isPackageDB:
+			detector = report.Detectors["dpkg-installed@1"]
+		case dialect != "":
+			detector = report.Detectors["crypto-config@1"]
+		case isKey:
+			detector = report.Detectors["public-key@1"]
+		default:
+			detector = report.Detectors["x509-certificate@1"]
+		}
+		detector.Candidates++
 
 		var observations []Observation
+		var partial bool
 		var err error
 		switch {
 		case isELF:
@@ -171,7 +221,6 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 			}
 		case dialect != "":
 			var facts []ConfigurationMetadata
-			var partial bool
 			facts, partial, err = parsers.Configuration(ctx, reader, dialect)
 			if partial {
 				report.Unsupported++
@@ -196,6 +245,7 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 		if maxBytes == 0 || err == ErrCertificateSize || err == ErrPublicKeySize || err == ErrConfigurationSize || err == ErrPackageDatabaseSize || err == ErrELFSize ||
 			len(observations) > maxObservations-len(report.Observations) {
 			report.OverBudget++
+			detector.OverBudget++
 			return nil
 		}
 		if err == ErrCertificateRead || err == ErrPublicKeyRead || err == ErrConfigurationRead || err == ErrPackageDatabaseRead || err == ErrELFRead {
@@ -203,7 +253,13 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 		}
 		if err != nil {
 			report.Rejected++
+			detector.Rejected++
 			return nil
+		}
+		if partial {
+			detector.Unsupported++
+		} else {
+			detector.Visited++
 		}
 		locator := scanLocator(key[:], "file:"+path)
 		for _, observation := range observations {
@@ -221,7 +277,10 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 	}
 	switch {
 	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded):
-	case err != nil || stats.BudgetExhausted || stats.Inaccessible > 0 || stats.Skipped > 0 || report.OverBudget > 0 || report.Rejected > 0 || report.Unsupported > 0 || report.Processes.Inaccessible > 0 || report.Processes.OverBudget > 0:
+	case err != nil:
+		report.Cancelled = true
+		report.Outcome = "partial"
+	case stats.BudgetExhausted || stats.Inaccessible > 0 || stats.Skipped > 0 || report.OverBudget > 0 || report.Rejected > 0 || report.Unsupported > 0 || report.Processes.Inaccessible > 0 || report.Processes.OverBudget > 0:
 		report.Outcome = "partial"
 	default:
 		report.Outcome = "complete"
