@@ -168,14 +168,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	defer pool.Close()
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	store := inventory.New(pool, issuer, nil)
+	limits := httpapi.DefaultLimits(nil)
 
 	servers := []*http.Server{
-		newServer(*enrollAddr, httpapi.EnrollmentHandler(store, logger), httpapi.EnrollmentTLS(serverCert)),
-		newServer(*collectorAddr, httpapi.CollectorHandler(store, logger), httpapi.CollectorTLS(serverCert, roots)),
+		newServer(*enrollAddr, httpapi.EnrollmentHandler(store, logger, limits), httpapi.EnrollmentTLS(serverCert)),
+		newServer(*collectorAddr, httpapi.CollectorHandler(store, logger, limits), httpapi.CollectorTLS(serverCert, roots)),
 	}
 	listening := []any{"enroll", *enrollAddr, "collector", *collectorAddr}
 	if verifier != nil {
-		servers = append(servers, newServer(*operatorAddr, httpapi.OperatorHandler(store, verifier, logger), httpapi.OperatorTLS(serverCert)))
+		servers = append(servers, newServer(*operatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits), httpapi.OperatorTLS(serverCert)))
 		listening = append(listening, "operator", *operatorAddr)
 	}
 	errs := make(chan error, len(servers))

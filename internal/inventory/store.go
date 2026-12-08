@@ -315,10 +315,15 @@ func (s *Store) Enroll(ctx context.Context, body []byte) (contracts.Certificate,
 func (s *Store) Authenticate(ctx context.Context, peer identity.Peer) (string, error) {
 	var collectorID, status string
 	var notBefore, notAfter time.Time
-	var revoked *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT c.id, c.status, k.not_before, k.not_after, k.revoked_at
+	var revoked, superseded *time.Time
+	var predecessorActive bool
+	var predecessor *string
+	err := s.pool.QueryRow(ctx, `SELECT c.id, c.status, k.not_before, k.not_after, k.revoked_at, k.superseded_at, k.predecessor_serial,
+			coalesce(p.revoked_at IS NULL, false)
 		FROM collector_certificate k JOIN collector c ON c.id = k.collector_id
-		WHERE k.issuer_id = $1 AND k.serial = $2`, peer.IssuerID, peer.Serial).Scan(&collectorID, &status, &notBefore, &notAfter, &revoked)
+		LEFT JOIN collector_certificate p ON p.issuer_id = k.issuer_id AND p.serial = k.predecessor_serial
+		WHERE k.issuer_id = $1 AND k.serial = $2`, peer.IssuerID, peer.Serial).
+		Scan(&collectorID, &status, &notBefore, &notAfter, &revoked, &superseded, &predecessor, &predecessorActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", fail(KindUnauthenticated, "unauthenticated")
 	}
@@ -326,11 +331,18 @@ func (s *Store) Authenticate(ctx context.Context, peer identity.Peer) (string, e
 		return "", err
 	}
 	now := s.now()
-	if revoked != nil || now.Before(notBefore) || !now.Before(notAfter) {
+	if !certificateUsable(now, notBefore, notAfter, revoked, superseded) {
 		return "", fail(KindUnauthenticated, "unauthenticated")
 	}
 	if status != "active" {
 		return "", fail(KindForbidden, "collector_inactive")
+	}
+	if predecessor != nil && predecessorActive {
+		// The successor works, so the renewal overlap ends now.
+		if _, err := s.pool.Exec(ctx, `UPDATE collector_certificate SET revoked_at = $3
+			WHERE issuer_id = $1 AND serial = $2 AND revoked_at IS NULL`, peer.IssuerID, *predecessor, now); err != nil {
+			return "", err
+		}
 	}
 	return collectorID, nil
 }

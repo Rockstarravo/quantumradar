@@ -93,3 +93,20 @@ func DecodeAssignment(data []byte) (*time.Time, error) {
 	}
 	return &t, nil
 }
+
+// RenewalRequest carries a CSR for a collector's next key.
+type RenewalRequest struct {
+	CSR string `json:"csr"`
+}
+
+// DecodeRenewal strictly decodes a renewal request.
+func DecodeRenewal(data []byte) (RenewalRequest, error) {
+	var v RenewalRequest
+	if _, err := decode(data, []string{"csr"}, &v); err != nil {
+		return v, err
+	}
+	if v.CSR == "" || len(v.CSR) > 8192 {
+		return v, invalid("renewal CSR out of bounds")
+	}
+	return v, nil
+}
