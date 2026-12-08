@@ -45,6 +45,19 @@ var (
 	ErrAlreadyEnrolled = errors.New("agent: state directory already holds credentials")
 )
 
+// RejectedError is a 401 or 403 answer. It matches ErrRejected.
+type RejectedError struct {
+	Status int
+	Code   string
+}
+
+func (e *RejectedError) Error() string {
+	return fmt.Sprintf("%v (%d %s)", ErrRejected, e.Status, e.Code)
+}
+
+// Is makes errors.Is(err, ErrRejected) hold.
+func (e *RejectedError) Is(target error) bool { return target == ErrRejected }
+
 // StatusError is a non-retryable server answer.
 type StatusError struct {
 	Status int
@@ -250,7 +263,7 @@ func (t *transport) once(ctx context.Context, method, path string, body []byte, 
 		}
 		return 0, nil
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return -1, fmt.Errorf("%w (%d %s)", ErrRejected, resp.StatusCode, errorCode(data))
+		return -1, &RejectedError{Status: resp.StatusCode, Code: errorCode(data)}
 	case retryable(resp.StatusCode):
 		if d, ok := retryAfter(resp.Header.Get("Retry-After")); ok {
 			return d, fmt.Errorf("%w: %d", errRetry, resp.StatusCode)
@@ -420,9 +433,9 @@ func (c *Client) RenewIfDue(ctx context.Context) (bool, error) {
 }
 
 // Heartbeat reports health; it never implies scan success.
-func (c *Client) Heartbeat(ctx context.Context, capabilities []string, lastScanID *string) error {
+func (c *Client) Heartbeat(ctx context.Context, capabilities []string, spoolBytes int64, lastScanID *string) error {
 	var ack contracts.Ack
-	hb := contracts.Heartbeat{Version: c.version, Capabilities: capabilities, LastScanID: lastScanID}
+	hb := contracts.Heartbeat{Version: c.version, Capabilities: capabilities, SpoolBytes: spoolBytes, LastScanID: lastScanID}
 	if hb.Capabilities == nil {
 		hb.Capabilities = []string{}
 	}
@@ -477,36 +490,36 @@ func Batches(observations []contracts.Observation) ([]contracts.Batch, error) {
 	return out, nil
 }
 
-// Upload delivers a scan: start, batches 0..n-1 in order, then finalization.
-// Each step is retried with the same bytes, so a resend after a lost
-// answer is acknowledged as a replay rather than duplicated.
+// Upload delivers a scan directly: start, batches 0..n-1 in order, then
+// finalization. Each step is retried with the same bytes, so a resend after
+// a lost answer is acknowledged as a replay rather than duplicated. Managed
+// runs use a Spool instead, which also survives restarts.
 func (c *Client) Upload(ctx context.Context, scan Scan) error {
-	if !contracts.ValidUUID(scan.ID) {
-		return errors.New("agent: scan ID must be a UUID")
-	}
-	batches, err := Batches(scan.Observations)
+	steps, err := encodeSteps(scan)
 	if err != nil {
 		return err
 	}
-	if len(batches) > contracts.MaxBatchSequence+1 {
-		return errors.New("agent: scan has more batches than the protocol allows")
-	}
-	base := "/v1/collector/scans/" + scan.ID
-	var ack contracts.Ack
-	if err := c.t.send(ctx, http.MethodPut, base, scan.Start, http.StatusOK, &ack); err != nil {
-		return fmt.Errorf("start: %w", err)
-	}
-	for i, b := range batches {
-		if err := c.t.send(ctx, http.MethodPut, base+"/batches/"+strconv.Itoa(i), b, http.StatusOK, &ack); err != nil {
-			return fmt.Errorf("batch %d: %w", i, err)
+	for i, body := range steps {
+		var ack contracts.Ack
+		err := c.t.exchange(ctx, http.MethodPut, stepPath(scan.ID, i, len(steps)), body, http.StatusOK, func(data []byte) error {
+			return json.Unmarshal(data, &ack)
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", stepLabel(i, len(steps)), err)
 		}
 	}
-	fin := scan.Finalize
-	fin.BatchCount = int64(len(batches))
-	if err := c.t.send(ctx, http.MethodPut, base+"/finalization", fin, http.StatusOK, &ack); err != nil {
-		return fmt.Errorf("finalize: %w", err)
-	}
 	return nil
+}
+
+func stepLabel(i, n int) string {
+	switch i {
+	case 0:
+		return "start"
+	case n - 1:
+		return "finalize"
+	default:
+		return "batch " + strconv.Itoa(i-1)
+	}
 }
 
 // Plans fetches the collector's current plans, strictly validated.
