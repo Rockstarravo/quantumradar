@@ -331,4 +331,39 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
 - An end-to-end test runs real host scans through ingest and projection against PostgreSQL. An identical rescan keeps every finding present. A deleted file with a scan stopped early removes nothing, and neither does a scan that excludes a file. The next complete scan removes exactly that file's finding.
 - Mutation checks: 34 changes were applied one at a time, and 28 were caught at once. Five gaps were closed with new tests: process gating in failed scans, the single-process boundary, the unsupported omission, per-detector budget charging and partial-config accounting, and timestamp normalization. One change is redundant by design and was not caught: the outcome check on inaccessible or budget counts, because those counts always also add a blocking omission. One test was made independent of directory order.
 
-Remaining M3 work: upload part 2 (enrollment, upload with retries, renewal, managed command); the UI; plans; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
+## M3 inventory and fleet — slice 7 (collector upload, part 2: managed collector)
+
+Part 2 is on `m3-collector-agent`, stacked on part 1 (#12).
+
+- **State directory** (`internal/agent`): the directory must be `0700` and owned by the collector's user. Links and files that others can read are refused. Key and certificate chain are one file, replaced atomically with fsync, so a crash never pairs a key with the wrong certificate. The locator secret is created at enrollment and kept across re-enrollment. Each asset scope gets its own locator key, derived with HMAC-SHA-256 from that secret.
+- **Enrollment**: a fresh P-256 key, a CSR, and a one-use authorization read from a private file (never argv or the environment). The client accepts the answer only if the chain matches its key and names the collector ID the server returned. Existing credentials are never overwritten. An untrusted server certificate stops the exchange before any byte of the authorization is sent, and it is not retried.
+- **Upload protocol**: the client sends start, then batches `0..n-1` (at most 500 observations and 900 KiB each, under the server's 1 MiB cap), then finalization. Each request is marshalled once and resent byte for byte, so a repeat after a lost answer is acknowledged as a replay. A changed body under the same scan ID gets a conflict, not a retry. Retries cover transport errors and `429`/`502`/`503`/`504`, with full-jitter backoff (1 s doubling to 60 s), `Retry-After` honoured up to 5 minutes, and 8 attempts. `401`/`403` stop at once. Redirects are not followed, and responses are capped at 256 KiB.
+- **Renewal** at half-life: the next key is written to the state directory before the request. If the answer is lost, the retry presents the same key and the server returns the same successor. Once installed, the new certificate is used for new connections and the pending key is removed. A pending key equal to the current key (a crash between install and cleanup) is discarded.
+- **`collector enroll` and `collector managed-scan`**: one scan of one authorized root for one assigned asset, scope and revision, then upload and a heartbeat. Diagnostics carry no paths, secrets or server text beyond a short error code.
+- **Exclusions are coverage gaps** (fixed in part 1, #12): see the part 1 notes. The first end-to-end run here exposed the problem.
+- Not done yet:
+  - A spool. A scan interrupted before finalization is not resumed; the server expires open scans.
+  - Plan delivery. The operator passes asset, scope and revision.
+  - Process targets. A process ID is not a stable identity.
+  - Lost enrollment answer. The authorization is spent, and an operator must issue a new one.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `go vet ./...`, a shuffled race-enabled run of the whole repository and an arm64 cross-build passed.
+- Client tests run against the real handlers and store, behind a fault layer. That layer can commit a request and then drop the answer, or answer `429`/`503` first. The tests cover:
+  - a 503-observation upload surviving a dropped start, `429` with `Retry-After`, a dropped and a `503` batch, and a dropped finalization;
+  - a replayed upload, and a conflict on changed content;
+  - an immediate halt for a revoked collector;
+  - bounded retries with exact backoff;
+  - renewal with a lost answer, persistence, and use of the new certificate after the old one's overlap ends;
+  - batch splitting by count and size;
+  - state-directory and file permissions, links, atomic writes, locator keys, and chain-to-key and chain-to-collector binding.
+- Command tests run `enroll` and `managed-scan` in process against the real server stack. They check usage refusals that echo nothing, authorization file permissions, a complete scan stored as sealed, an exclusion reported as partial with exit 1, a revoked collector exiting 3, and an untrusted server exiting 3.
+- End to end with the real `server`, `worker` and `collector` binaries and PostgreSQL:
+  - Enrollment worked. A second enrollment into the same state, a reused authorization, a wrong CA bundle and a group-readable authorization file were all refused.
+  - Two full scans kept the same artifacts.
+  - A deleted certificate was confirmed removed by the next full scan.
+  - Scans with `-exclude` came back partial and removed nothing, even when the excluded directory held the deleted file.
+  - A first run against a scratch issuer that expired in under 7 days got `503` from the server, which correctly refused a certificate outliving its issuer. The client retried, then exited 1.
+- Mutation checks: 39 changes to the agent and command were applied one at a time. 32 were caught at first; 5 more after a new chain-binding test and stricter usage assertions. One change is not caught: removing the temp-file cleanup on a failed write, which only matters when a write fails. A redundant `chmod` was removed, because `CreateTemp` already makes the file `0600`. Two mutations of the part 1 exclusion fix were both caught.
+
+Remaining M3 work: the UI; plans; spool and plan delivery for the managed collector; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
