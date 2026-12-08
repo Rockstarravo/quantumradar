@@ -560,4 +560,24 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
 - Mutation checks: 25 targeted changes were applied one at a time; 24 are caught. Three gaps were closed with tests along the way: waiting behind a fetch in flight, the stale limit while a fetch is in flight, and a re-check that saves a duplicate fetch. The one survivor was an equivalent condition in the failed-projection count, and it was removed.
 - Not run end to end with the real binaries: each fix is in server-side logic that the store, verifier and command tests exercise against the real PostgreSQL schema.
 
-Remaining M3 work: the UI; multi-selector scopes; scanner upload; and the load and zero-false-removal exit gates on the reference profile.
+## M3 exit gate: zero false removals
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. This slice covers the gate's correctness half: zero false removals across partial, late and failed runs, zero duplicate observations after retries, and forced worker recovery. Work is on `m3-exit-gate-removals`. The server is unchanged; the slice adds a test and a small refactor of the projection test helpers.
+
+- **`TestZeroFalseRemovals`** drives the real store and projection against PostgreSQL through seeded random histories of 120 steps.
+  - The host's certificates appear, disappear and rotate.
+  - Scans are complete, partial, failed, incremental, skipped, unsupported, or run by another detector version. They start and seal out of order, are abandoned until they expire, and have their uploads and finalizations replayed.
+  - Some are corrupted after sealing, so their projection fails for good; an operator later repairs and retries them. Scope revisions change, and workers crash while holding a lease.
+- **What it checks**:
+  - After every projection pass: each confirmed removal names a complete full scan, of the scope revision and detector version that last saw the finding, whose host really lacked the certificate; and no finding's last-seen generation ever moves backwards.
+  - At the end: projection finishes without operator help, so failed scans hold nothing back; every scan owed an in-order projection got one; replays stored no observation twice; and one more complete scan brings findings in line with the host.
+  - The test also fails if its histories never remove anything, or never exercise one of the hazards above.
+- **Scale**: 20 histories by default, in about 15 seconds with the race detector. `QR_REMOVAL_GATE_RUNS` sets more, and `QR_REMOVAL_GATE_SEED` replays one history.
+- Not covered here: the load half of the gate (100 collectors, 1M seeded observations, 1k observations/s for 30 minutes on the reference profile) is still open. Revoked and cross-asset identities are covered by the existing store and HTTP tests rather than by this test.
+
+Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed. Coverage across packages is 84.7%, against a floor of 83.0%.
+- 500 histories passed in 271 seconds, with no false removal. At their peaks the histories held 1,107 confirmed removals between them, each checked after every pass. They also included 4,207 scans sealed while an older one was still open, 14,678 replayed requests, 1,715 expired scans, 1,244 projections that failed for good and were retried, 1,162 scope revisions and 393 worker crashes.
+- Mutation checks: 13 changes to the projection rules were applied one at a time, and 12 are caught. They broke the coverage, outcome, mode, revision, version and same-generation conditions; applied late input; ignored open, sealed or failed predecessors; disabled removal; and stopped removed findings from returning. The survivor accepted coverage with an unknown eligible count. It is equivalent: the wire contract already refuses a complete outcome without one.
+
+Remaining M3 work: the UI; multi-selector scopes; scanner upload; and the load exit gate on the reference profile.
