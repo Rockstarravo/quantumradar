@@ -103,6 +103,7 @@ Every push to `main` or an `m3-*` branch, and every pull request, runs:
 - **Vulnerabilities**: `govulncheck` on the code and its dependencies.
 - **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. OSV-Scanner checks the same allowlist independently.
 - **Known vulnerabilities**: OSV-Scanner checks every module in `go.mod` against the OSV database on each push and pull request, and daily. Any known vulnerability fails, whether or not our code calls it. `govulncheck` also reports the vulnerabilities our code can actually reach.
+- **Scanner image**: the source scanner image is built from base images pinned by digest, run against the Compose acceptance fixture, and scanned with Trivy on each push and pull request, and daily. The build fails on a HIGH or CRITICAL vulnerability that has a fix; the job summary lists every finding. Trivy also checks the Dockerfile for misconfigurations and the repository for committed secrets.
 
 To check coverage locally against the floor:
 

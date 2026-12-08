@@ -76,14 +76,24 @@ func InspectPyProject(ctx context.Context, data []byte) ([]Evidence, error) {
 	return facts, nil
 }
 
+// pythonCommand runs the embedded parser in isolated mode with an empty
+// environment. argv[0] is the interpreter's resolved absolute path: with no
+// PATH, an interpreter started as plain "python3" guesses its install prefix
+// and can load the standard library of another Python of the same version.
+func pythonCommand(ctx context.Context, mode string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "python3", "-I", "-S", "-B", "-c", pythonAST, mode)
+	cmd.Args[0] = cmd.Path
+	cmd.Env = []string{"LC_ALL=C"}
+	return cmd
+}
+
 func invokePythonParser(ctx context.Context, data []byte, mode string) ([]Evidence, error) {
 	if len(data) > maxSourceFileBytes {
 		return nil, ErrGitLimit
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", "-I", "-S", "-B", "-c", pythonAST, mode)
-	cmd.Env = []string{"LC_ALL=C"}
+	cmd := pythonCommand(ctx, mode)
 	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {

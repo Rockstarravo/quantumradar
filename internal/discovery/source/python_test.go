@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -44,5 +46,22 @@ func TestPythonDiscoverySkipsShadowedAliasesAndMalformedInput(t *testing.T) {
 	}
 	if facts, err := InspectPythonSource(context.Background(), "fixture.py", []byte("synthetic-forbidden (")); facts != nil || err != ErrPythonSource {
 		t.Fatalf("unexpected malformed syntax result: %+v, %v", facts, err)
+	}
+}
+
+func TestPythonCommandNamesTheResolvedInterpreter(t *testing.T) {
+	want, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	cmd := pythonCommand(t.Context(), "manifest")
+	if cmd.Path != want || cmd.Args[0] != want || !filepath.IsAbs(cmd.Args[0]) {
+		t.Fatalf("interpreter path %q, argv[0] %q, want both %q", cmd.Path, cmd.Args[0], want)
+	}
+	if got := cmd.Args[1:]; len(got) != 6 || got[0] != "-I" || got[1] != "-S" || got[2] != "-B" || got[3] != "-c" || got[4] != pythonAST || got[5] != "manifest" {
+		t.Fatalf("arguments %q", got)
+	}
+	if len(cmd.Env) != 1 || cmd.Env[0] != "LC_ALL=C" {
+		t.Fatalf("environment %q", cmd.Env)
 	}
 }

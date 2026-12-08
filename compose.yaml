@@ -1,5 +1,6 @@
 services:
   scanner:
+    image: quantumradar-scanner:local
     build:
       context: .
       target: scanner
