@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -54,6 +55,7 @@ func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{nil, {"bogus"}, {"admin"}, {"serve", "-tls-cert", "x"}, {"serve", "-oidc-issuer", "https://idp.test/realms/qr"}, {"admin", "register-asset", "-nope"},
 		{"serve", "-oidc-client-id", "quantumradar-web"},
 		{"serve", "-oidc-client-id", "w", "-oidc-client-secret-file", "f", "-public-origin", "https://qr.test"}, // without the verifier flags
+		{"serve", "-web-root", "/srv/console"},                                                                  // without browser login
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(context.Background(), args, &out, &errOut); code != 2 {
@@ -97,5 +99,32 @@ func TestBrowserLoginConfiguration(t *testing.T) {
 		if _, err := newBrowserLogin(issuer, "quantumradar-web", good, o, http.DefaultClient); err == nil {
 			t.Errorf("origin %q accepted", o)
 		}
+	}
+}
+
+func TestConsoleAssets(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := consoleAssets(dir); err == nil {
+		t.Fatal("a directory without index.html was accepted")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "index.html"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := consoleAssets(dir); err == nil {
+		t.Fatal("a directory named index.html was accepted")
+	}
+	built := t.TempDir()
+	if err := os.WriteFile(filepath.Join(built, "index.html"), []byte("<!doctype html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := consoleAssets("relative/dist"); err == nil {
+		t.Fatal("a relative directory was accepted")
+	}
+	assets, err := consoleAssets(built)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := fs.ReadFile(assets, "index.html"); err != nil || string(data) != "<!doctype html>" {
+		t.Fatalf("index.html: %q %v", data, err)
 	}
 }

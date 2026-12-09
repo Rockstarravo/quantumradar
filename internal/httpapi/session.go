@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"time"
@@ -38,6 +39,10 @@ type BrowserLogin struct {
 	// https://quantumradar.example:10443. Cookie-authenticated writes must
 	// carry exactly this Origin header.
 	Origin string
+	// Assets, when set, holds the console: index.html and files under
+	// assets/. They are served to anyone, before authentication, because
+	// they hold no data; every read they make is authenticated.
+	Assets fs.FS
 }
 
 // SessionService is the session storage the browser login uses.

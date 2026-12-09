@@ -1,0 +1,12 @@
+# OSV-Scanner reads this file for web/package-lock.json.
+#
+# rollup 4.70.1 is MIT: its package.json declares "license": "MIT" and it
+# ships an MIT LICENSE.md. OSV-Scanner's license source had not indexed
+# this version when it was added, so it reported UNKNOWN. The override is
+# pinned to this version: any other rollup version is checked as usual.
+[[PackageOverrides]]
+name = "rollup"
+version = "4.70.1"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "Declared MIT in the package's own package.json and LICENSE.md; the license database had not indexed this version."

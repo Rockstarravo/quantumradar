@@ -91,7 +91,12 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
 		if !allowSource(w, r, a.source, id) {
+			return
+		}
+		if a.browser != nil && a.browser.Assets != nil && consolePath(r) {
+			serveConsole(w, r, a.browser.Assets, id)
 			return
 		}
 		if a.browser != nil {

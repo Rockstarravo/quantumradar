@@ -95,7 +95,7 @@ Signing keys are fetched from the key set URL and trusted for at most five minut
 
 With `quantumradar-operator`, callers can also manage the fleet: `PUT /v1/assets/{id}`, `PUT /v1/assets/{id}/scopes/{scopeId}`, `POST` and `DELETE` on `/v1/assets/{id}/enrollments`, `PUT /v1/collectors/{id}/status`, `PUT` and `DELETE` on `/v1/collectors/{id}/assignments/{assetId}`, and `GET /v1/collectors`. `quantumradar-administrator` adds `GET /v1/audit`. Every write is audited under the caller's identity and request ID, including denied and failed attempts. Asset names, selector handles and detectors are tokens of up to 96 characters from `A-Z a-z 0-9 _ . : -`; the `admin` commands follow the same rule.
 
-Browser login for the coming UI is enabled with three more flags. Keycloak generates the `quantumradar-web` client secret; save it in a file only the server's user can read:
+Browser login for the console is enabled with three more flags. Keycloak generates the `quantumradar-web` client secret; save it in a file only the server's user can read:
 
 ```sh
 ./server serve ... \
@@ -105,6 +105,25 @@ Browser login for the coming UI is enabled with three more flags. Keycloak gener
 ```
 
 `GET /auth/login` signs in through Keycloak and sets an HttpOnly session cookie (30 minutes idle, 8 hours at most). Writes made with the cookie must send the `__Host-qr_csrf` cookie's value in `X-CSRF-Token`, from the same origin. `POST /auth/logout` ends the session and `GET /auth/session` reports who is signed in.
+
+### Console
+
+The web console in `web/` is a read-only view over the operator API. It shows coverage, findings, scan status and, for operators, collectors. Build it once, then point the server at the build:
+
+```sh
+(cd web && npm ci --ignore-scripts && npm run build)
+./server serve ... -oidc-client-id quantumradar-web -oidc-client-secret-file web-client.secret \
+  -public-origin https://localhost:10443 -web-root "$PWD/web/dist"
+```
+
+`-web-root` needs browser login. The server then serves `/`, which is `index.html`, and the files directly under `/assets/` to anyone, because they hold no data. Every read the console makes is authenticated with the session cookie, and every other path still needs credentials. The page runs under its own Content-Security-Policy:
+- only scripts, styles and connections from the same origin;
+- no inline code;
+- no framing;
+- no base URL;
+- forms post only to the same origin.
+
+The page is revalidated on each load, and asset files, whose names carry a content hash, are cached. The console signs in through `/auth/login` and signs out with the CSRF token. It lets each role see only what that role may read, and shows a refused request's code and request ID, never its content. `npm test` runs the console's tests, and `npm run build` typechecks and builds.
 
 For development, `docker compose --profile identity up keycloak` runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumradar-realm.json`. The comments in `compose.yaml` list the git-ignored TLS and admin-password files it needs first. The realm defines the four roles (`quantumradar-viewer`, `-analyst`, `-operator`, `-administrator`). It also defines a PKCE login client (`quantumradar-cli`), the server's browser-login client (`quantumradar-web`) and a service-account client (`quantumradar-automation`). Both add the `quantumradar-api` audience. The realm file creates no users and stores no client secrets.
 
@@ -120,6 +139,7 @@ Every push to `main` or an `m3-*` branch, and every pull request, runs:
 - **Vulnerabilities**: `govulncheck` on the code and its dependencies.
 - **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. OSV-Scanner checks the same allowlist independently.
 - **Known vulnerabilities**: OSV-Scanner checks every module in `go.mod` against the OSV database on each push and pull request, and daily. Any known vulnerability fails, whether or not our code calls it. `govulncheck` also reports the vulnerabilities our code can actually reach.
+- **Console**: `npm ci --ignore-scripts` from the lockfile, then the TypeScript typecheck, the console's tests and the production build. The job fails if the built page holds inline script or style or `data:` URLs, which its policy refuses. OSV-Scanner reads `web/package-lock.json` as well, so npm packages, development tools included, must pass the same vulnerability check and license allowlist.
 - **Scanner image**: the source scanner image is built from base images pinned by digest, run against the Compose acceptance fixture, and scanned with Trivy on each push and pull request, and daily. The build fails on a HIGH or CRITICAL vulnerability that has a fix; the job summary lists every finding. Trivy also checks the Dockerfile for misconfigurations and the repository for committed secrets.
 
 To check coverage locally against the floor:

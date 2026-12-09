@@ -1,0 +1,111 @@
+import { useEffect, useState } from "react";
+import { ApiError, api, logout, roleRank, type Session } from "./api";
+import { Status } from "./Status";
+import { useLoad } from "./useLoad";
+import { CoverageView } from "./views/CoverageView";
+import { FindingsView } from "./views/FindingsView";
+import { ScanView } from "./views/ScanView";
+import { CollectorsView } from "./views/CollectorsView";
+
+interface Route {
+  path: string;
+  label: string;
+  minRole: keyof typeof roleRank;
+}
+
+const routes: Route[] = [
+  { path: "coverage", label: "Coverage", minRole: "viewer" },
+  { path: "findings", label: "Findings", minRole: "viewer" },
+  { path: "scan", label: "Scan status", minRole: "viewer" },
+  { path: "collectors", label: "Collectors", minRole: "operator" },
+];
+
+// The route lives in the fragment, so the server only ever serves the page
+// itself and the console needs no server-side routes.
+function currentRoute(): { path: string; arg: string } {
+  const [path = "", arg = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
+  return { path, arg: decodeURIComponent(arg) };
+}
+
+function useHashRoute() {
+  const [route, setRoute] = useState(currentRoute);
+  useEffect(() => {
+    const onChange = () => setRoute(currentRoute());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return route;
+}
+
+function SignIn() {
+  return (
+    <main className="signin">
+      <h1>QuantumRadar</h1>
+      <p>Sign in with your organization's account to see the inventory.</p>
+      <a className="button" href="/auth/login">
+        Sign in
+      </a>
+    </main>
+  );
+}
+
+export function App() {
+  const [session, retry] = useLoad(api.session, "session");
+  const route = useHashRoute();
+  const [signOutError, setSignOutError] = useState("");
+
+  if (session.state === "error" && session.error instanceof ApiError && session.error.status === 401) {
+    return <SignIn />;
+  }
+  if (session.state !== "ok") {
+    return (
+      <main>
+        <Status load={session} retry={retry} />
+      </main>
+    );
+  }
+  const me: Session = session.value;
+  const allowed = routes.filter((r) => roleRank[me.role] >= roleRank[r.minRole]);
+  const active = allowed.find((r) => r.path === route.path) ?? allowed[0];
+
+  const signOut = async () => {
+    try {
+      await logout();
+      window.location.assign("/");
+    } catch {
+      setSignOutError("Signing out failed; close the browser to end the session.");
+    }
+  };
+
+  return (
+    <>
+      <header>
+        <strong>QuantumRadar</strong>
+        <nav aria-label="Sections">
+          {allowed.map((r) => (
+            <a key={r.path} href={`#/${r.path}`} aria-current={r === active ? "page" : undefined}>
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <span className="who">
+          {me.subject} · {me.role}
+        </span>
+        <button type="button" onClick={signOut}>
+          Sign out
+        </button>
+      </header>
+      {signOutError && (
+        <p className="error" role="alert">
+          {signOutError}
+        </p>
+      )}
+      <main>
+        {active?.path === "coverage" && <CoverageView />}
+        {active?.path === "findings" && <FindingsView />}
+        {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
+        {active?.path === "collectors" && <CollectorsView />}
+      </main>
+    </>
+  );
+}
