@@ -9,6 +9,11 @@ raw = Path(sys.argv[1]).read_text()
 report = json.loads(raw)
 assert report["outcome"] == "complete", report["outcome"]
 assert report["eligible"] == report["inspected"] == 9
+assert report["schemaVersion"] == 2 and "locatorKeyId" not in report and report["cancelled"] is False
+coverage = {row["detector"]: row for row in report["coverage"]}
+assert set(coverage) == set(report["detectors"]), coverage
+for field in ("eligible", "inspected", "skipped", "failed", "incomplete"):
+    assert sum(row[field] for row in coverage.values()) == report[field], field
 counts = collections.Counter(observation["kind"] for observation in report["observations"])
 assert counts == {"import": 3, "static_call": 3, "manifest": 5, "config": 1}, counts
 detectors = {observation["detector"] for observation in report["observations"]}

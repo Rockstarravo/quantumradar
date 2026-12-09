@@ -93,6 +93,10 @@ func TestBatchValidation(t *testing.T) {
 	if _, _, err := DecodeBatch([]byte(`{"observations":[]}`)); err != nil {
 		t.Fatalf("empty batch rejected: %v", err)
 	}
+	module := strings.Replace(validObservation, `"library":null`, `"library":"golang.org/x/crypto"`, 1)
+	if batch, _, err := DecodeBatch([]byte(`{"observations":[` + module + `]}`)); err != nil || *batch.Observations[0].Library != "golang.org/x/crypto" {
+		t.Fatalf("module path library rejected: %v", err)
+	}
 	many := strings.Repeat(validObservation+",", MaxBatchObservations) + validObservation
 	for name, body := range map[string]string{
 		"missing null fact": strings.Replace(validObservation, `"curve":null,`, ``, 1),
@@ -100,6 +104,11 @@ func TestBatchValidation(t *testing.T) {
 		"bad locator":       strings.Replace(validObservation, `loc-1`, `/etc/ssl/private`, 1),
 		"negative line":     strings.Replace(validObservation, `"line":null`, `"line":-1`, 1),
 		"bad purpose":       strings.Replace(validObservation, `"signature"`, `"magic"`, 1),
+		"library slash":     strings.Replace(validObservation, `"library":null`, `"library":"/x"`, 1),
+		"library segment":   strings.Replace(validObservation, `"library":null`, `"library":"a//b"`, 1),
+		"library trailing":  strings.Replace(validObservation, `"library":null`, `"library":"a/"`, 1),
+		"library long":      strings.Replace(validObservation, `"library":null`, `"library":"`+strings.Repeat("a/", 48)+`a"`, 1),
+		"version slash":     strings.Replace(validObservation, `"libraryVersion":null`, `"libraryVersion":"a/b"`, 1),
 	} {
 		if _, _, err := DecodeBatch([]byte(`{"observations":[` + body + `]}`)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: expected ErrInvalid, got %v", name, err)

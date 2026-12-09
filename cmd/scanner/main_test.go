@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Rockstarravo/quantumradar/internal/discovery/source"
@@ -66,5 +67,78 @@ func TestMutableRevisionAndUsage(t *testing.T) {
 			bytes.Contains(diagnostics.Bytes(), []byte("synthetic-private")) {
 			t.Fatalf("unexpected scan result: %d, %s, %s", code, out.Bytes(), diagnostics.Bytes())
 		}
+	}
+}
+
+func TestLocatorKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string, mode os.FileMode) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	hexKey := strings.Repeat("ab", 32)
+	good := write("good", hexKey+"\n", 0o600)
+	key, err := readLocatorKey(good)
+	if err != nil || key[0] != 0xab || key[31] != 0xab {
+		t.Fatalf("key %x %v", key, err)
+	}
+	for name, path := range map[string]string{
+		"shared":    write("shared", hexKey, 0o640),
+		"short":     write("short", "abcd", 0o600),
+		"not hex":   write("nothex", strings.Repeat("zz", 32), 0o600),
+		"too long":  write("long", strings.Repeat("ab", 64)+"ab", 0o600),
+		"missing":   filepath.Join(dir, "synthetic-private-missing"),
+		"directory": dir,
+	} {
+		if _, err := readLocatorKey(path); err == nil || strings.Contains(err.Error(), "synthetic-private") || strings.Contains(err.Error(), "abab") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var out, diagnostics bytes.Buffer
+	if code := run(context.Background(), []string{"-repo", dir, "-commit", strings.Repeat("a", 40), "-locator-key", filepath.Join(dir, "shared")}, &out, &diagnostics); code != 2 || out.Len() != 0 {
+		t.Fatalf("shared key accepted: %d %q", code, diagnostics.String())
+	}
+}
+
+func TestRunWithLocatorKeyNamesTheKey(t *testing.T) {
+	root := t.TempDir()
+	cmd := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+			"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git: %v: %s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	cmd("init", "-q")
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\nimport \"crypto/aes\"\nvar _ = aes.NewCipher\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd("add", ".")
+	cmd("commit", "-qm", "fixture")
+	keyFile := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(keyFile, []byte(strings.Repeat("01", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"-repo", root, "-commit", cmd("rev-parse", "HEAD"), "-locator-key", keyFile}, &out, io.Discard); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.Bytes())
+	}
+	var report source.Report
+	var key [32]byte
+	for i := range key {
+		key[i] = 1
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.LocatorKeyID != source.LocatorKeyID(key) ||
+		len(report.Observations) == 0 || report.Observations[0].Locator != source.SourceLocator(key, "a.go") {
+		t.Fatalf("report %s %v", out.Bytes(), err)
 	}
 }

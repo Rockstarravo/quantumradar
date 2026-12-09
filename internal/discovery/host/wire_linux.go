@@ -21,12 +21,6 @@ type WireScan struct {
 	Dropped int
 }
 
-// configPurpose classifies the allowlisted configuration directives.
-var configPurpose = map[string]string{
-	"Ciphers":       "encryption",
-	"KexAlgorithms": "key_establishment",
-}
-
 // Wire converts the report for upload. It never claims more than the scan
 // saw: a detector's eligible count is reported only when every file the
 // walk met was accounted for, and the outcome is never better than the
@@ -130,11 +124,7 @@ func wireObservation(o Observation, at string) (contracts.Observation, bool) {
 		// tokens do not allow; the substitution is reversible.
 		w.ArtifactKind = "config"
 		w.Algorithm = str(strings.ReplaceAll(o.Configuration.Value, "@", ":"))
-		p := "other"
-		if v, known := configPurpose[o.Configuration.Directive]; known {
-			p = v
-		}
-		w.Purpose = &p
+		w.Purpose = str(ConfigurationPurpose(o.Configuration.Directive))
 	default:
 		return contracts.Observation{}, false
 	}
