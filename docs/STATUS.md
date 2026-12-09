@@ -682,4 +682,62 @@ Verification on 2026-12-09, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
   - One survivor exposed the totals bug above. Its code is gone, because the totals are now derived from the per-detector counts.
   - Not exercised by a test: files skipped at the scanner's own limits (10,000 files, 64 MiB). The same outcome rule handles them as failed files, which are tested.
 
-Remaining M3 work: the UI; and confirming the load gate on the reference hardware.
+## M3 console, slice 1 (read-only)
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `m3-console-ui`. The baseline names React for the UI.
+
+- **What it shows**: coverage, findings, scan status and, for operators, collectors.
+  - It uses only the existing operator reads; the API is unchanged.
+  - Coverage is shown against expected scopes, with the note that coverage is not detection recall.
+  - Findings and collectors are paged with the server's keyset cursors.
+  - A scan ID is checked to be a UUID before any request.
+  - Sections a role cannot read are not offered, and the server still enforces roles.
+  - A refused request shows only its code and request ID.
+- **Serving** (`-web-root`, which needs browser login): the operator listener serves `/`, which is `index.html`, and regular files directly under `/assets/` that have a known type. They are served before authentication, because they hold no data. Everything else, `/v1/` and `/auth/` included, behaves as before.
+  - The page gets its own policy: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+  - Every operator response now carries `X-Content-Type-Options: nosniff`.
+  - Routing uses the URL fragment, so the server needs no page routes.
+- **Dependencies, decided here**:
+  - **Runtime**: React 19 and React DOM only.
+  - **Build and test**: TypeScript, Vite 7, Vitest 4, happy-dom and Testing Library. All are pinned exactly in `web/package-lock.json`, 143 packages in all.
+  - **Licenses**: every package is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. This took three choices:
+    - Vite 7, not Vite 8, because Vite 8 pulls in `lightningcss`, which is MPL-2.0.
+    - No React plugin, because it pulls in Babel and `caniuse-lite`, which is CC-BY-4.0. esbuild compiles the TSX directly.
+    - happy-dom, not jsdom, because jsdom pulls in `lru-cache`, which is BlueOak-1.0.0.
+  - **Supply chain**: CI installs with `npm ci --ignore-scripts`, so no package's install script runs.
+  - **Tooling note**: npm 10 fails to resolve Vitest 4's optional peer dependencies when creating a lockfile. The lockfile was created with npm 11. `npm ci` with npm 10 installs from it correctly.
+
+Verification on 2026-12-09, Linux amd64, Go 1.26.11, Node 22:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed.
+- **Console tests** (11):
+  - sign-in when there is no session;
+  - coverage percentages against expected scopes;
+  - the projection-failure alert;
+  - role-gated sections;
+  - paging forward and back with the server's cursor;
+  - refusal of a non-UUID scan ID, with no request sent;
+  - unknown eligible counts shown as unknown;
+  - logout carrying the CSRF token;
+  - error text with request IDs;
+  - retry;
+  - CSRF cookie parsing;
+  - network failure.
+- **Bug found and fixed**: "Try again" did nothing, because the loader hook memoized the fetch function itself, not the attempt.
+- **Server tests**:
+  - the page's policy and headers;
+  - asset types and caching;
+  - `HEAD`;
+  - refusal of other paths: unknown types, hidden files, subdirectories, files outside `assets/`, traversal, double slashes, query strings, directories and oversized files;
+  - writes and API routes still needing credentials;
+  - the console being off without assets;
+  - `-web-root` validation.
+- **Browser check**: the production build was loaded in Chromium under the exact policy, against a mock API, for each section. There were no policy violations and no console errors. A CI step fails the build if the page ever holds inline script, inline style or `data:` URLs.
+- **Mutation checks**: 12 changes to the file server and headers. 10 are caught, and the two survivors are equivalent:
+  - The size bound is checked again after reading.
+  - Reading a directory fails anyway.
+- **Not yet done**:
+  - An end-to-end run against Keycloak in a browser. The login flow itself is covered by the slice 6 tests.
+  - Finding details (detector, algorithm, library, evidence). The findings read model does not return them yet.
+  - Operator writes from the console.
+
+Remaining M3 work: richer console views (finding details and fleet management) on top of new read endpoints; and confirming the load gate on the reference hardware.

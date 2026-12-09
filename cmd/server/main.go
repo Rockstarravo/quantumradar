@@ -11,11 +11,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -32,7 +34,7 @@ import (
 const usage = `usage:
   server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-enroll-addr ADDR] [-collector-addr ADDR]
                 [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
-                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT]]]
+                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-web-root DIR]]]
   server admin register-asset -id UUID -kind host|repository -namespace NS -external-id ID -display HANDLE
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
   server admin create-enrollment -asset UUID
@@ -125,6 +127,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	clientID := fs.String("oidc-client-id", "", "")
 	clientSecretFile := fs.String("oidc-client-secret-file", "", "")
 	publicOrigin := fs.String("public-origin", "", "")
+	webRoot := fs.String("web-root", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return usageError("invalid serve arguments")
 	}
@@ -134,6 +137,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if browserSet := []bool{*clientID != "", *clientSecretFile != "", *publicOrigin != ""}; browserSet[0] != browserSet[1] || browserSet[1] != browserSet[2] ||
 		(browserSet[0] && *oidcIssuer == "") {
 		return usageError("-oidc-client-id, -oidc-client-secret-file and -public-origin go together, with the -oidc-* verifier flags")
+	}
+	if *webRoot != "" && *clientID == "" {
+		return usageError("-web-root needs browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
 	}
 	for _, required := range []string{*issuerChain, *issuerKey, *tlsCert, *tlsKey, *clientCA} {
 		if required == "" {
@@ -178,6 +184,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		if *clientID != "" {
 			if browser, err = newBrowserLogin(*oidcIssuer, *clientID, *clientSecretFile, *publicOrigin, client); err != nil {
 				return err
+			}
+			if *webRoot != "" {
+				if browser.Assets, err = consoleAssets(*webRoot); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -279,6 +290,17 @@ func newBrowserLogin(issuer, clientID, secretFile, origin string, client *http.C
 		return nil, err
 	}
 	return &httpapi.BrowserLogin{Flow: flow, Origin: origin}, nil
+}
+
+// consoleAssets opens the built console. The directory must hold index.html.
+func consoleAssets(dir string) (iofs.FS, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, usageError("-web-root must be an absolute directory")
+	}
+	if info, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("-web-root holds no index.html; build the console with npm run build in web/")
+	}
+	return os.DirFS(dir), nil
 }
 
 func newServer(addr string, h http.Handler, cfg *tls.Config) *http.Server {

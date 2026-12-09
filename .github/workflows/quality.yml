@@ -39,6 +39,40 @@ jobs:
       - name: staticcheck (all checks, including style)
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks all ./...
 
+  console:
+    name: Console typecheck, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      # The lockfile pins every package; install scripts never run.
+      # OSV-Scanner checks the same lockfile for vulnerabilities and
+      # licenses.
+      - name: Install from the lockfile
+        run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: The build runs under the console's content security policy
+        # The policy allows no inline script or style and no data: URLs.
+        run: |
+          if grep -Eq '<script>|<script [^>]*>[^<]|<style|style=|data:' dist/index.html; then
+            echo "::error::dist/index.html has inline script, style or data: URLs"
+            exit 1
+          fi
+          test -n "$(ls dist/assets/*.js)"
+
   licenses:
     name: Dependency licenses
     runs-on: ubuntu-24.04
