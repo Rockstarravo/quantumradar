@@ -28,6 +28,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/identity/identitytest"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
+	"github.com/Rockstarravo/quantumradar/internal/jobs"
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
 )
 
@@ -370,6 +371,167 @@ func TestManagedRunFollowsPlansWithinTheLocalPolicy(t *testing.T) {
 	}
 	if code, results, diag := run(); code != exitRejected || len(results) != 0 || !strings.Contains(diag, "rejected") {
 		t.Fatalf("revoked: %d %+v %q", code, results, diag)
+	}
+}
+
+// A scope may name several roots. They are scanned together as one scan;
+// the same file name under two roots is two findings, and removal from
+// one root is confirmed once the whole scope was covered.
+func TestManagedRunScansAScopeAcrossSeveralRoots(t *testing.T) {
+	e := newManagedEnv(t)
+	ctx := context.Background()
+	state := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", state, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	base := filepath.Join(t.TempDir(), "synthetic-secret-roots")
+	a, b := filepath.Join(base, "a"), filepath.Join(base, "b")
+	for _, dir := range []string{a, b, filepath.Join(a, "nested")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{a, b} {
+		if err := os.WriteFile(filepath.Join(dir, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Freshness 0 keeps the plan due, so each run scans.
+	if err := e.store.PutScope(ctx, localAdmin, managedAsset, managedScope, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"b", "a"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 0, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	policy := writePolicy(t, map[string]string{"a": a, "b": b, "inner": filepath.Join(a, "nested")})
+	run := func() (int, []runResult, string) {
+		return runLines(t, "managed-run", "-state", state, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
+	}
+	project := func() {
+		q := jobs.New(e.pool, nil)
+		for {
+			worked, err := e.store.ProjectNext(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !worked {
+				return
+			}
+		}
+	}
+	findings := func() map[string]string {
+		rows, err := e.pool.Query(ctx, `SELECT a.stable_locator, f.status FROM finding f JOIN artifact a ON a.id = f.artifact_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var locator, status string
+			if err := rows.Scan(&locator, &status); err != nil {
+				t.Fatal(err)
+			}
+			out[locator] = status
+		}
+		return out
+	}
+
+	code, results, diag := run()
+	if code != exitOK || len(results) != 1 || results[0].Outcome != "complete" || results[0].Observations != 2 {
+		t.Fatalf("first run: %d %+v %q", code, results, diag)
+	}
+	st, err := e.store.GetScan(ctx, results[0].ScanID)
+	if err != nil || len(st.Coverage) != 1 || st.Coverage[0].Eligible == nil || *st.Coverage[0].Eligible != 2 || st.Coverage[0].Visited != 2 {
+		t.Fatalf("merged coverage %+v %v", st, err)
+	}
+	project()
+	first := findings()
+	if len(first) != 2 {
+		t.Fatalf("the same file name under two roots must be two findings: %v", first)
+	}
+
+	// The file leaves one root: only its finding is removed.
+	if err := os.Remove(filepath.Join(b, "ca.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if code, results, diag := run(); code != exitOK || len(results) != 1 || results[0].Outcome != "complete" || results[0].Observations != 1 {
+		t.Fatalf("second run: %d %+v %q", code, results, diag)
+	}
+	project()
+	second := findings()
+	var present, removed int
+	for locator, status := range second {
+		if _, known := first[locator]; !known {
+			t.Fatalf("locator changed between runs: %v then %v", first, second)
+		}
+		switch status {
+		case "present":
+			present++
+		case "confirmed_removed":
+			removed++
+		}
+	}
+	if present != 1 || removed != 1 {
+		t.Fatalf("after removal from one root: %v", second)
+	}
+
+	// Overlapping roots would count files twice: the plan is skipped.
+	if err := e.store.PutScope(ctx, localAdmin, managedAsset, managedScope, inventory.ScopeInput{Revision: 3, SelectorHandles: []string{"a", "inner"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 0, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, results, _ := run(); code != exitPartial || len(results) != 1 || results[0].Skipped != "overlapping_selectors" || results[0].ScanID != "" {
+		t.Fatalf("overlapping roots: %d %+v", code, results)
+	}
+}
+
+// One root keeps the scope's locator key, so single-selector findings keep
+// their identity; several roots each get their own key.
+func TestSelectorKeysSeparateRoots(t *testing.T) {
+	var key [32]byte
+	key[0] = 7
+	a, b := selectorKey(key, "a"), selectorKey(key, "b")
+	if a == b || a == key || b == key || selectorKey(key, "a") != a {
+		t.Fatal("selector keys must be distinct, derived and stable")
+	}
+}
+
+// Roots share one observation budget; a root left without any makes the
+// whole scan partial, with its coverage unknown.
+func TestRootsShareTheObservationBudget(t *testing.T) {
+	base := t.TempDir()
+	var roots []agent.Root
+	for _, name := range []string{"a", "b"} {
+		dir := filepath.Join(base, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ca.pem"), certificatePEM(t), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, agent.Root{Handle: name, Selector: agent.Selector{Root: dir}})
+	}
+	tgt := target{roots: roots, detectors: []string{"x509-certificate"}}
+	var key [32]byte
+	full := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, maxScanObservations)
+	if full.Outcome != "complete" || len(full.Observations) != 2 {
+		t.Fatalf("enough budget: %+v", full)
+	}
+	short := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, 1)
+	if short.Outcome != "partial" || len(short.Observations) != 1 || !slices.Contains(short.Omissions, "budget") ||
+		len(short.Coverage) != 1 || short.Coverage[0].Eligible != nil {
+		t.Fatalf("budget for one root only: %+v", short)
+	}
+}
+
+// A root left without observation budget makes the whole scan partial.
+func TestExhaustedRootIsUnknown(t *testing.T) {
+	part := exhaustedPart()
+	if part.Outcome != "partial" || !slices.Contains(part.Omissions, "budget") {
+		t.Fatalf("exhausted part %+v", part)
+	}
+	for _, u := range part.Coverage {
+		if u.Eligible != nil {
+			t.Fatalf("exhausted part claims coverage: %+v", u)
+		}
 	}
 }
 
@@ -729,4 +891,9 @@ func TestManagedScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
 	if sum := checkSummary(t, lines[0], nil); sum.Spool.Pending != 1 || len(sum.Spool.Delivered) != 0 {
 		t.Fatalf("summary %+v", sum)
 	}
+}
+
+func certificatePEM(t *testing.T) []byte {
+	t.Helper()
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: identitytest.New(t).Root.Raw})
 }
