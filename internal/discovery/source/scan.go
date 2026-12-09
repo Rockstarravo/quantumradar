@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"path"
+	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -24,29 +26,110 @@ type Observation struct {
 	Evidence
 }
 
+// ReportSchemaVersion is the version of the report written by ScanSnapshot.
+const ReportSchemaVersion = 2
+
+// Detectors are the source detectors, each with its version.
+var Detectors = []string{"go-stdlib@1", "python-api@1", "java-api@1", "dependency-manifest@1", "source-config@1"}
+
 type Report struct {
-	SchemaVersion int           `json:"schemaVersion"`
-	Commit        string        `json:"commit,omitempty"`
-	Outcome       string        `json:"outcome"`
-	Detectors     []string      `json:"detectors"`
-	Eligible      int           `json:"eligible"`
-	Inspected     int           `json:"inspected"`
-	Skipped       int           `json:"skipped"`
-	Failed        int           `json:"failed"`
-	Incomplete    int           `json:"incomplete"`
-	Observations  []Observation `json:"observations"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Commit        string `json:"commit,omitempty"`
+	Outcome       string `json:"outcome"`
+	// LocatorKeyID names the locator key of a keyed scan, without
+	// revealing it. A scan without a key has random, scan-scoped
+	// locators and no key identifier.
+	LocatorKeyID string             `json:"locatorKeyId,omitempty"`
+	StartedAt    string             `json:"startedAt"`
+	FinishedAt   string             `json:"finishedAt"`
+	Cancelled    bool               `json:"cancelled"`
+	Detectors    []string           `json:"detectors"`
+	Eligible     int                `json:"eligible"`
+	Inspected    int                `json:"inspected"`
+	Skipped      int                `json:"skipped"`
+	Failed       int                `json:"failed"`
+	Incomplete   int                `json:"incomplete"`
+	Coverage     []DetectorCoverage `json:"coverage"`
+	Observations []Observation      `json:"observations"`
 }
 
-// ScanSnapshot emits source evidence with scan-scoped opaque locators.
-func ScanSnapshot(ctx context.Context, root, commit string) (Report, error) {
-	report := Report{SchemaVersion: 1, Outcome: "failed", Detectors: []string{"go-stdlib@1", "python-api@1", "java-api@1", "dependency-manifest@1", "source-config@1"}, Observations: []Observation{}}
+// DetectorCoverage splits the report's file counts by detector. Every
+// eligible file ends inspected, skipped or failed; incomplete files are
+// inspected files whose evidence may be incomplete.
+type DetectorCoverage struct {
+	Detector   string `json:"detector"`
+	Eligible   int    `json:"eligible"`
+	Inspected  int    `json:"inspected"`
+	Skipped    int    `json:"skipped"`
+	Failed     int    `json:"failed"`
+	Incomplete int    `json:"incomplete"`
+}
+
+// Options configure a source scan.
+type Options struct {
+	// LocatorKey, when set, keys locators so that the same path in the
+	// same scope has the same locator in every scan. Without it each scan
+	// uses a fresh random key.
+	LocatorKey *[32]byte
+	// Now defaults to time.Now.
+	Now func() time.Time
+}
+
+// LocatorKeyID identifies a locator key without revealing it.
+func LocatorKeyID(key [32]byte) string {
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte("qr-source-key-id-v1"))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+// SourceLocator is the locator of a repository path under a key.
+func SourceLocator(key [32]byte, path string) string {
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte(path))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// ScanSnapshot emits source evidence with opaque locators.
+func ScanSnapshot(ctx context.Context, root, commit string, opts Options) (report Report, err error) {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	stamp := func() string { return now().UTC().Format(time.RFC3339) }
+	report = Report{SchemaVersion: ReportSchemaVersion, Outcome: "failed", StartedAt: stamp(),
+		Detectors: slices.Clone(Detectors), Observations: []Observation{}}
+	coverage := make(map[string]*DetectorCoverage, len(Detectors))
+	for _, d := range Detectors {
+		report.Coverage = append(report.Coverage, DetectorCoverage{Detector: d})
+	}
+	for i := range report.Coverage {
+		coverage[report.Coverage[i].Detector] = &report.Coverage[i]
+	}
+	defer func() {
+		report.FinishedAt = stamp()
+		report.Cancelled = ctx.Err() != nil
+		// The totals are the per-detector counts added up, so the two
+		// can never disagree.
+		report.Eligible, report.Inspected, report.Skipped, report.Failed, report.Incomplete = 0, 0, 0, 0, 0
+		for _, c := range report.Coverage {
+			report.Eligible += c.Eligible
+			report.Inspected += c.Inspected
+			report.Skipped += c.Skipped
+			report.Failed += c.Failed
+			report.Incomplete += c.Incomplete
+		}
+	}()
+	eligible := 0
+	var key [32]byte
+	if opts.LocatorKey != nil {
+		key = *opts.LocatorKey
+		report.LocatorKeyID = LocatorKeyID(key)
+	} else if _, rerr := rand.Read(key[:]); rerr != nil {
+		return report, errors.New("could not initialize source scan")
+	}
 	snapshot, err := OpenSnapshot(ctx, root, commit)
 	if err != nil {
 		return report, err
-	}
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		return report, errors.New("could not initialize source scan")
 	}
 	report.Commit = snapshot.Commit
 	remaining := int64(maxScanBytes)
@@ -68,9 +151,11 @@ func ScanSnapshot(ctx context.Context, root, commit string) (Report, error) {
 		default:
 			continue
 		}
-		report.Eligible++
-		if ctx.Err() != nil || report.Eligible > maxSourceFiles || remaining == 0 || len(report.Observations) == maxFindings {
-			report.Skipped++
+		eligible++
+		unit := coverage[detector]
+		unit.Eligible++
+		if ctx.Err() != nil || eligible > maxSourceFiles || remaining == 0 || len(report.Observations) == maxFindings {
+			unit.Skipped++
 			continue
 		}
 		limit := min(remaining, maxSourceFileBytes)
@@ -78,12 +163,12 @@ func ScanSnapshot(ctx context.Context, root, commit string) (Report, error) {
 		if errors.Is(err, ErrGitLimit) {
 			// A rejected read can consume its entire allowance.
 			remaining -= limit
-			report.Skipped++
+			unit.Skipped++
 			continue
 		}
 		if err != nil {
 			remaining -= limit
-			report.Failed++
+			unit.Failed++
 			continue
 		}
 		remaining -= int64(len(data))
@@ -111,30 +196,33 @@ func ScanSnapshot(ctx context.Context, root, commit string) (Report, error) {
 			}
 		}
 		if errors.Is(err, ErrGitLimit) {
-			report.Skipped++
+			unit.Skipped++
 			continue
 		}
 		if err != nil {
-			report.Failed++
+			unit.Failed++
 			continue
 		}
 		if len(facts) > maxFindings-len(report.Observations) {
-			report.Skipped++
+			unit.Skipped++
 			continue
 		}
-		report.Inspected++
+		unit.Inspected++
 		if partial {
-			report.Incomplete++
+			unit.Incomplete++
 		}
-		digest := hmac.New(sha256.New, key[:])
-		digest.Write([]byte(blob.Path))
-		locator := hex.EncodeToString(digest.Sum(nil))
+		locator := SourceLocator(key, blob.Path)
 		for _, fact := range facts {
 			report.Observations = append(report.Observations, Observation{Locator: locator, Detector: detector, Evidence: fact})
 		}
 	}
 	report.Outcome = "complete"
-	if report.Skipped > 0 || report.Failed > 0 || report.Incomplete > 0 || ctx.Err() != nil {
+	for _, c := range report.Coverage {
+		if c.Skipped > 0 || c.Failed > 0 || c.Incomplete > 0 {
+			report.Outcome = "partial"
+		}
+	}
+	if ctx.Err() != nil {
 		report.Outcome = "partial"
 	}
 	return report, ctx.Err()

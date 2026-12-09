@@ -44,6 +44,19 @@ Both commands keep every finished scan in a spool under the state directory (`sp
 
 The heartbeat reports the spool's size and the last scan delivered. The last output line summarises the spool, for example `{"spool":{"delivered":[],"discarded":[],"pending":1,"bytes":1584}}`, and the exit status is 1 whenever a scan is still pending or was discarded.
 
+### Uploading source scans
+
+The source scanner has no network access, so the collector uploads its reports. Each repository asset scope gets its own locator key, so a file keeps its locator from one commit to the next, and the server can tell an unchanged file from a removed one:
+
+```sh
+./collector source-key -state /var/lib/quantumradar -asset ASSET-UUID -scope SCOPE-UUID -out /run/qr/source.key
+scanner -repo /srv/repo -commit FULL-COMMIT-HASH -locator-key /run/qr/source.key > report.json
+./collector source-upload -state /var/lib/quantumradar -server https://server:9443 -ca server-ca.pem \
+  -asset ASSET-UUID -scope SCOPE-UUID -revision 1 -report report.json
+```
+
+`source-key` creates the key file with mode `0600` and never overwrites one; the scanner refuses a key file that group or others can read. In the Compose scanner, mount the key file read-only. The key is derived from the scope's locator key under its own label, so the scanner, which reads untrusted repositories, never holds the key that blinds host paths. Without `-locator-key` the scanner keys locators per scan, as before, and `source-upload` refuses such a report. It also refuses a report keyed for another scope, a report whose times are implausible, and anything that is not a scanner report or would not pass the server's validation, all before anything is spooled. The asset must be a `repository` asset assigned to the collector. The scope's detectors should be the five source detectors (`go-stdlib`, `python-api`, `java-api`, `dependency-manifest`, `source-config`). The scan's identifier is derived from the scope key, the revision and the report, so uploading the same report twice is acknowledged as a replay, not counted again. A skipped, failed or partly parsed file makes the scan partial, and a partial scan never removes findings. Delivery, spooling, output and exit status are as for `managed-scan`.
+
 ## Inventory server (M3 development)
 
 `cmd/server` runs the collector protocol against PostgreSQL 16. It applies migrations at startup.

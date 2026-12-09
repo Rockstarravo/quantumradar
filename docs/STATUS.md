@@ -639,4 +639,47 @@ Verification on 2026-12-09, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
 - One bug was found and fixed while testing: the placeholder for a root left without budget reported coverage for every detector, not only the scope's. The server would have refused that finalization.
 - Mutation checks: 12 changes were applied one at a time, and all are caught. They removed the per-handle key, budget sharing, the unscanned-root placeholder, the unknown-count, version and missing-detector rules, worst-outcome merging, drop and budget-unit handling, both overlap checks, and the refusal of an unpermitted handle.
 
-Remaining M3 work: the UI; scanner upload; and confirming the load gate on the reference hardware.
+## M3 scanner upload
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `m3-scanner-upload`. The scanner stays offline; the collector uploads its reports.
+
+- **Stable locators**: the scanner keyed locators with a random key per scan, so every upload would have made each finding look removed and found again. It now takes `-locator-key FILE`, a 32-byte hex key in a file only its owner can read. `collector source-key` writes that key for one asset scope. It is HMAC-SHA-256 of the scope's locator key over the label `qr-source-locator-v1`, so the scanner never holds the key that blinds host paths. The report names the key by an HMAC-derived identifier (`locatorKeyId`), never the key itself. Without a key the scanner behaves as before.
+- **Report schema 2** (additive): `locatorKeyId`, `startedAt`, `finishedAt`, `cancelled`, and per-detector `coverage` (eligible, inspected, skipped, failed, incomplete). The report's totals are now the sum of the per-detector counts, so the two cannot disagree.
+- **Wire mapping** (`source.Report.Wire`):
+  - **Outcome and coverage**: the outcome is never better than the report's. A detector's eligible count is known only for a scan that ran to its end and accounted for every eligible file.
+  - **Omissions**: skipped files are reported as `budget`; failed and partly parsed files as `unsupported`.
+  - **Evidence types and confidence**:
+    - imports are `static_import` with medium confidence;
+    - calls are `static_call` with high confidence;
+    - manifest entries are `manifest` with high confidence;
+    - configuration values are `configured`, with the same purpose and `@` substitution as on hosts;
+    - anything in test code is `test` with low confidence.
+  - **Other fields**: observations carry the report's finish time, so converting a report twice gives the same scan.
+- **Contract change**: `library` now also accepts slash-separated module paths such as `golang.org/x/crypto`, the one allowlisted Go library. It never accepts a leading or trailing slash or an empty segment, and stays at most 96 characters. Before this change every `go.mod` finding would have been dropped and the scan made partial. All other tokens are unchanged, and older collectors are unaffected.
+- **`collector source-upload`** refuses, before spooling, anything that is not a strict schema-2 report, is keyed for another scope, has implausible times (finish before start, or more than 5 minutes ahead), or would fail the server's own start or finalization validation. The scan's identifier is derived from the scope key, the revision and the report bytes. Uploading the same report twice is therefore one scan, which the server acknowledges as a replay. The delivery path (renewal, spool, drain, refusal of a still-spooled scope, heartbeat) is shared with `managed-scan` and unchanged.
+
+Verification on 2026-12-09, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed. Coverage is 85.2% against the 83.0% floor.
+- New tests:
+  - **End to end** against the real server and database:
+    - a keyed report of a repository asset uploads as one complete `git` scan with its commit;
+    - the same report uploaded again is the same scan, with no second scan stored;
+    - after a file is deleted in a new commit, the next complete scan confirms only that file's finding removed, and the other findings keep their identity;
+    - unkeyed, foreign-keyed and missing reports are refused, and nothing is stored for them;
+    - no path appears in the output.
+  - `source-key` writes a `0600` file and never overwrites one. The key is stable, differs per scope, and differs from the scope's host locator key.
+  - Report checks: schema, key, commit, times, unknown fields, trailing data.
+  - Wire rules: evidence mapping, unknown and inconsistent counts, missing or unnamed detectors, cancellation, failure, drops, invalid locators, and a parse failure.
+  - The scanner's key-file checks: permissions, length, encoding, and directories.
+- Bugs found and fixed while testing:
+  - The `library` token rejected Go module paths (above).
+  - The scanner's report totals and outcome could disagree with its per-detector counts.
+- Mutation checks: 23 changes were applied one at a time.
+  - 20 are caught.
+  - Two survive, and both are equivalent:
+    - Removing the derivation label still gives a key distinct from the scope's.
+    - Removing the per-unit downgrade to partial changes nothing, because a skipped or failed file always also adds an omission that forces partial.
+  - One survivor exposed the totals bug above. Its code is gone, because the totals are now derived from the per-detector counts.
+  - Not exercised by a test: files skipped at the scanner's own limits (10,000 files, 64 MiB). The same outcome rule handles them as failed files, which are tested.
+
+Remaining M3 work: the UI; and confirming the load gate on the reference hardware.

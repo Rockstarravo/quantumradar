@@ -1486,7 +1486,10 @@ components:
           - type: 'null'
         library:
           oneOf:
-          - *id002
+          - type: string
+            maxLength: 96
+            pattern: ^[A-Za-z0-9_.:-]+(/[A-Za-z0-9_.:-]+)*$
+            description: A token, or a slash-separated module path such as golang.org/x/crypto.
           - type: 'null'
         libraryVersion:
           oneOf:

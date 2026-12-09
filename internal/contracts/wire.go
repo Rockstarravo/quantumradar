@@ -7,9 +7,13 @@ import (
 )
 
 var (
-	tokenPattern  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,96}$`)
-	uuidPattern   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	commitPattern = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
+	tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,96}$`)
+	// Library names may also be slash-separated module paths, such as
+	// golang.org/x/crypto, but never begin or end with a slash or hold an
+	// empty segment.
+	libraryPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]+(/[A-Za-z0-9_.:-]+)*$`)
+	uuidPattern    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	commitPattern  = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
 )
 
 const (
@@ -24,6 +28,10 @@ func ValidUUID(s string) bool { return uuidPattern.MatchString(s) }
 func validToken(s string) bool { return tokenPattern.MatchString(s) }
 
 func optionalToken(s *string) bool { return s == nil || validToken(*s) }
+
+func optionalLibrary(s *string) bool {
+	return s == nil || (len(*s) <= 96 && libraryPattern.MatchString(*s))
+}
 
 func validTime(s string) (time.Time, bool) {
 	if len(s) > 40 {
@@ -248,7 +256,7 @@ func validateObservation(o Observation) error {
 		return invalid("observation purpose out of bounds")
 	case !optionalRange(o.Line, maxCount) || !optionalRange(o.KeyBits, 1000000):
 		return invalid("observation numbers out of bounds")
-	case !optionalToken(o.Algorithm) || !optionalToken(o.Curve) || !optionalToken(o.Library) || !optionalToken(o.LibraryVersion):
+	case !optionalToken(o.Algorithm) || !optionalToken(o.Curve) || !optionalLibrary(o.Library) || !optionalToken(o.LibraryVersion):
 		return invalid("observation facts out of bounds")
 	}
 	return nil

@@ -39,6 +39,20 @@ var configurationRules = map[string]map[string]configurationRule{
 	},
 }
 
+// configurationPurposes classifies the allowlisted configuration directives.
+var configurationPurposes = map[string]string{
+	"Ciphers":       "encryption",
+	"KexAlgorithms": "key_establishment",
+}
+
+// ConfigurationPurpose is the protocol purpose of an allowlisted directive.
+func ConfigurationPurpose(directive string) string {
+	if p, known := configurationPurposes[directive]; known {
+		return p
+	}
+	return "other"
+}
+
 // InspectConfiguration handles a bounded subset of literal, single-line
 // declarations. Returned values come only from the detector allowlist.
 func InspectConfiguration(input io.Reader, dialect string) ([]ConfigurationMetadata, bool, error) {

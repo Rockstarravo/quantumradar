@@ -287,19 +287,40 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 		!filepath.IsAbs(*root) || filepath.Clean(*root) == "/" || *spoolMiB < 1 || *spoolMiB > maxSpoolMiB {
 		return usage(diagnostics, line)
 	}
-	state, err := agent.OpenState(*stateDir)
+	t := target{asset: *assetID, scope: *scopeID, revision: *revision,
+		roots: []agent.Root{{Selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}}}
+	return deliverTarget(ctx, "managed-scan", uploadArgs{state: *stateDir, server: *server, ca: *caFile, spoolMiB: *spoolMiB}, t,
+		func(state *agent.State, sp *agent.Spool) (managedResult, error) {
+			return scanToSpool(ctx, state, sp, t, parsers)
+		},
+		output, diagnostics)
+}
+
+// uploadArgs are the connection arguments of a one-scan upload command.
+type uploadArgs struct {
+	state, server, ca string
+	spoolMiB          int64
+}
+
+// deliverTarget spools one scan of t, made by produce, and delivers it
+// after any older scans: it opens the state, renews the certificate when
+// due, drains the spool, refuses a scope whose earlier scan still waits or
+// a full spool, produces the scan, drains again and reports health.
+func deliverTarget(ctx context.Context, step string, a uploadArgs, t target,
+	produce func(*agent.State, *agent.Spool) (managedResult, error), output, diagnostics io.Writer) int {
+	state, err := agent.OpenState(a.state)
 	if err != nil {
-		fmt.Fprintln(diagnostics, "managed-scan: the state directory must exist with mode 0700 and belong to this user")
+		fmt.Fprintln(diagnostics, step+": the state directory must exist with mode 0700 and belong to this user")
 		return exitUsage
 	}
-	roots, err := readCABundle(*caFile)
+	roots, err := readCABundle(a.ca)
 	if err != nil {
-		fmt.Fprintln(diagnostics, "managed-scan: "+err.Error())
+		fmt.Fprintln(diagnostics, step+": "+err.Error())
 		return exitUsage
 	}
-	client, err := agent.NewClient(state, *server, roots, collectorVersion, retryPolicy, time.Now)
+	client, err := agent.NewClient(state, a.server, roots, collectorVersion, retryPolicy, time.Now)
 	if err != nil {
-		return failure(diagnostics, "managed-scan", err)
+		return failure(diagnostics, step, err)
 	}
 	renewCtx, cancelRenew := context.WithTimeout(ctx, uploadTimeout)
 	renewed, err := client.RenewIfDue(renewCtx)
@@ -307,7 +328,7 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 	if err != nil {
 		return failure(diagnostics, "renew", err)
 	}
-	sp, err := openSpool(state, *spoolMiB)
+	sp, err := openSpool(state, a.spoolMiB)
 	if err != nil {
 		return failure(diagnostics, "spool", err)
 	}
@@ -316,14 +337,12 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
 		return finish(output, diagnostics, sp, &sum, code)
 	}
-	t := target{asset: *assetID, scope: *scopeID, revision: *revision,
-		roots: []agent.Root{{Selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}}}
 	if reason := spoolRefusal(sp, t); reason != "" {
-		fmt.Fprintln(diagnostics, "managed-scan: not scanning: "+reason)
+		fmt.Fprintln(diagnostics, step+": not scanning: "+reason)
 		heartbeat(ctx, client, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, exitPartial)
 	}
-	result, err := scanToSpool(ctx, state, sp, t, parsers)
+	result, err := produce(state, sp)
 	if err != nil {
 		code := failure(diagnostics, "spool", err)
 		heartbeat(ctx, client, sp, &sum, diagnostics)
