@@ -705,6 +705,7 @@ Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `
     - No React plugin, because it pulls in Babel and `caniuse-lite`, which is CC-BY-4.0. esbuild compiles the TSX directly.
     - happy-dom, not jsdom, because jsdom pulls in `lru-cache`, which is BlueOak-1.0.0.
   - **Supply chain**: CI installs with `npm ci --ignore-scripts`, so no package's install script runs.
+  - **License override**: OSV-Scanner reported `rollup` 4.70.1, a Vite dependency, as UNKNOWN, because its license source had not indexed that version yet. The package declares MIT in its `package.json` and ships an MIT `LICENSE.md`. `web/osv-scanner.toml` overrides the license to MIT for that exact version only, with the reason recorded; any other version is checked as usual.
   - **Tooling note**: npm 10 fails to resolve Vitest 4's optional peer dependencies when creating a lockfile. The lockfile was created with npm 11. `npm ci` with npm 10 installs from it correctly.
 
 Verification on 2026-12-09, Linux amd64, Go 1.26.11, Node 22:
