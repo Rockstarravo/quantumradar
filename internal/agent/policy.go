@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -97,8 +98,10 @@ func ParsePolicy(data []byte) (*Policy, error) {
 // server only sees that no scan arrived.
 const (
 	SkipNotDue               = "not_due"
-	SkipMultipleSelectors    = "multiple_selectors_unsupported"
 	SkipSelectorNotPermitted = "selector_not_permitted"
+	// SkipOverlappingSelectors: two of the plan's roots are the same
+	// directory or one holds the other, so files would be counted twice.
+	SkipOverlappingSelectors = "overlapping_selectors"
 	SkipDetectorUnsupported  = "detector_unsupported"
 	// SkipSpooled: an earlier scan of the same scope revision is still
 	// waiting in the spool; scanning again would only queue a duplicate.
@@ -108,26 +111,58 @@ const (
 	SkipSpoolFull = "spool_full"
 )
 
-// Resolve intersects a plan with the policy: the plan must be due, name
-// exactly one selector the policy permits, and ask only for detectors in
-// supported. It returns the selector to scan, or why the plan is skipped.
-func (p *Policy) Resolve(plan contracts.Plan, supported []string, now time.Time) (Selector, string) {
+// Root is one permitted selector that a plan names.
+type Root struct {
+	Handle string
+	Selector
+}
+
+// Resolve intersects a plan with the policy: the plan must be due, every
+// selector it names must be permitted, their roots must not overlap, and
+// it may ask only for detectors in supported. It returns the roots to
+// scan, ordered by handle, or why the plan is skipped. A scope is scanned
+// whole or not at all: a scan of some of its roots could not show that the
+// rest are unchanged.
+func (p *Policy) Resolve(plan contracts.Plan, supported []string, now time.Time) ([]Root, string) {
 	notBefore, err := time.Parse(time.RFC3339Nano, plan.NotBefore)
 	if err != nil || now.Before(notBefore) {
-		return Selector{}, SkipNotDue
+		return nil, SkipNotDue
 	}
 	handles := slices.Compact(slices.Sorted(slices.Values(plan.SelectorHandles)))
-	if len(handles) != 1 {
-		return Selector{}, SkipMultipleSelectors
+	if len(handles) == 0 {
+		return nil, SkipSelectorNotPermitted
 	}
-	sel, ok := p.Selectors[handles[0]]
-	if !ok {
-		return Selector{}, SkipSelectorNotPermitted
+	roots := make([]Root, 0, len(handles))
+	for _, h := range handles {
+		sel, ok := p.Selectors[h]
+		if !ok {
+			return nil, SkipSelectorNotPermitted
+		}
+		roots = append(roots, Root{Handle: h, Selector: sel})
+	}
+	for i := range roots {
+		for j := i + 1; j < len(roots); j++ {
+			if overlaps(roots[i].Root, roots[j].Root) {
+				return nil, SkipOverlappingSelectors
+			}
+		}
 	}
 	for _, d := range plan.Detectors {
 		if !slices.Contains(supported, d) {
-			return Selector{}, SkipDetectorUnsupported
+			return nil, SkipDetectorUnsupported
 		}
 	}
-	return sel, ""
+	return roots, ""
+}
+
+// overlaps reports whether one root is the other or lies inside it, by
+// their paths as written and, where they resolve, through symbolic links.
+func overlaps(a, b string) bool {
+	within := func(x, y string) bool { return x == y || strings.HasPrefix(y, x+"/") }
+	if within(a, b) || within(b, a) {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && (within(ra, rb) || within(rb, ra))
 }

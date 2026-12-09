@@ -617,4 +617,26 @@ Verification on 2026-12-08, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
 - This is a cloud container, not dedicated reference hardware with a known SSD. The margins are wide, about 12× on acknowledgement and 300× on lag, but the gate should be confirmed on the reference machine with `scripts/load/lab-run.sh` before M3 is called done.
 - Not covered by this run: collectors spread over many hosts and networks, and runs longer than 30 minutes, where retention and vacuum would start to matter.
 
-Remaining M3 work: the UI; multi-selector scopes; scanner upload; and confirming the load gate on the reference hardware.
+## M3 multi-selector scopes
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `m3-multi-selector-scopes`. Only the collector changes; the server already plans every handle a scope names.
+
+- **Resolving a plan** (`agent.Policy.Resolve`): every handle the plan names must be in the local policy, or the plan is skipped as `selector_not_permitted`. A scope is scanned whole or not at all, because a scan of some of its roots cannot show that the rest are unchanged.
+  - Roots that are the same directory, or lie one inside another, are skipped as `overlapping_selectors`. This is checked on the paths as written and, where they resolve, through symbolic links. Otherwise the same file would be counted twice.
+  - The skip reason `multiple_selectors_unsupported` is gone.
+- **Scanning** (`scanRoots`): each root is walked with its own exclusions. All roots share the scan's 5-minute limit and its 10,000-observation budget. A root left without budget is reported as an unknown, budget-limited part, so the scope cannot read as complete.
+- **Locators**: with several roots, each root's locator key is HMAC-SHA-256 of the scope's key over the handle, because the same relative path under two roots is two files. With one root the key is unchanged, so existing single-selector findings keep their identity. Moving a scope from one handle to several needs a new revision, and projection already refuses to confirm removals across revisions.
+- **Merging** (`host.MergeWire`): observations and drops add up. A detector's counts add up, and its eligible count is known only if every root reported it known, from the same detector version. The outcome is the worst of the roots. Omissions are the union, and the scan is partial whenever any root would be.
+
+Verification on 2026-12-09, Linux amd64, PostgreSQL 16.15, Go 1.26.11:
+- `gofmt`, `go vet` and `staticcheck -checks all` are clean. A shuffled race-enabled run of the whole repository passed.
+- New tests:
+  - End to end against the real server and database: two roots each holding `ca.pem` give one complete scan, with eligible 2 and two findings. When the file leaves one root, the next complete scan confirms only that finding removed and keeps both locators stable. Overlapping roots are skipped.
+  - The policy cases: several handles, one unpermitted handle, no handle, and equal, nested, symlinked, sibling and disjoint roots.
+  - Merge rules for unknown counts, version mismatches, missing detectors, outcomes, drops, budget units and the union of omissions.
+  - The shared budget, which leaves a second root unknown.
+  - Selector key derivation.
+- One bug was found and fixed while testing: the placeholder for a root left without budget reported coverage for every detector, not only the scope's. The server would have refused that finalization.
+- Mutation checks: 12 changes were applied one at a time, and all are caught. They removed the per-handle key, budget sharing, the unscanned-root placeholder, the unknown-count, version and missing-detector rules, worst-outcome merging, drop and budget-unit handling, both overlap checks, and the refusal of an unpermitted handle.
+
+Remaining M3 work: the UI; scanner upload; and confirming the load gate on the reference hardware.

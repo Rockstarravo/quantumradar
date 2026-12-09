@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -315,7 +317,7 @@ func runManagedScan(ctx context.Context, args []string, output, diagnostics io.W
 		return finish(output, diagnostics, sp, &sum, code)
 	}
 	t := target{asset: *assetID, scope: *scopeID, revision: *revision,
-		selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}
+		roots: []agent.Root{{Selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}}}
 	if reason := spoolRefusal(sp, t); reason != "" {
 		fmt.Fprintln(diagnostics, "managed-scan: not scanning: "+reason)
 		heartbeat(ctx, client, sp, &sum, diagnostics)
@@ -369,11 +371,11 @@ func spoolRefusal(sp *agent.Spool, t target) string {
 	return ""
 }
 
-// target is one asset scope revision to scan at one permitted root.
+// target is one asset scope revision to scan at its permitted roots.
 type target struct {
 	asset, scope string
 	revision     int64
-	selector     agent.Selector
+	roots        []agent.Root
 	// detectors, when set, limits what is uploaded to what was asked for.
 	detectors []string
 }
@@ -425,14 +427,8 @@ func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t tar
 		return managedResult{}, err
 	}
 	startedAt := time.Now().UTC()
-	scanCtx, cancelScan := context.WithTimeout(ctx, scanTimeout)
-	limits := host.Limits{MaxEntries: 10000, MaxDepth: 32, Exclude: func(path string) bool {
-		return slices.Contains(t.selector.Exclude, path)
-	}}
-	report, _ := host.ScanWithKey(scanCtx, t.selector.Root, limits, 1<<30, 10000, parsers, key)
-	cancelScan()
+	wire := scanRoots(ctx, t, key, parsers, maxScanObservations)
 	finishedAt := time.Now().UTC()
-	wire := restrict(report.Wire(finishedAt), t.detectors)
 	scan := agent.Scan{
 		ID: scanID,
 		Start: contracts.ScanStart{AssetID: t.asset, ScopeID: t.scope, Revision: t.revision, ContractVersion: 1,
@@ -445,6 +441,64 @@ func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t tar
 		return managedResult{}, err
 	}
 	return managedResult{ScanID: scanID, Outcome: wire.Outcome, Observations: len(wire.Observations), Dropped: wire.Dropped}, nil
+}
+
+// Per-scan budgets, shared by all of a target's roots.
+const (
+	maxScanObservations = 10000
+	maxScanEntries      = 10000
+)
+
+// scanRoots scans each of the target's roots and merges the results into
+// one scan of the scope. The roots share the scan's deadline and its
+// observation budget. A root left without budget is reported as an
+// unknown, budget-limited part, so the scope as a whole cannot read as
+// complete.
+//
+// With one root, locators are keyed exactly as before, so the findings of
+// existing single-selector scopes keep their identity. With several,
+// each root's locators are keyed by its handle as well: the same relative
+// path under two roots is two different files.
+func scanRoots(ctx context.Context, t target, key [32]byte, parsers host.CryptoParsers, budget int) host.WireScan {
+	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	parts := make([]host.WireScan, 0, len(t.roots))
+	remaining := budget
+	for _, root := range t.roots {
+		if remaining <= 0 {
+			parts = append(parts, restrict(exhaustedPart(), t.detectors))
+			continue
+		}
+		rootKey := key
+		if len(t.roots) > 1 {
+			rootKey = selectorKey(key, root.Handle)
+		}
+		limits := host.Limits{MaxEntries: maxScanEntries, MaxDepth: 32, Exclude: func(path string) bool {
+			return slices.Contains(root.Exclude, path)
+		}}
+		report, _ := host.ScanWithKey(scanCtx, root.Root, limits, 1<<30, remaining, parsers, rootKey)
+		remaining -= len(report.Observations)
+		parts = append(parts, restrict(report.Wire(time.Now().UTC()), t.detectors))
+	}
+	return host.MergeWire(parts...)
+}
+
+// exhaustedPart stands for a root that was not scanned because the scan's
+// observation budget ran out: every file detector's coverage is unknown.
+func exhaustedPart() host.WireScan {
+	report := host.ScanReport{Outcome: "partial", OverBudget: 1, Detectors: map[string]*host.DetectorCoverage{}}
+	report.Traversal.BudgetExhausted = true
+	return report.Wire(time.Now().UTC())
+}
+
+// selectorKey derives a root's locator key from the scope's key and the
+// root's handle.
+func selectorKey(key [32]byte, handle string) [32]byte {
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte("qr-selector-locator-v1\x00" + handle))
+	var out [32]byte
+	copy(out[:], mac.Sum(nil))
+	return out
 }
 
 // supportedDetectors names the detectors this build runs, as scopes name them.
@@ -528,8 +582,8 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 	code := exitOK
 	enc := json.NewEncoder(output)
 	for _, plan := range plans {
-		sel, skip := policy.Resolve(plan, supportedDetectors(), time.Now())
-		t := target{asset: plan.AssetID, scope: plan.ScopeID, revision: plan.Revision, selector: sel, detectors: plan.Detectors}
+		roots, skip := policy.Resolve(plan, supportedDetectors(), time.Now())
+		t := target{asset: plan.AssetID, scope: plan.ScopeID, revision: plan.Revision, roots: roots, detectors: plan.Detectors}
 		if skip == "" {
 			skip = spoolRefusal(sp, t)
 		}

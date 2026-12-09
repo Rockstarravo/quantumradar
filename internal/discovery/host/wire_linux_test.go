@@ -355,3 +355,68 @@ func TestWireTimestampsAreUTCSeconds(t *testing.T) {
 		t.Fatalf("observedAt %q", w.Observations[0].ObservedAt)
 	}
 }
+
+func mergeUnit(detector, version string, eligible *int64, visited, skipped int64) contracts.CoverageUnit {
+	return contracts.CoverageUnit{Detector: detector, DetectorVersion: version, Eligible: eligible, Visited: visited, Skipped: skipped}
+}
+
+func count(n int64) *int64 { return &n }
+
+func TestMergeWireClaimsNoMoreThanEveryPart(t *testing.T) {
+	obs := func(locator string) contracts.Observation { return contracts.Observation{Locator: locator} }
+	a := WireScan{Outcome: "complete", Observations: []contracts.Observation{obs("a1")}, Omissions: []string{},
+		Coverage: []contracts.CoverageUnit{mergeUnit("x509-certificate", "1", count(2), 2, 0), mergeUnit("crypto-config", "1", count(1), 1, 0)}}
+	b := WireScan{Outcome: "complete", Observations: []contracts.Observation{obs("b1"), obs("b2")}, Omissions: []string{},
+		Coverage: []contracts.CoverageUnit{mergeUnit("x509-certificate", "1", count(3), 3, 0), mergeUnit("crypto-config", "1", count(0), 0, 0)}}
+
+	got := MergeWire(a, b)
+	if got.Outcome != "complete" || len(got.Observations) != 3 || got.Observations[2].Locator != "b2" || len(got.Omissions) != 0 {
+		t.Fatalf("complete parts: %+v", got)
+	}
+	if u := got.Coverage[0]; u.Detector != "x509-certificate" || u.Eligible == nil || *u.Eligible != 5 || u.Visited != 5 {
+		t.Fatalf("summed unit %+v", u)
+	}
+
+	for name, c := range map[string]struct {
+		spoil   func(*WireScan)
+		outcome string
+		unknown string // detector whose eligible count must be unknown
+	}{
+		"unknown count": {func(w *WireScan) { w.Coverage[0].Eligible = nil }, "partial", "x509-certificate"},
+		"other version": {func(w *WireScan) { w.Coverage[0].DetectorVersion = "2" }, "partial", "x509-certificate"},
+		"missing unit":  {func(w *WireScan) { w.Coverage = w.Coverage[1:] }, "partial", "x509-certificate"},
+		"partial part": {func(w *WireScan) {
+			w.Outcome = "partial"
+			w.Omissions = []string{"excluded"}
+		}, "partial", ""},
+		"failed part": {func(w *WireScan) { w.Outcome = "failed" }, "failed", ""},
+		"odd outcome": {func(w *WireScan) { w.Outcome = "mystery" }, "failed", ""},
+		"dropped":     {func(w *WireScan) { w.Dropped = 1 }, "partial", ""},
+		"budget unit": {func(w *WireScan) { w.Coverage[1].BudgetExceeded = 1 }, "partial", ""},
+	} {
+		spoiled := b
+		spoiled.Coverage = slices.Clone(b.Coverage)
+		spoiled.Omissions = slices.Clone(b.Omissions)
+		c.spoil(&spoiled)
+		got := MergeWire(a, spoiled)
+		if got.Outcome != c.outcome {
+			t.Errorf("%s: outcome %s, want %s", name, got.Outcome, c.outcome)
+		}
+		for _, u := range got.Coverage {
+			if u.Detector == c.unknown && u.Eligible != nil {
+				t.Errorf("%s: %s eligible %d, want unknown", name, u.Detector, *u.Eligible)
+			}
+		}
+	}
+
+	both := MergeWire(WireScan{Outcome: "partial", Omissions: []string{"excluded", "budget"}}, WireScan{Outcome: "partial", Omissions: []string{"budget", "unsupported"}})
+	if !slices.Equal(both.Omissions, []string{"excluded", "budget", "unsupported"}) {
+		t.Fatalf("omissions %v", both.Omissions)
+	}
+	if none := MergeWire(); none.Outcome != "failed" {
+		t.Fatalf("no parts: %+v", none)
+	}
+	if one := MergeWire(a); one.Outcome != "complete" || *one.Coverage[0].Eligible != 2 {
+		t.Fatalf("one part: %+v", one)
+	}
+}

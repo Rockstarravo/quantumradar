@@ -3,6 +3,7 @@
 package host
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -138,4 +139,83 @@ func wireObservation(o Observation, at string) (contracts.Observation, bool) {
 		return contracts.Observation{}, false
 	}
 	return w, true
+}
+
+// MergeWire combines the scans of several disjoint roots of one scope into
+// one scan, claiming no more than every part saw. Observations and drops
+// add up. A detector's counts add up, and its eligible count is known only
+// if every part reported it known, from the same detector version. The
+// outcome is the worst of the parts, omissions are their union, and the
+// result is partial whenever a coverage unit or omission would make one
+// part partial on its own.
+func MergeWire(parts ...WireScan) WireScan {
+	out := WireScan{Outcome: "complete", Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{}}
+	if len(parts) == 0 {
+		out.Outcome = "failed"
+		return out
+	}
+	rank := map[string]int{"complete": 0, "partial": 1, "failed": 2}
+	type sum struct {
+		unit    contracts.CoverageUnit
+		parts   int
+		unknown bool
+	}
+	var order []string
+	units := map[string]*sum{}
+	for _, p := range parts {
+		out.Observations = append(out.Observations, p.Observations...)
+		out.Dropped += p.Dropped
+		if r, ok := rank[p.Outcome]; !ok || r > rank[out.Outcome] {
+			out.Outcome = p.Outcome
+			if !ok {
+				out.Outcome = "failed"
+			}
+		}
+		for _, o := range p.Omissions {
+			if !slices.Contains(out.Omissions, o) {
+				out.Omissions = append(out.Omissions, o)
+			}
+		}
+		for _, u := range p.Coverage {
+			s := units[u.Detector]
+			if s == nil {
+				s = &sum{unit: contracts.CoverageUnit{Detector: u.Detector, DetectorVersion: u.DetectorVersion}}
+				units[u.Detector] = s
+				order = append(order, u.Detector)
+			}
+			s.parts++
+			s.unknown = s.unknown || u.Eligible == nil || u.DetectorVersion != s.unit.DetectorVersion
+			s.unit.Visited += u.Visited
+			s.unit.Skipped += u.Skipped
+			s.unit.Inaccessible += u.Inaccessible
+			s.unit.Unsupported += u.Unsupported
+			s.unit.BudgetExceeded += u.BudgetExceeded
+			if u.Eligible != nil {
+				e := *u.Eligible
+				if s.unit.Eligible != nil {
+					e += *s.unit.Eligible
+				}
+				s.unit.Eligible = &e
+			}
+		}
+	}
+	for _, d := range order {
+		s := units[d]
+		// A detector some part did not report at all is unknown too.
+		if s.unknown || s.parts != len(parts) {
+			s.unit.Eligible = nil
+		}
+		out.Coverage = append(out.Coverage, s.unit)
+	}
+	if out.Outcome == "complete" {
+		for _, u := range out.Coverage {
+			if u.Eligible == nil || u.Inaccessible != 0 || u.BudgetExceeded != 0 {
+				out.Outcome = "partial"
+			}
+		}
+		if len(out.Omissions) > 0 || out.Dropped > 0 {
+			out.Outcome = "partial"
+		}
+	}
+	return out
 }

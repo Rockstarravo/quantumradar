@@ -87,28 +87,67 @@ func TestResolveIntersectsPlansWithThePolicy(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	supported := []string{"x509-certificate", "crypto-config"}
 	plan := contracts.Plan{SelectorHandles: []string{"etc"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-12-08T12:00:00Z"}
-	if sel, skip := p.Resolve(plan, supported, now); skip != "" || sel.Root != "/etc" {
-		t.Fatalf("due, permitted plan: %+v %q", sel, skip)
+	if roots, skip := p.Resolve(plan, supported, now); skip != "" || len(roots) != 1 || roots[0].Handle != "etc" || roots[0].Root != "/etc" ||
+		len(roots[0].Exclude) != 1 {
+		t.Fatalf("due, permitted plan: %+v %q", roots, skip)
 	}
 	dup := plan
 	dup.SelectorHandles = []string{"etc", "etc"}
-	if _, skip := p.Resolve(dup, supported, now); skip != "" {
-		t.Fatalf("repeated handle: %q", skip)
+	if roots, skip := p.Resolve(dup, supported, now); skip != "" || len(roots) != 1 {
+		t.Fatalf("repeated handle: %+v %q", roots, skip)
+	}
+	// Several permitted, disjoint roots resolve together, ordered by handle.
+	two := plan
+	two.SelectorHandles = []string{"opt", "etc"}
+	if roots, skip := p.Resolve(two, supported, now); skip != "" || len(roots) != 2 || roots[0].Handle != "etc" || roots[1].Root != "/opt/app" {
+		t.Fatalf("two handles: %+v %q", roots, skip)
 	}
 	for name, c := range map[string]struct {
 		mutate func(*contracts.Plan)
 		want   string
 	}{
-		"future":      {func(p *contracts.Plan) { p.NotBefore = "2026-12-08T12:00:01Z" }, SkipNotDue},
-		"two handles": {func(p *contracts.Plan) { p.SelectorHandles = []string{"etc", "opt"} }, SkipMultipleSelectors},
-		"unknown":     {func(p *contracts.Plan) { p.SelectorHandles = []string{"home"} }, SkipSelectorNotPermitted},
-		"detector":    {func(p *contracts.Plan) { p.Detectors = []string{"x509-certificate", "proc-maps"} }, SkipDetectorUnsupported},
-		"bad time":    {func(p *contracts.Plan) { p.NotBefore = "soon" }, SkipNotDue},
+		"future":          {func(p *contracts.Plan) { p.NotBefore = "2026-12-08T12:00:01Z" }, SkipNotDue},
+		"unknown":         {func(p *contracts.Plan) { p.SelectorHandles = []string{"home"} }, SkipSelectorNotPermitted},
+		"one not allowed": {func(p *contracts.Plan) { p.SelectorHandles = []string{"etc", "home"} }, SkipSelectorNotPermitted},
+		"none":            {func(p *contracts.Plan) { p.SelectorHandles = nil }, SkipSelectorNotPermitted},
+		"detector":        {func(p *contracts.Plan) { p.Detectors = []string{"x509-certificate", "proc-maps"} }, SkipDetectorUnsupported},
+		"bad time":        {func(p *contracts.Plan) { p.NotBefore = "soon" }, SkipNotDue},
 	} {
 		q := plan
 		q.SelectorHandles = slicesClone(plan.SelectorHandles)
 		c.mutate(&q)
 		if _, skip := p.Resolve(q, supported, now); skip != c.want {
+			t.Errorf("%s: skip %q, want %q", name, skip, c.want)
+		}
+	}
+}
+
+// Overlapping roots would count the same files twice, under two locators.
+func TestResolveRefusesOverlappingRoots(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		a, b string
+		want string
+	}{
+		"same":         {"/srv/a", "/srv/a", SkipOverlappingSelectors},
+		"nested":       {"/srv", "/srv/a", SkipOverlappingSelectors},
+		"nested later": {"/srv/a/b", "/srv/a", SkipOverlappingSelectors},
+		"symlinked":    {link, filepath.Join(real, "sub"), SkipOverlappingSelectors},
+		"siblings":     {"/srv/a", "/srv/ab", ""},
+		"disjoint":     {real, filepath.Join(dir, "other"), ""},
+	} {
+		p := &Policy{Selectors: map[string]Selector{"a": {Root: c.a}, "b": {Root: c.b}}}
+		plan := contracts.Plan{SelectorHandles: []string{"a", "b"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-12-08T00:00:00Z"}
+		if _, skip := p.Resolve(plan, []string{"x509-certificate"}, now); skip != c.want {
 			t.Errorf("%s: skip %q, want %q", name, skip, c.want)
 		}
 	}
