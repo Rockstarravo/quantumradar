@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -279,8 +281,20 @@ func TestUploadSurvivesLostAnswersAndThrottling(t *testing.T) {
 	e.faults.queue("/batches/0", "429")
 	e.faults.queue("/batches/1", "drop", "503")
 	e.faults.queue("/finalization", "drop")
+	var attempts []string
+	c.Observe(func(method, path string, status int, elapsed time.Duration) {
+		if method != http.MethodPut || elapsed < 0 {
+			t.Errorf("observed %s %s after %v", method, path, elapsed)
+		}
+		attempts = append(attempts, fmt.Sprintf("%s %d", path[strings.LastIndex(path, "/")+1:], status))
+	})
 	if err := c.Upload(context.Background(), scan); err != nil {
 		t.Fatal(err)
+	}
+	// Every attempt is observed; a lost answer has status 0.
+	want := []string{scan.ID + " 0", scan.ID + " 200", "0 429", "0 200", "1 0", "1 503", "1 200", "finalization 0", "finalization 200"}
+	if !slices.Equal(attempts, want) {
+		t.Fatalf("observed %v, want %v", attempts, want)
 	}
 	st, err := e.store.GetScan(context.Background(), scan.ID)
 	if err != nil {
