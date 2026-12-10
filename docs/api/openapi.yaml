@@ -564,6 +564,53 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+  /v1/assets:
+    get:
+      operationId: listAssets
+      summary: listAssets
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
   /v1/coverage:
     get:
       operationId: getCoverage
@@ -1684,6 +1731,122 @@ components:
           description: The finding's most recent observation, or null once retention has removed it.
           oneOf:
           - $ref: '#/components/schemas/FindingEvidence'
+          - type: 'null'
+    AssetPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AssetRecord'
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    AssetRecord:
+      type: object
+      additionalProperties: false
+      description: A registered asset with its active scope revisions and the collectors whose assignment is in force. Each list holds at most 100 entries; the matching flag says whether more were left out.
+      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated]
+      properties:
+        id:
+          type: string
+          maxLength: 36
+          format: uuid
+        kind:
+          type: string
+          enum: [host, repository]
+        namespace:
+          type: string
+          maxLength: 96
+          pattern: ^[A-Za-z0-9_.:-]+$
+        externalIdentity:
+          type: string
+          maxLength: 96
+          pattern: ^[A-Za-z0-9_.:-]+$
+        displayHandle:
+          type: string
+          maxLength: 96
+          pattern: ^[A-Za-z0-9_.:-]+$
+        status:
+          type: string
+          enum: [expected, retired]
+        createdAt:
+          type: string
+          maxLength: 40
+          format: date-time
+        retiredAt:
+          oneOf:
+          - type: string
+            maxLength: 40
+            format: date-time
+          - type: 'null'
+        scopes:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AssetScope'
+        scopesTruncated:
+          type: boolean
+        collectors:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AssetAssignment'
+        collectorsTruncated:
+          type: boolean
+    AssetScope:
+      type: object
+      additionalProperties: false
+      required: [scopeId, revision, selectorHandles, detectors, freshnessHours, origin]
+      properties:
+        scopeId:
+          type: string
+          maxLength: 36
+          format: uuid
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        selectorHandles:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 96
+            pattern: ^[A-Za-z0-9_.:-]+$
+        detectors:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 96
+            pattern: ^[A-Za-z0-9_.:-]+$
+        freshnessHours:
+          type: integer
+          minimum: 0
+          maximum: 8760
+        origin:
+          type: string
+          enum: [csv, api, manual]
+    AssetAssignment:
+      type: object
+      additionalProperties: false
+      required: [collectorId, expiresAt]
+      properties:
+        collectorId:
+          type: string
+          maxLength: 36
+          format: uuid
+        expiresAt:
+          oneOf:
+          - type: string
+            maxLength: 40
+            format: date-time
           - type: 'null'
     FindingEvidence:
       type: object

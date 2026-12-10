@@ -112,6 +112,7 @@ func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 		expectError(t, e.json(t, token, http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusForbidden, "forbidden")
 	}
 	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors", "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "analyst", http.MethodGet, "/v1/assets", "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/audit", "", ""), http.StatusForbidden, "forbidden")
 	// A denied write never reaches the store.
 	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.status != http.StatusOK || r.body["expected"] != 0.0 {
@@ -123,6 +124,7 @@ func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 	events := e.auditEvents(t, 10)
 	want := []string{
 		"operator:oidc:operator-1 audit.list none denied",
+		"operator:oidc:analyst-1 asset.list none denied",
 		"operator:oidc:viewer-1 collector.list none denied",
 		"operator:oidc:analyst-1 asset.register " + newAsset + " denied",
 		"operator:oidc:viewer-1 asset.register " + newAsset + " denied",
@@ -213,6 +215,15 @@ func TestOperatorEnrollmentAndFleetWrites(t *testing.T) {
 	if items, _ := list.body["items"].([]any); list.status != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != c {
 		t.Fatalf("collectors: %d %v", list.status, list.body)
 	}
+	assets := e.do(t, "operator", http.MethodGet, "/v1/assets?limit=10", "", "")
+	if items, _ := assets.body["items"].([]any); assets.status != http.StatusOK || len(items) != 1 {
+		t.Fatalf("assets: %d %v", assets.status, assets.body)
+	} else if a := items[0].(map[string]any); a["id"] != newAsset || a["externalIdentity"] != "h-a1" || a["scopesTruncated"] != false ||
+		len(a["collectors"].([]any)) != 1 || a["collectors"].([]any)[0].(map[string]any)["collectorId"] != c {
+		t.Fatalf("asset: %v", a)
+	}
+	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/assets?limit=0", "", ""), http.StatusBadRequest, "invalid_limit")
+	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/assets?cursor=x", "", ""), http.StatusBadRequest, "invalid_cursor")
 
 	statusPath := "/v1/collectors/" + c + "/status"
 	expectAck(t, e.json(t, "operator", http.MethodPut, statusPath, `{"status":"suspended","reasonCode":"maintenance"}`), http.StatusOK, c, false)
