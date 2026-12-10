@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
+import { summarize } from "./views/FindingsView";
 import { ApiError, csrfToken, describe, getJSON } from "./api";
 
 type Reply = { status: number; body: unknown };
@@ -107,6 +108,27 @@ group("console", () => {
       state: "confirmed_removed",
       lastSeen: "2026-12-09T12:00:00Z",
       observationId: null,
+      detector: "go-stdlib",
+      evidenceType: "static_call",
+      artifactKind: "source_file",
+      identity: "RSA",
+      firstSeen: "2026-12-01T12:00:00Z",
+      evidence:
+        n === 1
+          ? {
+              detectorVersion: "1",
+              source: "git",
+              confidence: "high",
+              line: 42,
+              algorithm: "RSA",
+              purpose: null,
+              keyBits: 2048,
+              curve: null,
+              library: "crypto/rsa",
+              libraryVersion: null,
+              observedAt: "2026-12-09T12:00:00Z",
+            }
+          : null,
     });
     replies["/v1/findings"] = (url: string) =>
       url.includes("cursor=c2") ? json(200, { items: [finding(2)], nextCursor: null }) : json(200, { items: [finding(1)], nextCursor: "c2" });
@@ -114,8 +136,12 @@ group("console", () => {
     render(<App />);
     await screen.findByText("Page 1");
     expect(screen.getByText("confirmed removed")).toBeTruthy();
+    expect(screen.getByText("RSA · 2048-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
+    expect(screen.getByText(/source_file · go-stdlib · RSA/)).toBeTruthy();
+    expect(document.querySelector('time[datetime="2026-12-01T12:00:00Z"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
+    expect(screen.getByText("no longer kept")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true));
     expect(requests.some((r) => r.url === "/v1/findings?cursor=c2&limit=50")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
@@ -172,5 +198,25 @@ group("console", () => {
     replies["/v1/coverage"] = json(200, coverage);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Complete")).toBeTruthy();
+  });
+
+  it("sums up only the evidence a detector reported", () => {
+    const base = {
+      detectorVersion: "1",
+      source: "host",
+      confidence: "medium",
+      line: null,
+      algorithm: null,
+      purpose: null,
+      keyBits: null,
+      curve: null,
+      library: null,
+      libraryVersion: null,
+      observedAt: "2026-12-09T12:00:00Z",
+    };
+    expect(summarize(base)).toBe("medium confidence");
+    expect(summarize({ ...base, algorithm: "ECDSA", curve: "P-256", purpose: "signing" })).toBe("ECDSA · P-256 · signing · medium confidence");
+    expect(summarize({ ...base, library: "openssl", libraryVersion: "3.0.13", line: 0 })).toBe("openssl 3.0.13 · medium confidence · line 0");
+    expect(summarize({ ...base, keyBits: 0 })).toBe("0-bit · medium confidence");
   });
 });

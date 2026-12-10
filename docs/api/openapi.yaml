@@ -1641,6 +1641,12 @@ components:
       - state
       - lastSeen
       - observationId
+      - detector
+      - evidenceType
+      - artifactKind
+      - identity
+      - firstSeen
+      - evidence
       properties:
         assetId: *id001
         scopeId: *id001
@@ -1658,6 +1664,77 @@ components:
           oneOf:
           - *id001
           - type: 'null'
+        detector:
+          type: string
+          maxLength: 96
+        evidenceType:
+          type: string
+          maxLength: 96
+        artifactKind:
+          type: string
+          maxLength: 96
+        identity:
+          description: The algorithm or library that tells this finding apart from others in the same artifact, or null.
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        firstSeen: *id003
+        evidence:
+          description: The finding's most recent observation, or null once retention has removed it.
+          oneOf:
+          - $ref: '#/components/schemas/FindingEvidence'
+          - type: 'null'
+    FindingEvidence:
+      type: object
+      additionalProperties: false
+      required: [detectorVersion, source, confidence, line, algorithm, purpose, keyBits, curve, library, libraryVersion, observedAt]
+      properties:
+        detectorVersion:
+          type: string
+          maxLength: 96
+        source:
+          type: string
+          enum: [host, git]
+        confidence:
+          type: string
+          enum: [high, medium, low, unknown]
+        line:
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        algorithm:
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        purpose:
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        keyBits:
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        curve:
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        library:
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        libraryVersion:
+          oneOf:
+          - type: string
+            maxLength: 96
+          - type: 'null'
+        observedAt: *id003
     Assessment:
       type: object
       additionalProperties: false

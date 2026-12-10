@@ -25,6 +25,33 @@ type Finding struct {
 	State         string  `json:"state"`
 	LastSeen      string  `json:"lastSeen"`
 	ObservationID *string `json:"observationId"`
+	// The finding's identity: what was found, by which detector, in what
+	// kind of artifact. Identity is the algorithm or library that tells
+	// apart several findings in one artifact, or null.
+	Detector     string  `json:"detector"`
+	EvidenceType string  `json:"evidenceType"`
+	ArtifactKind string  `json:"artifactKind"`
+	Identity     *string `json:"identity"`
+	FirstSeen    string  `json:"firstSeen"`
+	// Evidence is the finding's most recent observation, or null once
+	// retention has removed it.
+	Evidence *FindingEvidence `json:"evidence"`
+}
+
+// FindingEvidence holds the sanitized facts of one observation. Unknown
+// facts are null; the locator stays opaque and is not repeated here.
+type FindingEvidence struct {
+	DetectorVersion string  `json:"detectorVersion"`
+	Source          string  `json:"source"`
+	Confidence      string  `json:"confidence"`
+	Line            *int64  `json:"line"`
+	Algorithm       *string `json:"algorithm"`
+	Purpose         *string `json:"purpose"`
+	KeyBits         *int64  `json:"keyBits"`
+	Curve           *string `json:"curve"`
+	Library         *string `json:"library"`
+	LibraryVersion  *string `json:"libraryVersion"`
+	ObservedAt      string  `json:"observedAt"`
 }
 
 // FindingPage is one keyset page of findings.
@@ -70,17 +97,20 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 	if limit < 1 || limit > MaxPageSize {
 		return FindingPage{}, fail(KindInvalid, "invalid_limit")
 	}
-	query := `SELECT asset_id::text, scope_id::text, fingerprint, status, last_seen, last_observation_id::text
-		FROM finding ORDER BY asset_id, scope_id, fingerprint LIMIT $1`
+	const columns = `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint, f.status, f.last_seen, f.last_observation_id::text,
+		f.detector, f.evidence_type, a.kind, f.identity, f.first_seen,
+		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
+		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at
+		FROM finding f JOIN artifact a ON a.id = f.artifact_id LEFT JOIN observation o ON o.id = f.last_observation_id`
+	query := columns + ` ORDER BY f.asset_id, f.scope_id, f.fingerprint LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
 		a, sc, fp, err := decodeCursor(cursor)
 		if err != nil {
 			return FindingPage{}, err
 		}
-		query = `SELECT asset_id::text, scope_id::text, fingerprint, status, last_seen, last_observation_id::text
-			FROM finding WHERE (asset_id, scope_id, fingerprint) > ($2::uuid, $3::uuid, $4::bytea)
-			ORDER BY asset_id, scope_id, fingerprint LIMIT $1`
+		query = columns + ` WHERE (f.asset_id, f.scope_id, f.fingerprint) > ($2::uuid, $3::uuid, $4::bytea)
+			ORDER BY f.asset_id, f.scope_id, f.fingerprint LIMIT $1`
 		args = append(args, a, sc, fp)
 	}
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -91,11 +121,18 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 	var lastFP []byte
 	for rows.Next() {
 		var (
-			f        Finding
-			fp       []byte
-			lastSeen time.Time
+			f                   Finding
+			fp                  []byte
+			lastSeen, firstSeen time.Time
+			hasEvidence         bool
+			e                   FindingEvidence
+			keyBits             *int32
+			observedAt          *time.Time
 		)
-		if err := rows.Scan(&f.AssetID, &f.ScopeID, &fp, &f.State, &lastSeen, &f.ObservationID); err != nil {
+		if err := rows.Scan(&f.AssetID, &f.ScopeID, &fp, &f.State, &lastSeen, &f.ObservationID,
+			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen,
+			&hasEvidence, &e.DetectorVersion, &e.Source, &e.Confidence, &e.Line,
+			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt); err != nil {
 			rows.Close()
 			return FindingPage{}, err
 		}
@@ -107,6 +144,15 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 		}
 		f.Fingerprint = hex.EncodeToString(fp)
 		f.LastSeen = timestamp(lastSeen)
+		f.FirstSeen = timestamp(firstSeen)
+		if hasEvidence && observedAt != nil {
+			if keyBits != nil {
+				bits := int64(*keyBits)
+				e.KeyBits = &bits
+			}
+			e.ObservedAt = timestamp(*observedAt)
+			f.Evidence = &e
+		}
 		page.Items = append(page.Items, f)
 		lastFP = fp
 	}

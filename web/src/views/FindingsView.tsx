@@ -1,4 +1,4 @@
-import { api } from "../api";
+import { api, type FindingEvidence } from "../api";
 import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
@@ -21,7 +21,9 @@ export function FindingsView() {
                   <th scope="col">Asset</th>
                   <th scope="col">Scope</th>
                   <th scope="col">Finding</th>
+                  <th scope="col">Evidence</th>
                   <th scope="col">State</th>
+                  <th scope="col">First seen</th>
                   <th scope="col">Last seen</th>
                 </tr>
               </thead>
@@ -35,10 +37,15 @@ export function FindingsView() {
                       <Id value={f.scopeId} />
                     </td>
                     <td>
-                      <Id value={f.fingerprint} />
+                      {f.artifactKind} · {f.detector}
+                      {f.identity && <> · {f.identity}</>} <Id value={f.fingerprint} />
                     </td>
+                    <td>{f.evidence ? summarize(f.evidence) : <span className="muted">no longer kept</span>}</td>
                     <td>
                       <span className={`state state-${f.state}`}>{f.state.replace("_", " ")}</span>
+                    </td>
+                    <td>
+                      <Time value={f.firstSeen} />
                     </td>
                     <td>
                       <Time value={f.lastSeen} />
@@ -60,4 +67,19 @@ export function FindingsView() {
         ))}
     </section>
   );
+}
+
+// summarize sums up what the finding's latest observation saw, leaving out
+// whatever the detector did not report.
+export function summarize(e: FindingEvidence): string {
+  const parts = [
+    e.algorithm,
+    e.keyBits !== null ? `${e.keyBits}-bit` : null,
+    e.curve,
+    e.purpose,
+    e.library !== null ? (e.libraryVersion !== null ? `${e.library} ${e.libraryVersion}` : e.library) : null,
+    `${e.confidence} confidence`,
+    e.line !== null ? `line ${e.line}` : null,
+  ];
+  return parts.filter((p) => p !== null && p !== "").join(" · ");
 }
