@@ -30,6 +30,26 @@ export interface Finding {
   state: string;
   lastSeen: string;
   observationId: string | null;
+  detector: string;
+  evidenceType: string;
+  artifactKind: string;
+  identity: string | null;
+  firstSeen: string;
+  evidence: FindingEvidence | null;
+}
+
+export interface FindingEvidence {
+  detectorVersion: string;
+  source: string;
+  confidence: string;
+  line: number | null;
+  algorithm: string | null;
+  purpose: string | null;
+  keyBits: number | null;
+  curve: string | null;
+  library: string | null;
+  libraryVersion: string | null;
+  observedAt: string;
 }
 
 export interface CoverageUnit {

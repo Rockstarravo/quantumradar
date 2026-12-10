@@ -58,6 +58,34 @@ func TestListFindingsPagesInStableOrder(t *testing.T) {
 		if i > 0 && all[i-1].Fingerprint >= fd.Fingerprint {
 			t.Fatalf("not strictly ordered at %d", i)
 		}
+		e := fd.Evidence
+		if fd.Detector != "x509" || fd.ArtifactKind != "certificate" || fd.EvidenceType == "" || fd.Identity != nil || fd.FirstSeen != fd.LastSeen ||
+			e == nil || e.Algorithm == nil || *e.Algorithm != "RSA" || e.KeyBits == nil || *e.KeyBits != 2048 || e.Source != "host" ||
+			e.Confidence == "" || e.DetectorVersion == "" || e.Library != nil || e.ObservedAt == "" {
+			t.Fatalf("finding %d details: %+v %+v", i, fd, e)
+		}
+	}
+
+	// A package finding is told apart from others in its artifact by its
+	// library, which is its identity.
+	lib := setup(t)
+	lc, _ := lib.enroll(t, hostAsset)
+	lib.scan(t, lc, scanSpec{seen: []sighting{{detector: "dpkg", kind: "package", locator: "p", library: "openssl"}}})
+	lib.drain(t)
+	if page, err := lib.store.ListFindings(ctx, "", 10); err != nil || len(page.Items) != 1 || page.Items[0].Identity == nil ||
+		*page.Items[0].Identity != "openssl" || page.Items[0].ArtifactKind != "package" || page.Items[0].Evidence == nil ||
+		page.Items[0].Evidence.Library == nil || *page.Items[0].Evidence.Library != "openssl" || page.Items[0].Evidence.KeyBits != nil {
+		t.Fatalf("package finding: %+v %v", page.Items, err)
+	}
+
+	// Once retention has removed the observation, the finding stays and
+	// its evidence is null.
+	if _, err := f.pool.Exec(ctx, `UPDATE finding SET last_observation_id = NULL, first_seen = last_seen - interval '1 day' WHERE fingerprint = decode($1, 'hex')`, all[0].Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := f.store.ListFindings(ctx, "", 1); err != nil || page.Items[0].Evidence != nil || page.Items[0].ObservationID != nil || page.Items[0].Detector != "x509" ||
+		page.Items[0].FirstSeen >= page.Items[0].LastSeen {
+		t.Fatalf("finding without its observation: %+v %v", page.Items, err)
 	}
 
 	// An exact page boundary ends with a null cursor, not an empty page.

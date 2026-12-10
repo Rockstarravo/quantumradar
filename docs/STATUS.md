@@ -742,3 +742,22 @@ Verification on 2026-12-09, Linux amd64, Go 1.26.11, Node 22:
   - Operator writes from the console.
 
 Remaining M3 work: richer console views (finding details and fleet management) on top of new read endpoints; and confirming the load gate on the reference hardware.
+
+## M3 finding details
+
+Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `m3-finding-details`.
+
+- **Gap**: the `finding` table already kept the detector, evidence type and identity, and each finding points at its latest observation. `GET /v1/findings` returned none of it, so the console could show only fingerprints.
+- **Read model**: `GET /v1/findings` now returns, for each finding:
+  - `detector`, `evidenceType`, `artifactKind`, `identity` and `firstSeen`;
+  - `evidence`, the sanitized facts of the latest observation: detector version, source, confidence, line, algorithm, purpose, key size, curve, library, library version and observation time.
+- **Why it adds no risk**: the facts come from the observation as validated on upload. The opaque locator is not repeated. The query is one join on the artifact and a left join on the observation, and the keyset order is unchanged. When retention has removed the observation, `evidence` is `null` and the finding is still listed.
+- **OpenAPI**: `Finding` has the new required fields, and a new `FindingEvidence` schema allows no extra properties.
+- **Console**: the findings table shows artifact kind, detector and identity, a one-line summary of the evidence (for example `RSA · 2048-bit · crypto/rsa · high confidence · line 42`), and first and last seen. A finding whose observation is gone says "no longer kept".
+- **Tests**:
+  - The store test checks the details of a certificate finding, a package finding whose identity is its library, and a finding whose observation was removed and whose first and last sightings differ.
+  - The console has 12 tests, now covering the new columns, the missing-evidence case and the evidence summary. A size or line of 0 is still shown.
+- **Mutation checks**: 10 changes to the query, the scan and the console view. All 10 are caught, after two gaps they found were fixed: no test had told first seen apart from last seen, either in the store or in the table.
+- **Not yet done**: fleet management from the console. The operator write endpoints exist.
+
+Remaining M3 work: fleet management in the console; and confirming the load gate on the reference hardware.
