@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
@@ -65,6 +68,7 @@ func (f *fakeFlow) authorize(state, code, token string) {
 }
 
 type browserEnv struct {
+	pool  *pgxpool.Pool
 	store *inventory.Store
 	flow  *fakeFlow
 	srv   *httptest.Server
@@ -88,7 +92,7 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	srv := httptest.NewTLSServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		httpapi.DefaultLimits(nil), &httpapi.BrowserLogin{Flow: flow, Origin: uiOrigin}))
 	t.Cleanup(srv.Close)
-	return &browserEnv{store: store, flow: flow, srv: srv}
+	return &browserEnv{pool: pool, store: store, flow: flow, srv: srv}
 }
 
 type browserReply struct {
@@ -215,7 +219,8 @@ func TestBrowserLoginSessionAndCSRF(t *testing.T) {
 		t.Fatalf("whoami: %d %v", r.status, r.body)
 	}
 	for name, want := range map[string]string{"Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", "Cache-Control": "no-store"} {
+		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'", "Cache-Control": "no-store",
+		"Strict-Transport-Security": "max-age=31536000"} {
 		if r.header.Get(name) != want {
 			t.Fatalf("%s: %q", name, r.header.Get(name))
 		}
@@ -273,6 +278,56 @@ func TestBrowserLoginSessionAndCSRF(t *testing.T) {
 	}
 	if r := e.send(t, "POST", "/auth/logout", nil); r.status != http.StatusNoContent {
 		t.Fatalf("logout without session: %d", r.status)
+	}
+}
+
+func TestBackgroundReadsDoNotKeepASessionAlive(t *testing.T) {
+	e := newBrowserEnv(t)
+	session, csrf := e.signIn(t, "operator")
+	cookie := map[string]string{"__Host-qr_session": session}
+	ctx := context.Background()
+	// Age the session's last use past the write throttle.
+	if _, err := e.pool.Exec(ctx, `UPDATE operator_session SET created_at = created_at - interval '5 minutes', last_seen_at = last_seen_at - interval '5 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	lastSeen := func() time.Time {
+		var at time.Time
+		if err := e.pool.QueryRow(ctx, `SELECT last_seen_at FROM operator_session`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	before := lastSeen()
+	if r := e.send(t, "GET", "/v1/coverage", cookie, "QR-Background", "1"); r.status != http.StatusOK {
+		t.Fatalf("background read: %d %v", r.status, r.body)
+	}
+	if !lastSeen().Equal(before) {
+		t.Fatal("a background read counted as use")
+	}
+	// Anything but exactly one "1" on a read is ordinary use.
+	for name, headers := range map[string][]string{
+		"other value": {"QR-Background", "0"},
+		"two values":  {"QR-Background", "1", "QR-Background", "1"},
+	} {
+		if _, err := e.pool.Exec(ctx, `UPDATE operator_session SET last_seen_at = $1`, before); err != nil {
+			t.Fatal(err)
+		}
+		if r := e.send(t, "GET", "/v1/coverage", cookie, headers...); r.status != http.StatusOK {
+			t.Fatalf("%s: %d %v", name, r.status, r.body)
+		}
+		if !lastSeen().After(before) {
+			t.Fatalf("%s: the read did not count as use", name)
+		}
+	}
+	// A write is always use, header or not.
+	if _, err := e.pool.Exec(ctx, `UPDATE operator_session SET last_seen_at = $1`, before); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.putAsset(t, session, "Origin", uiOrigin, "X-CSRF-Token", csrf, "QR-Background", "1"); r.status != http.StatusOK {
+		t.Fatalf("write: %d %v", r.status, r.body)
+	}
+	if !lastSeen().After(before) {
+		t.Fatal("a write marked as background did not count as use")
 	}
 }
 

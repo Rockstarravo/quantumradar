@@ -71,9 +71,12 @@ func (s *Store) CreateSession(ctx context.Context, p Principal, tokenHash, csrfH
 	return expires, err
 }
 
-// LookupSession returns a live session and records its use. Sessions idle
-// for SessionIdle or older than SessionLifetime are unauthenticated.
-func (s *Store) LookupSession(ctx context.Context, tokenHash []byte) (Session, error) {
+// LookupSession returns a live session and, with touch set, records its
+// use. Sessions idle for SessionIdle or older than SessionLifetime are
+// unauthenticated. Callers leave touch unset for requests the user did
+// not make, such as background refreshes, so those never keep an
+// unattended session alive.
+func (s *Store) LookupSession(ctx context.Context, tokenHash []byte, touch bool) (Session, error) {
 	now := s.now()
 	var out Session
 	var lastSeen time.Time
@@ -86,7 +89,7 @@ func (s *Store) LookupSession(ctx context.Context, tokenHash []byte) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	if now.Sub(lastSeen) >= touchEvery {
+	if touch && now.Sub(lastSeen) >= touchEvery {
 		if _, err := s.pool.Exec(ctx, `UPDATE operator_session SET last_seen_at = $2
 			WHERE token_hash = $1 AND last_seen_at < $2 AND expires_at > $2`, tokenHash, now); err != nil {
 			return Session{}, err

@@ -94,7 +94,16 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
+		// The listener is HTTPS only, so browsers may refuse plain HTTP
+		// to it for a year. Subdomains are left alone: they may be other
+		// services the operator does not run.
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+		h.Set("Permissions-Policy", permissionsPolicy)
 		if !allowSource(w, r, a.source, id) {
+			return
+		}
+		if r.URL.Path == securityTxtPath {
+			serveSecurityTxt(w, r, id)
 			return
 		}
 		if a.browser != nil && a.browser.Assets != nil && consolePath(r) {

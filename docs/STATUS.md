@@ -857,3 +857,22 @@ Owner direction on 2026-12-11: a UX review of the console and setup, to be fixed
 - **Mutation checks**: 27 changes to `server init`, the URL file reader, the token URL wiring and the worker are all caught. Two of them first survived, and new tests now catch them: reading a named pipe as the URL file, which would wait forever, and the usage message for `-oidc-token-url` without browser login.
 - **Gates**: the full race suite, vet and staticcheck pass, and coverage is 85.5% against a floor of 83.0%. actionlint passes on the new workflows, and shellcheck passes on the new scripts.
 - **Open points**: the demo scan is partial, because the collector cannot read root-only files under `/etc`, as designed. Keycloak's `start-dev` also listens on plain HTTP 8080 inside the Compose network; that port is not published.
+
+## Security baseline (item 14, first part)
+
+- **Headers**: every operator response, including the console's files and `security.txt`, now carries two more headers. `Strict-Transport-Security: max-age=31536000` covers the listener, which is HTTPS only. It leaves out `includeSubDomains`, because other hosts under the same domain may not be ours. A `Permissions-Policy` turns off camera, microphone, geolocation, payment, USB, serial, HID, MIDI, sensors, screen capture, fullscreen and the other unused features. Clipboard writing stays on for copy buttons.
+- **Idle timeout and polling**:
+  - A read sent with `QR-Background: 1` authenticates as usual but does not update the session's last use, so a console left open still signs out after 30 idle minutes.
+  - The header can only shorten a session, so it needs no proof. Writes, other values and a repeated header all count as use.
+  - The console's `getJSON` has a `background` option, and a new `usePoll` hook refreshes only while the tab is visible. Item 6 uses both for live views.
+- **Reporting**: `SECURITY.md` at the root explains private reporting through GitHub security advisories. The server serves `/.well-known/security.txt` (RFC 9116) before authentication. Its `Expires` is 180 days ahead, computed per request, so it never goes stale on a long-running server. It names the project contact and says that problems with a deployment go to its operators.
+- **Verified**:
+  - Store and HTTP tests cover background reads: they leave `last_seen_at` unchanged, and the session still ends at the idle limit. Other values, two headers and writes all count as use.
+  - Header tests cover the page, an asset, an API refusal and `security.txt`. The `security.txt` tests check its fields, HEAD, and refusal of other methods and queries.
+  - Console tests cover the background header and polling: it pauses while hidden, refreshes once when shown, never runs two timers, stops on unmount, and stays off when disabled.
+  - Mutation checks: all 22 changes to the new code were caught. One survived at first (a second timer on a repeated visibility event), and a new test now catches it.
+- **Still to do from item 14**, each in the slice that adds the feature:
+  - Copy buttons for enrollment tokens (item 4): no logging; clear the token after copying or after 60 seconds; never put it in a URL, a toast or storage.
+  - Confirmation dialogs for every destructive action (item 11).
+  - The browser end-to-end test against Keycloak (P6).
+- **For the owner**: turn on private vulnerability reporting (Settings → Code security). It is off today, and SECURITY.md points reporters to it.

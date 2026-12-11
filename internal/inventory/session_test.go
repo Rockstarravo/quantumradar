@@ -55,24 +55,24 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 	if !expires.Equal(f.clock.now().Add(inventory.SessionLifetime)) {
 		t.Fatalf("expires %v", expires)
 	}
-	s, err := f.store.LookupSession(ctx, token)
+	s, err := f.store.LookupSession(ctx, token, true)
 	must(t, err)
 	if s.Subject != "alice" || s.Role != "operator" || !bytes.Equal(s.CSRFHash, csrf) {
 		t.Fatalf("session %+v", s)
 	}
-	_, err = f.store.LookupSession(ctx, hashOf("other"))
+	_, err = f.store.LookupSession(ctx, hashOf("other"), true)
 	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
 
 	// Each use extends the idle window...
 	for elapsed := time.Duration(0); elapsed < inventory.SessionLifetime-inventory.SessionIdle; elapsed += inventory.SessionIdle - time.Minute {
 		f.clock.advance(inventory.SessionIdle - time.Minute)
-		if _, err := f.store.LookupSession(ctx, token); err != nil {
+		if _, err := f.store.LookupSession(ctx, token, true); err != nil {
 			t.Fatalf("active session refused after %v: %v", elapsed, err)
 		}
 	}
 	// ...but never past the absolute lifetime.
 	f.clock.advance(inventory.SessionIdle - time.Minute)
-	_, err = f.store.LookupSession(ctx, token)
+	_, err = f.store.LookupSession(ctx, token, true)
 	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
 
 	// An unused session ends exactly at the idle limit; a used one does not.
@@ -82,12 +82,12 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 		must(t, err)
 	}
 	f.clock.advance(inventory.SessionIdle - time.Second)
-	_, err = f.store.LookupSession(ctx, used)
+	_, err = f.store.LookupSession(ctx, used, true)
 	must(t, err)
 	f.clock.advance(time.Second)
-	_, err = f.store.LookupSession(ctx, unused)
+	_, err = f.store.LookupSession(ctx, unused, true)
 	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
-	_, err = f.store.LookupSession(ctx, used)
+	_, err = f.store.LookupSession(ctx, used, true)
 	must(t, err)
 }
 
@@ -104,17 +104,43 @@ func TestSessionTouchIsThrottled(t *testing.T) {
 		return at
 	}
 	f.clock.advance(30 * time.Second)
-	_, err = f.store.LookupSession(ctx, token)
+	_, err = f.store.LookupSession(ctx, token, true)
 	must(t, err)
 	if !lastSeen().Equal(created.Truncate(time.Microsecond)) {
 		t.Fatal("a lookup within a minute wrote last_seen_at")
 	}
 	f.clock.advance(30 * time.Second)
-	_, err = f.store.LookupSession(ctx, token)
+	_, err = f.store.LookupSession(ctx, token, true)
 	must(t, err)
 	if want := f.clock.now().Truncate(time.Microsecond); !lastSeen().Equal(want) {
 		t.Fatalf("last_seen_at %v, want %v", lastSeen(), want)
 	}
+}
+
+func TestBackgroundLookupNeverExtendsASession(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	token := hashOf("token")
+	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer")
+	must(t, err)
+	created := f.clock.now().Truncate(time.Microsecond)
+	// Background reads succeed while the session lives but never move
+	// last_seen_at, so an unattended page cannot keep it open.
+	for i := 0; i < 3; i++ {
+		f.clock.advance(inventory.SessionIdle/3 - time.Second)
+		_, err = f.store.LookupSession(ctx, token, false)
+		must(t, err)
+	}
+	var at time.Time
+	must(t, f.pool.QueryRow(ctx, `SELECT last_seen_at FROM operator_session WHERE token_hash = $1`, token).Scan(&at))
+	if !at.Equal(created) {
+		t.Fatalf("a background lookup moved last_seen_at to %v", at)
+	}
+	f.clock.advance(3 * time.Second)
+	_, err = f.store.LookupSession(ctx, token, false)
+	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
+	_, err = f.store.LookupSession(ctx, token, true)
+	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
 }
 
 func TestSessionEndAndAudit(t *testing.T) {
@@ -127,7 +153,7 @@ func TestSessionEndAndAudit(t *testing.T) {
 	if err != nil || !ended {
 		t.Fatalf("end: %v, %v", ended, err)
 	}
-	_, err = f.store.LookupSession(ctx, token)
+	_, err = f.store.LookupSession(ctx, token, true)
 	wantCode(t, err, inventory.KindUnauthenticated, "unauthenticated")
 	if ended, err := f.store.EndSession(ctx, alice, token); err != nil || ended {
 		t.Fatalf("second end: %v, %v", ended, err)
@@ -184,7 +210,7 @@ func TestPurgeSessions(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("purged %d, %v; want the old login and the idle session", n, err)
 	}
-	if _, err := f.store.LookupSession(ctx, hashOf("fresh")); err != nil {
+	if _, err := f.store.LookupSession(ctx, hashOf("fresh"), true); err != nil {
 		t.Fatalf("fresh session purged: %v", err)
 	}
 	if _, err := f.store.ConsumeLogin(ctx, hashOf("new-state")); err != nil {
