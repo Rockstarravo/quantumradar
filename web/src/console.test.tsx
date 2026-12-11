@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
 import { summarize } from "./views/FindingsView";
-import { ApiError, csrfToken, describe, getJSON } from "./api";
+import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
+import { words } from "./useAction";
 
 type Reply = { status: number; body: unknown };
 
-let replies: Record<string, Reply | ((url: string) => Reply)>;
+let replies: Record<string, Reply | ((url: string, init?: RequestInit) => Reply)>;
 let requests: { url: string; init: RequestInit | undefined }[];
 
 function json(status: number, body: unknown): Reply {
@@ -24,7 +25,7 @@ beforeEach(() => {
       const path = url.split("?")[0] ?? url;
       const r = replies[path];
       if (!r) return new Response(JSON.stringify({ code: "not_found", requestId: "req-1" }), { status: 404 });
-      const reply = typeof r === "function" ? r(url) : r;
+      const reply = typeof r === "function" ? r(url, init) : r;
       return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { "Content-Type": "application/json" } });
     }),
   );
@@ -47,7 +48,7 @@ group("api", () => {
     replies["/v1/x"] = json(403, { code: "forbidden", requestId: "req-9", extra: "ignored" });
     const err = await getJSON("/v1/x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(describe(err)).toBe("Your role cannot see this (request req-9).");
+    expect(describe(err)).toBe("Your role does not allow this (request req-9).");
   });
 
   it("describes each kind of failure", () => {
@@ -56,6 +57,8 @@ group("api", () => {
     expect(describe(new ApiError(503, "unavailable", "r"))).toMatch(/unavailable/);
     expect(describe(new ApiError(400, "invalid_cursor", "r"))).toBe("The request was refused: invalid_cursor (request r).");
     expect(describe(new Error("x"))).toBe("Something went wrong.");
+    expect(describe(new ApiError(403, "csrf_failed", "r"))).toMatch(/write check failed.*request r/);
+    expect(describe(new ApiError(409, "scope_revision_stale", "r"))).toBe("The request was refused: scope_revision_stale (request r).");
   });
 
   it("reports an unreachable server", async () => {
@@ -218,5 +221,265 @@ group("console", () => {
     expect(summarize({ ...base, algorithm: "ECDSA", curve: "P-256", purpose: "signing" })).toBe("ECDSA · P-256 · signing · medium confidence");
     expect(summarize({ ...base, library: "openssl", libraryVersion: "3.0.13", line: 0 })).toBe("openssl 3.0.13 · medium confidence · line 0");
     expect(summarize({ ...base, keyBits: 0 })).toBe("0-bit · medium confidence");
+  });
+
+  it("checks tokens and splits lists as the server reads them", () => {
+    expect(isToken("site:a-1_b.c")).toBe(true);
+    expect(isToken("")).toBe(false);
+    expect(isToken("a b")).toBe(false);
+    expect(isToken("x".repeat(96))).toBe(true);
+    expect(isToken("x".repeat(97))).toBe(false);
+    expect(words(" etc, opt  var,,")).toEqual(["etc", "opt", "var"]);
+  });
+});
+
+const assetA = "aaaaaaaa-0000-4000-8000-000000000001";
+const scopeS = "bbbbbbbb-0000-4000-8000-000000000001";
+const collectorC = "cccccccc-0000-4000-8000-000000000001";
+const csrf = "csrf-value";
+
+function writes() {
+  return requests
+    .filter((r) => r.init?.method && r.init.method !== "GET")
+    .map((r) => ({
+      method: r.init?.method,
+      url: r.url,
+      body: r.init?.body === undefined ? undefined : JSON.parse(r.init.body as string),
+      headers: r.init?.headers as Record<string, string>,
+    }));
+}
+
+group("fleet", () => {
+  beforeEach(() => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-qr_csrf=${csrf}`);
+    let n = 0;
+    vi.spyOn(crypto, "randomUUID").mockImplementation(() => `dddddddd-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const asset = {
+    id: assetA,
+    kind: "host",
+    namespace: "site",
+    externalIdentity: "host-1",
+    displayHandle: "web-1",
+    status: "expected",
+    createdAt: "2026-12-01T00:00:00Z",
+    retiredAt: null,
+    scopes: [{ scopeId: scopeS, revision: 3, selectorHandles: ["etc"], detectors: ["x509"], freshnessHours: 24, origin: "api" }],
+    scopesTruncated: false,
+    collectors: [{ collectorId: collectorC, expiresAt: null }],
+    collectorsTruncated: true,
+  };
+  const ack = (id: string, replayed = false) => json(200, { resourceId: id, replayed });
+
+  it("is offered to operators only", async () => {
+    replies["/auth/session"] = json(200, { subject: "an-1", role: "analyst" });
+    replies["/v1/coverage"] = json(200, coverage);
+    window.location.hash = "#/fleet";
+    render(<App />);
+    await screen.findByText("Complete");
+    expect(screen.queryByRole("link", { name: "Fleet" })).toBeNull();
+    expect(requests.some((r) => r.url.startsWith("/v1/assets"))).toBe(false);
+  });
+
+  it("registers an asset once, with the same ID when sent again", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    expect(await screen.findByText(/etc → x509 · revision 3 · every 24 h/)).toBeTruthy();
+    expect(screen.getByText("and more not shown")).toBeTruthy();
+    fireEvent.click(screen.getByText("Register an asset"));
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Fix the marked fields/);
+    expect(writes()).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText("Namespace"), { target: { value: "site" } });
+    fireEvent.change(screen.getByLabelText("External identity"), { target: { value: "host-2" } });
+    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect(writes()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web-2" } });
+
+    const path = "/v1/assets/dddddddd-0000-4000-8000-000000000001";
+    replies[path] = json(503, { code: "unavailable", requestId: "req-7" });
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable.*req-7/);
+    replies[path] = ack("dddddddd-0000-4000-8000-000000000001");
+    const listed = requests.filter((r) => r.url.startsWith("/v1/assets?")).length;
+    // Submitting twice (a double click, or Enter pressed twice) sends one request.
+    const form = screen.getByRole("button", { name: "Register" }).closest("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    const sent = writes();
+    expect(sent.length).toBe(2);
+    for (const w of sent) {
+      expect(w).toMatchObject({ method: "PUT", url: path, body: { kind: "host", namespace: "site", externalIdentity: "host-2", displayHandle: "web-2" } });
+      expect(w.headers["X-CSRF-Token"]).toBe(csrf);
+      expect(w.headers["Content-Type"]).toBe("application/json");
+    }
+    await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/assets?")).length).toBe(listed + 1));
+    // The next asset gets a new ID.
+    expect((screen.getByLabelText("External identity") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("External identity"), { target: { value: "host-3" } });
+    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web-3" } });
+    for (let i = 2; i <= 9; i++) replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}`] = ack("x");
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(writes().length).toBe(3));
+    expect(writes()[2]?.url).not.toBe(path);
+    expect(writes()[2]?.body).toMatchObject({ externalIdentity: "host-3" });
+  });
+
+  it("revises a scope, assigns collectors and issues enrollments for one asset", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+
+    // An existing scope is prefilled with the next revision.
+    fireEvent.change(screen.getByLabelText("Scope to change"), { target: { value: scopeS } });
+    expect((screen.getByLabelText("Revision") as HTMLInputElement).value).toBe("4");
+    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "x509, dpkg" } });
+    replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
+    fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(writes().at(-1)).toMatchObject({
+      method: "PUT",
+      url: `/v1/assets/${assetA}/scopes/${scopeS}`,
+      body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg"], freshnessHours: 24 },
+    });
+
+    // The open panel shows the reloaded asset.
+    replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 4 }] }], nextCursor: null });
+    fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
+    expect(await screen.findByRole("option", { name: "etc (revision 4)" })).toBeTruthy();
+
+    // A new scope gets its own ID; a bad field sends nothing.
+    fireEvent.change(screen.getByLabelText("Scope to change"), { target: { value: "new" } });
+    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "elf-needed" } });
+    const none = writes().length;
+    fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
+    expect(writes().length).toBe(none);
+    fireEvent.change(screen.getByLabelText("Selector handles"), { target: { value: "opt" } });
+    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "elf-needed" } });
+    fireEvent.change(screen.getByLabelText("Freshness (hours)"), { target: { value: "9000" } });
+    const before = writes().length;
+    fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
+    expect(writes().length).toBe(before);
+    fireEvent.change(screen.getByLabelText("Freshness (hours)"), { target: { value: "48" } });
+    // Every mocked ID answers, so the test learns which one the form chose.
+    for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
+    fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
+    await waitFor(() => expect(writes().length).toBe(before + 1));
+    expect(writes().at(-1)?.url).toMatch(new RegExp(`^/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000\\d$`));
+    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], freshnessHours: 48 });
+
+    // Assignments: the ID is checked first, then sent in canonical form.
+    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: "cccc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+    expect(screen.getByText("Enter the collector's full ID.")).toBeTruthy();
+    const other = "eeeeeeee-0000-4000-8000-000000000001";
+    replies[`/v1/collectors/${other}/assignments/${assetA}`] = ack(assetA);
+    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: ` ${other.toUpperCase()} ` } });
+    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+    await waitFor(() => expect(writes().at(-1)?.url).toBe(`/v1/collectors/${other}/assignments/${assetA}`));
+    expect(writes().at(-1)?.body).toEqual({ expiresAt: null });
+    fireEvent.change(screen.getByLabelText("Until (optional)"), { target: { value: "2020-01-01T00:00" } });
+    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: other } });
+    const n = writes().length;
+    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+    expect(screen.getByText("The end must be in the future.")).toBeTruthy();
+    expect(writes().length).toBe(n);
+    const until = new Date(Date.now() + 86400000);
+    const local = new Date(until.getTime() - until.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText("Until (optional)"), { target: { value: local } });
+    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+    await waitFor(() => expect(writes().length).toBe(n + 1));
+    expect(writes().at(-1)?.body).toEqual({ expiresAt: new Date(local).toISOString() });
+
+    replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(assetA, true);
+    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    expect(await screen.findByText("No change: it was already so.")).toBeTruthy();
+    expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
+
+    // An enrollment's authorization is shown once and can be hidden or revoked.
+    const enrollment = "ffffffff-0000-4000-8000-000000000001";
+    replies[`/v1/assets/${assetA}/enrollments`] = json(201, { enrollmentId: enrollment, authorization: "secret-auth-1", expiresAt: "2026-12-12T00:00:00Z" });
+    fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
+    expect(await screen.findByText("secret-auth-1")).toBeTruthy();
+    const post = writes().at(-1);
+    expect(post).toMatchObject({ method: "POST", url: `/v1/assets/${assetA}/enrollments`, body: undefined });
+    expect(post?.headers["Content-Type"]).toBeUndefined();
+    expect(post?.headers["X-CSRF-Token"]).toBe(csrf);
+    fireEvent.click(screen.getByRole("button", { name: "Hide it" }));
+    expect(screen.queryByText("secret-auth-1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
+    await screen.findByText("secret-auth-1");
+    replies[`/v1/assets/${assetA}/enrollments/${enrollment}`] = ack(enrollment);
+    fireEvent.click(screen.getByRole("button", { name: "Revoke it" }));
+    expect(await screen.findByText("The enrollment is revoked.")).toBeTruthy();
+    expect(screen.queryByText("secret-auth-1")).toBeNull();
+    expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/assets/${assetA}/enrollments/${enrollment}` });
+
+    // The panel stays open while the list reloads, and closes on request.
+    expect(screen.getByRole("heading", { name: /Manage web-1/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("heading", { name: /Manage web-1/ })).toBeNull();
+  });
+
+  it("changes a collector's status, and asks before revoking", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    const revoked = "cccccccc-0000-4000-8000-000000000002";
+    replies["/v1/collectors"] = json(200, {
+      items: [
+        { id: collectorC, status: "active", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null },
+        { id: revoked, status: "revoked", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null },
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: `Change status of ${collectorC}` }));
+    // A revoked collector cannot change again.
+    expect(screen.queryByRole("button", { name: `Change status of ${revoked}` })).toBeNull();
+    const select = screen.getByLabelText("New status") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["suspended", "revoked"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+    expect(screen.getByText("Enter a reason code.")).toBeTruthy();
+    expect(writes()).toEqual([]);
+    const path = `/v1/collectors/${collectorC}/status`;
+    replies[path] = ack(collectorC);
+    fireEvent.change(screen.getByLabelText("Reason code"), { target: { value: "maintenance" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(writes()).toMatchObject([{ method: "PUT", url: path, body: { status: "suspended", reasonCode: "maintenance" } }]);
+
+    fireEvent.change(select, { target: { value: "revoked" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke for good" }));
+    expect(screen.getByText("Confirm the revocation first.")).toBeTruthy();
+    expect(writes().length).toBe(1);
+    fireEvent.click(screen.getByLabelText(/can never upload again/));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke for good" }));
+    await waitFor(() => expect(writes().length).toBe(2));
+    expect(writes()[1]).toMatchObject({ method: "PUT", url: path, body: { status: "revoked", reasonCode: "maintenance" } });
+    // Choosing another status again needs a fresh confirmation.
+    fireEvent.change(select, { target: { value: "suspended" } });
+    fireEvent.change(select, { target: { value: "revoked" } });
+    expect((screen.getByLabelText(/can never upload again/) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("explains a refused write", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = json(403, { code: "csrf_failed", requestId: "req-3" });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/write check failed.*req-3/);
   });
 });

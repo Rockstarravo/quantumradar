@@ -82,6 +82,62 @@ export interface Collector {
   lastScanId: string | null;
 }
 
+export interface Asset {
+  id: string;
+  kind: "host" | "repository";
+  namespace: string;
+  externalIdentity: string;
+  displayHandle: string;
+  status: string;
+  createdAt: string;
+  retiredAt: string | null;
+  scopes: AssetScope[];
+  scopesTruncated: boolean;
+  collectors: AssetAssignment[];
+  collectorsTruncated: boolean;
+}
+
+export interface AssetScope {
+  scopeId: string;
+  revision: number;
+  selectorHandles: string[];
+  detectors: string[];
+  freshnessHours: number;
+  origin: string;
+}
+
+export interface AssetAssignment {
+  collectorId: string;
+  expiresAt: string | null;
+}
+
+export interface AssetInput {
+  kind: "host" | "repository";
+  namespace: string;
+  externalIdentity: string;
+  displayHandle: string;
+}
+
+export interface ScopeInput {
+  revision: number;
+  selectorHandles: string[];
+  detectors: string[];
+  freshnessHours: number;
+}
+
+export type CollectorState = "active" | "suspended" | "revoked";
+
+export interface Ack {
+  resourceId: string;
+  replayed: boolean;
+}
+
+export interface EnrollmentGrant {
+  enrollmentId: string;
+  authorization: string;
+  expiresAt: string;
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
@@ -142,6 +198,36 @@ export async function getJSON<T>(path: string, query?: Record<string, string | u
   return (await resp.json()) as T;
 }
 
+// The server's token alphabet for names, handles, detectors and reasons.
+const tokenPattern = /^[A-Za-z0-9_.:-]{1,96}$/;
+
+export function isToken(s: string): boolean {
+  return tokenPattern.test(s);
+}
+
+// send makes a write with the session's CSRF token. The browser adds the
+// Origin header the server also checks. A body, when there is one, is JSON.
+export async function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", "X-CSRF-Token": csrfToken() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let resp: Response;
+  try {
+    resp = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "network_error", "");
+  }
+  if (!resp.ok) throw await errorFrom(resp);
+  return (await resp.json()) as T;
+}
+
+const seg = encodeURIComponent;
+
 // csrfToken reads the script-readable CSRF cookie the server set at login.
 export function csrfToken(cookies: string = document.cookie): string {
   for (const part of cookies.split(";")) {
@@ -166,6 +252,16 @@ export const api = {
   findings: (cursor?: string) => getJSON<Page<Finding>>("/v1/findings", { cursor, limit: "50" }),
   scan: (id: string) => getJSON<ScanStatus>(`/v1/scans/${encodeURIComponent(id)}`),
   collectors: (cursor?: string) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }),
+  assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
+  registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
+  reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
+  issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
+  revokeEnrollment: (assetId: string, enrollmentId: string) => send<Ack>("DELETE", `/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`),
+  assign: (collectorId: string, assetId: string, expiresAt: string | null) =>
+    send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`, { expiresAt }),
+  unassign: (collectorId: string, assetId: string) => send<Ack>("DELETE", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`),
+  setCollectorStatus: (collectorId: string, status: CollectorState, reasonCode: string) =>
+    send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/status`, { status, reasonCode }),
 };
 
 // describe turns an error into a sentence for the page. Server codes are
@@ -179,7 +275,8 @@ export function describe(err: unknown): string {
     case 401:
       return "Your session has ended. Sign in again.";
     case 403:
-      return `Your role cannot see this${ref}.`;
+      if (err.code === "csrf_failed") return `The session's write check failed; reload the page or sign in again${ref}.`;
+      return `Your role does not allow this${ref}.`;
     case 404:
       return `Not found${ref}.`;
     case 429:
