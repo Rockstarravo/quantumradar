@@ -109,7 +109,7 @@ export function App() {
         {active?.path === "coverage" && <CoverageView />}
         {active?.path === "findings" && <FindingsView />}
         {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
-        {active?.path === "fleet" && <FleetView register={route.path === "fleet" && route.arg === "register"} />}
+        {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
         {active?.path === "collectors" && <CollectorsView />}
       </main>
     </>

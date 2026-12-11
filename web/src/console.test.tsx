@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
+import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
 import { words } from "./useAction";
 
@@ -295,7 +296,7 @@ group("fleet", () => {
     render(<App />);
     expect(await screen.findByText(/etc → x509 · revision 3 · every 24 h/)).toBeTruthy();
     expect(screen.getByText("and more not shown")).toBeTruthy();
-    fireEvent.click(screen.getByText("Register an asset"));
+    fireEvent.click(screen.getByText("Register a repository or another asset"));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(screen.getByRole("alert").textContent).toMatch(/Fix the marked fields/);
     expect(writes()).toEqual([]);
@@ -340,60 +341,79 @@ group("fleet", () => {
   it("revises a scope, assigns collectors and issues enrollments for one asset", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    replies["/v1/collectors"] = json(200, {
+      items: [
+        { id: collectorC, status: "active", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
+        { id: "eeeeeeee-0000-4000-8000-000000000001", status: "active", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
+        { id: "eeeeeeee-0000-4000-8000-000000000002", status: "revoked", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
+      ],
+      nextCursor: null,
+    });
     window.location.hash = "#/fleet";
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
 
-    // An existing scope is prefilled with the next revision.
-    fireEvent.change(screen.getByLabelText("Scope to change"), { target: { value: scopeS } });
-    expect((screen.getByLabelText("Revision") as HTMLInputElement).value).toBe("4");
-    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "x509, dpkg" } });
+    // An existing scope is prefilled; its revision is the active one plus one, never typed.
+    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: scopeS } });
+    expect(screen.queryByLabelText("Revision")).toBeNull();
+    // A detector the console does not describe stays ticked.
+    expect((screen.getByRole("checkbox", { name: "x509" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /^Certificates/ }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Installed crypto packages/ }));
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
-    fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Saved.")).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({
       method: "PUT",
       url: `/v1/assets/${assetA}/scopes/${scopeS}`,
-      body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg"], freshnessHours: 24 },
+      body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg-installed"], freshnessHours: 24 },
     });
 
-    // The open panel shows the reloaded asset.
-    replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 4 }] }], nextCursor: null });
-    fireEvent.click(screen.getByRole("button", { name: "Save revision" }));
-    expect(await screen.findByRole("option", { name: "etc (revision 4)" })).toBeTruthy();
+    // Someone else saved first: the refusal reloads the list, and the next
+    // save uses the new revision.
+    replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = json(409, { code: "scope_revision_stale", requestId: "req-5" });
+    replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 7 }] }], nextCursor: null });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/scope_revision_stale.*req-5/);
+    replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
+    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 7/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(writes().at(-1)?.body).toMatchObject({ revision: 8 }));
 
-    // A new scope gets its own ID; a bad field sends nothing.
-    fireEvent.change(screen.getByLabelText("Scope to change"), { target: { value: "new" } });
-    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "elf-needed" } });
+    // A new scope gets its own ID, the default detectors and the chosen schedule; a bad field sends nothing.
+    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "new" } });
     const none = writes().length;
     fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
+    expect(screen.getByText("Enter at least one folder name from the host's policy.json.")).toBeTruthy();
     expect(writes().length).toBe(none);
-    fireEvent.change(screen.getByLabelText("Selector handles"), { target: { value: "opt" } });
-    fireEvent.change(screen.getByLabelText("Detectors"), { target: { value: "elf-needed" } });
-    fireEvent.change(screen.getByLabelText("Freshness (hours)"), { target: { value: "9000" } });
-    const before = writes().length;
+    fireEvent.change(screen.getByLabelText("Folder names"), { target: { value: "opt" } });
+    for (const box of screen.getAllByRole("checkbox")) if ((box as HTMLInputElement).checked) fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
-    expect(writes().length).toBe(before);
-    fireEvent.change(screen.getByLabelText("Freshness (hours)"), { target: { value: "48" } });
+    expect(screen.getByText("Choose at least one thing to look for.")).toBeTruthy();
+    expect(writes().length).toBe(none);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Programs using crypto libraries/ }));
+    fireEvent.change(screen.getByLabelText("Scan"), { target: { value: "168" } });
     // Every mocked ID answers, so the test learns which one the form chose.
     for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
     fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
-    await waitFor(() => expect(writes().length).toBe(before + 1));
+    await waitFor(() => expect(writes().length).toBe(none + 1));
     expect(writes().at(-1)?.url).toMatch(new RegExp(`^/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000\\d$`));
-    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], freshnessHours: 48 });
+    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], freshnessHours: 168 });
 
-    // Assignments: the ID is checked first, then sent in canonical form.
-    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: "cccc" } });
-    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
-    expect(screen.getByText("Enter the collector's full ID.")).toBeTruthy();
+    // Assignments: collectors are chosen from the enrolled, active ones that are not assigned yet.
     const other = "eeeeeeee-0000-4000-8000-000000000001";
+    const select = screen.getByLabelText("Collector") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["", other]);
+    expect(select.options[1]?.textContent).toBe("eeeeeeee · 0.4.0 · not heard from yet");
+    fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+    expect(screen.getByText("Choose a collector.")).toBeTruthy();
     replies[`/v1/collectors/${other}/assignments/${assetA}`] = ack(assetA);
-    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: ` ${other.toUpperCase()} ` } });
+    fireEvent.change(select, { target: { value: other } });
     fireEvent.click(screen.getByRole("button", { name: "Assign" }));
     await waitFor(() => expect(writes().at(-1)?.url).toBe(`/v1/collectors/${other}/assignments/${assetA}`));
     expect(writes().at(-1)?.body).toEqual({ expiresAt: null });
     fireEvent.change(screen.getByLabelText("Until (optional)"), { target: { value: "2020-01-01T00:00" } });
-    fireEvent.change(screen.getByLabelText("Collector ID"), { target: { value: other } });
+    fireEvent.change(screen.getByLabelText("Collector"), { target: { value: other } });
     const n = writes().length;
     fireEvent.click(screen.getByRole("button", { name: "Assign" }));
     expect(screen.getByText("The end must be in the future.")).toBeTruthy();
@@ -477,10 +497,119 @@ group("fleet", () => {
     expect((screen.getByLabelText(/can never upload again/) as HTMLInputElement).checked).toBe(false);
   });
 
+  it("adds a host step by step, with replay-safe IDs", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a host" }));
+    const wiz = () => within(screen.getByRole("region", { name: "Add a host" }));
+    const step = () => screen.getByRole("listitem", { current: "step" }).textContent;
+    expect(step()).toBe("Name the host");
+
+    // 1. The name is required and checked before moving on.
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter the host's name/);
+    expect(step()).toBe("Name the host");
+    fireEvent.change(screen.getByLabelText("Host name"), { target: { value: "web-2" } });
+    expect((screen.getByLabelText("Group") as HTMLInputElement).value).toBe("default");
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(step()).toBe("What to look for");
+    // Focus follows the step, for keyboard and screen reader users.
+    expect(document.activeElement?.textContent).toBe("What to look for");
+
+    // 2. Sensible defaults are ticked; at least one is required.
+    const ticked = () => screen.getAllByRole("checkbox").filter((b) => (b as HTMLInputElement).checked).map((b) => b.closest("label")?.querySelector("strong")?.textContent);
+    expect(ticked()).toEqual(["Certificates", "Public keys", "Crypto settings"]);
+    for (const box of screen.getAllByRole("checkbox")) if ((box as HTMLInputElement).checked) fireEvent.click(box);
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/at least one/);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Certificates/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Installed crypto packages/ }));
+    fireEvent.change(screen.getByLabelText("Scan"), { target: { value: "12" } });
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(step()).toBe("Where to look");
+
+    // 3. Folders: the package database is suggested because it was ticked,
+    // and the policy the host needs is shown as it changes.
+    const policy = () => JSON.parse(screen.getByLabelText("policy.json").textContent ?? "") as unknown;
+    expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] } } });
+    fireEvent.click(screen.getByRole("button", { name: "Add /var/lib/dpkg" }));
+    expect(screen.queryByRole("button", { name: "Add /var/lib/dpkg" })).toBeNull();
+    expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] }, dpkg: { root: "/var/lib/dpkg", exclude: [] } } });
+    // Overlapping folders are refused before anything is sent.
+    fireEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+    const names = screen.getAllByLabelText("Name");
+    const roots = screen.getAllByLabelText("Folder on the host");
+    fireEvent.change(names[2]!, { target: { value: "ssl" } });
+    fireEvent.change(roots[2]!, { target: { value: "/etc/ssl" } });
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toBe("/etc and /etc/ssl overlap; files would be counted twice. Keep one.");
+    // Two folders under one name are refused too.
+    fireEvent.change(roots[2]!, { target: { value: "/srv/ssl" } });
+    fireEvent.change(names[2]!, { target: { value: "etc" } });
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toBe("Give each folder its own name.");
+    expect(screen.getAllByLabelText("Name").map((n) => n.getAttribute("aria-invalid"))).toEqual([null, null, "true"]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove folder/ })[2]!);
+    // Copying the policy uses the clipboard and says so.
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await screen.findByRole("button", { name: "Copied" });
+    expect(writeText).toHaveBeenCalledWith(screen.getByLabelText("policy.json").textContent);
+    // A changed policy is a new text: the button offers to copy again.
+    fireEvent.change(screen.getAllByLabelText("Name")[0]!, { target: { value: "config" } });
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    fireEvent.change(screen.getAllByLabelText("Name")[0]!, { target: { value: "etc" } });
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+
+    // 4. Review, then create. A failed first try is sent again with the same IDs.
+    expect(step()).toBe("Review");
+    expect(screen.getByText("Certificates, Installed crypto packages")).toBeTruthy();
+    expect(screen.getByText("etc (/etc), dpkg (/var/lib/dpkg)")).toBeTruthy();
+    for (let i = 1; i <= 9; i++) {
+      replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}`] = ack("x");
+      for (let j = 1; j <= 9; j++) replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}/scopes/dddddddd-0000-4000-8000-00000000000${j}`] = json(503, { code: "unavailable", requestId: "req-8" });
+    }
+    const listed = requests.filter((r) => r.url.startsWith("/v1/assets?")).length;
+    fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable.*req-8/);
+    const [register, scope] = writes();
+    expect(register).toMatchObject({ method: "PUT", body: { kind: "host", namespace: "default", externalIdentity: "web-2", displayHandle: "web-2" } });
+    expect(scope?.body).toEqual({ revision: 1, selectorHandles: ["etc", "dpkg"], detectors: ["x509-certificate", "dpkg-installed"], freshnessHours: 12 });
+    expect(scope?.url.startsWith(`${register?.url}/scopes/`)).toBe(true);
+    // Once registered, the name is fixed: going back cannot change it.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect((screen.getByLabelText("Host name") as HTMLInputElement).disabled).toBe(true);
+    for (let k = 0; k < 3; k++) fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    replies[scope!.url] = ack("x");
+    fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
+    // The retry sends only the scope again, to the same URL.
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(writes().slice(2).map((w) => w.url)).toEqual([scope!.url]);
+    await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/assets?")).length).toBeGreaterThan(listed));
+
+    // 5. Install: the selector options for the install script, and an enrollment for this host.
+    expect(step()).toBe("Install the collector");
+    expect(screen.getByText("--selector etc=/etc --selector dpkg=/var/lib/dpkg")).toBeTruthy();
+    const enroll = `${register!.url}/enrollments`;
+    replies[enroll] = json(201, { enrollmentId: "ffffffff-0000-4000-8000-000000000002", authorization: "secret-auth-2", expiresAt: "2026-12-12T00:00:00Z" });
+    fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
+    expect(await screen.findByText("secret-auth-2")).toBeTruthy();
+    expect(writes().at(-1)).toMatchObject({ method: "POST", url: enroll });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText("secret-auth-2")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a host" })).toBeTruthy();
+  });
+
   it("explains a refused write", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = json(403, { code: "csrf_failed", requestId: "req-3" });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
@@ -549,7 +678,7 @@ group("home", () => {
     expect(next.textContent).toMatch(/Choose what to scan.*next step/);
     expect(screen.getByRole("link", { name: "Add a scope" }).getAttribute("href")).toBe("#/fleet");
     // Only the next step has a button.
-    expect(screen.queryByRole("link", { name: "Register a host" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add a host" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Open findings" })).toBeNull();
   });
 
@@ -559,7 +688,7 @@ group("home", () => {
     replies["/v1/findings"] = json(200, none);
     render(<App />);
     expect(await screen.findByText("An operator or administrator does this step.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Register a host" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add a host" })).toBeNull();
     expect(requests.some((r) => r.url.startsWith("/v1/assets") || r.url.startsWith("/v1/collectors"))).toBe(false);
   });
 
@@ -581,15 +710,16 @@ group("home", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("opens the registration form from its link", async () => {
+  it("opens the Add a host wizard from its link", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, none);
-    window.location.hash = "#/fleet/register";
+    window.location.hash = "#/fleet/add";
     render(<App />);
-    await screen.findByRole("button", { name: "Register a host" });
-    const form = screen.getByText("Register an asset").closest("details");
-    expect(form?.open).toBe(true);
-    await waitFor(() => expect(document.activeElement?.tagName).toBe("SELECT"));
+    expect(await screen.findByRole("heading", { name: "Add a host" })).toBeTruthy();
+    // Closing leaves the link, so following it again reopens the wizard.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(window.location.hash).toBe("#/fleet");
+    expect(screen.queryByRole("heading", { name: "Add a host" })).toBeNull();
   });
 
   it("gives every empty page a next step", async () => {
@@ -608,17 +738,41 @@ group("home", () => {
       expect((await screen.findByRole("link", { name })).getAttribute("href")).toBe(href);
       cleanup();
     }
-    // On Fleet the button opens the form in place, every time it is used.
+    // On an empty Fleet one button, in the empty state, opens the wizard in place.
     window.location.hash = "#/fleet";
     render(<App />);
-    const open = await screen.findByRole("button", { name: "Register a host" });
-    const form = screen.getByText("Register an asset").closest("details")!;
-    expect(form.open).toBe(false);
+    await screen.findByText(/No hosts are registered yet/);
+    const open = screen.getByRole("button", { name: "Add a host" });
+    expect(screen.getAllByRole("button", { name: "Add a host" })).toHaveLength(1);
     fireEvent.click(open);
-    expect(form.open).toBe(true);
-    await waitFor(() => expect(document.activeElement?.tagName).toBe("SELECT"));
-    form.open = false;
-    fireEvent.click(open);
-    expect(form.open).toBe(true);
+    expect(screen.getByRole("heading", { name: "Add a host" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a host" })).toBeNull();
+  });
+});
+
+group("host scope", () => {
+  it("accepts only plain absolute folders the collector allows", () => {
+    expect(folderProblem({ handle: "etc", root: "/etc" })).toBe("");
+    expect(folderProblem({ handle: "dpkg", root: "/var/lib/dpkg" })).toBe("");
+    for (const root of ["etc", "/", "/etc/", "//etc", "/etc/../root", "/etc/./ssl", "/my folder", "/etc$x", ""]) {
+      expect(folderProblem({ handle: "x", root })).not.toBe("");
+    }
+    for (const handle of ["", "has space", "a/b", "x".repeat(97)]) expect(folderProblem({ handle, root: "/etc" })).not.toBe("");
+  });
+
+  it("finds folders that hold one another, but not siblings with a shared prefix", () => {
+    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etc/ssl" }])).not.toBeNull();
+    expect(overlapping([{ handle: "a", root: "/usr/lib" }, { handle: "b", root: "/usr" }])).not.toBeNull();
+    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etc" }])).not.toBeNull();
+    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etcetera" }])).toBeNull();
+    expect(overlapping([{ handle: "a", root: "/etcetera" }, { handle: "b", root: "/etc" }])).toBeNull();
+    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/var/lib/dpkg" }, { handle: "c", root: "/usr/bin" }])).toBeNull();
+  });
+
+  it("writes the policy exactly as the install script does", () => {
+    const folders = [{ handle: "etc", root: "/etc" }, { handle: "dpkg", root: "/var/lib/dpkg" }];
+    // install.sh builds {"selectors":{"etc":{"root":"/etc","exclude":[]},...}} from --selector flags.
+    expect(JSON.stringify(JSON.parse(policyJSON(folders)))).toBe('{"selectors":{"etc":{"root":"/etc","exclude":[]},"dpkg":{"root":"/var/lib/dpkg","exclude":[]}}}');
+    expect(selectorFlags(folders)).toBe("--selector etc=/etc --selector dpkg=/var/lib/dpkg");
   });
 });

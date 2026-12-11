@@ -38,10 +38,10 @@ export function steps(p: Progress): Step[] {
   return [
     {
       key: "asset",
-      title: "Register a host",
-      detail: "Name the machine you want to inventory.",
-      href: "#/fleet/register",
-      action: "Register a host",
+      title: "Add a host",
+      detail: "Name the machine you want to inventory and choose what to scan on it.",
+      href: "#/fleet/add",
+      action: "Add a host",
       done: asset,
     },
     {
