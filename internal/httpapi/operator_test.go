@@ -20,8 +20,7 @@ import (
 type fakeVerifier map[string]oidc.Principal
 
 func (f fakeVerifier) Verify(_ context.Context, raw string) (oidc.Principal, error) {
-	switch raw {
-	case "down":
+	if raw == "down" {
 		return oidc.Principal{}, oidc.ErrUnavailable
 	}
 	if p, ok := f[raw]; ok {

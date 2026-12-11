@@ -1,0 +1,37 @@
+// Stage 1 console lint (oxlint: ESLint's rules, without a dependency on the
+// TypeScript compiler API, which TypeScript 7 does not ship). Every finding
+// fails the check. Locally: make web-lint
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "jsx-a11y", "vitest", "oxc", "unicorn", "import"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // The automatic JSX runtime needs no React import.
+    "react/react-in-jsx-scope": "off",
+    // React Compiler rules: the console does not use the compiler, and its
+    // effects re-run on purpose (a reload key, a poll), which these misread.
+    "react/exhaustive-effect-dependencies": "off",
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/purity": "off",
+    // role="status" on a div is the live region we want; <output> is a form
+    // control with its own semantics.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Check labels' text through the <span><strong> the check boxes use.
+    "jsx-a11y/label-has-associated-control": ["error", { "depth": 3 }],
+    // The stylesheet import has no binding by design.
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    // Style, not correctness.
+    "unicorn/consistent-function-scoping": "off",
+    "vitest/require-mock-type-parameters": "off"
+  },
+  "overrides": [
+    {
+      // Tests render one view at a time on purpose.
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": { "no-await-in-loop": "off" }
+    }
+  ]
+}

@@ -28,23 +28,25 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Build
-        run: docker build --target server -t "$IMAGE:$GITHUB_REF_NAME-${{ matrix.arch }}" .
+        run: docker build --target server -t "$IMAGE:$GITHUB_REF_NAME-$ARCH" .
       - name: Trivy image scan
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY_IMAGE" image --quiet \
             --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            "$IMAGE:$GITHUB_REF_NAME-${{ matrix.arch }}"
+            "$IMAGE:$GITHUB_REF_NAME-$ARCH"
       - name: Push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$GITHUB_REF_NAME-${{ matrix.arch }}"
+          docker push "$IMAGE:$GITHUB_REF_NAME-$ARCH"
           docker logout ghcr.io
 
   manifest:

@@ -90,8 +90,11 @@ func setCookie(w http.ResponseWriter, name, value string, maxAge time.Duration, 
 	if value == "" {
 		age = -1
 	}
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age,
-		Secure: true, HttpOnly: httpOnly, SameSite: sameSite})
+	// Always Secure. Only the CSRF cookie is readable by script: the console
+	// echoes it in a header (double submit).
+	cookie := &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, //nolint:gosec // see above.
+		Secure: true, HttpOnly: httpOnly, SameSite: sameSite}
+	http.SetCookie(w, cookie)
 }
 
 func clearSessionCookies(w http.ResponseWriter) {

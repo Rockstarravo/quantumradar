@@ -280,7 +280,7 @@ func drive(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Conf
 		sentObs atomic.Int64
 		first   atomic.Pointer[string]
 	)
-	r := rand.New(rand.NewPCG(cfg.RandomSeed, 1))
+	r := rand.New(rand.NewPCG(cfg.RandomSeed, 1)) //nolint:gosec // reproducible send offsets, not secrets.
 	offsets := make([]time.Duration, len(clients))
 	for i := range offsets {
 		offsets[i] = time.Duration(r.Int64N(int64(interval)))

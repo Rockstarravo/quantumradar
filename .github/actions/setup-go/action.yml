@@ -1,11 +1,17 @@
 name: Set up Go and the pinned tools
 description: >-
   Installs the Go version in go.mod with the module and build caches keyed
-  by go.sum and tools/go.sum, then builds the tools pinned in tools/ into
-  .bin/. The checkout must come first.
+  by every go.sum, then builds the tools pinned in tools/ into .bin/. The
+  checkout must come first.
 inputs:
   osv:
     description: Also build OSV-Scanner, which needs a newer Go.
+    default: 'false'
+  golangci-lint:
+    description: Also build golangci-lint, from tools/lint.
+    default: 'false'
+  gitleaks:
+    description: Also build gitleaks, from tools/gitleaks.
     default: 'false'
 runs:
   using: composite
@@ -18,12 +24,22 @@ runs:
           go.sum
           tools/go.sum
           tools/osv/go.sum
+          tools/lint/go.sum
+          tools/gitleaks/go.sum
     - name: Build the pinned tools
       shell: bash
       env:
         OSV: ${{ inputs.osv }}
+        GOLANGCI_LINT: ${{ inputs.golangci-lint }}
+        GITLEAKS: ${{ inputs.gitleaks }}
       run: |
         (cd tools && GOBIN="$GITHUB_WORKSPACE/.bin" go install tool)
         if [ "$OSV" = true ]; then
           (cd tools/osv && GOTOOLCHAIN=auto GOBIN="$GITHUB_WORKSPACE/.bin" go install tool)
+        fi
+        if [ "$GOLANGCI_LINT" = true ]; then
+          (cd tools/lint && GOBIN="$GITHUB_WORKSPACE/.bin" go install tool)
+        fi
+        if [ "$GITLEAKS" = true ]; then
+          (cd tools/gitleaks && GOBIN="$GITHUB_WORKSPACE/.bin" go install tool)
         fi

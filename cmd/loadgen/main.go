@@ -42,8 +42,9 @@ The database URL may also come from QR_DATABASE_URL.
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -109,7 +110,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		data = append(data, '\n')
 		_, _ = stdout.Write(data)
 		if *reportFile != "" {
-			if err = os.WriteFile(*reportFile, data, 0o644); err != nil {
+			if err = os.WriteFile(*reportFile, data, 0o600); err != nil {
 				break
 			}
 		}

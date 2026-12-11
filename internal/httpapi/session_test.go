@@ -192,7 +192,7 @@ func (e *browserEnv) signIn(t *testing.T, token string) (session, csrf string) {
 
 func (e *browserEnv) putAsset(t *testing.T, session string, headers ...string) browserReply {
 	t.Helper()
-	req, _ := http.NewRequest("PUT", e.srv.URL+"/v1/assets/"+assetID, strings.NewReader(assetBody))
+	req, _ := http.NewRequest(http.MethodPut, e.srv.URL+"/v1/assets/"+assetID, strings.NewReader(assetBody))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: "__Host-qr_session", Value: session})
 	for i := 0; i+1 < len(headers); i += 2 {
@@ -403,7 +403,7 @@ func TestBrowserSessionCookieHygiene(t *testing.T) {
 		}
 	}
 	// A duplicated cookie may be a planted one shadowing the real session.
-	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/coverage", nil)
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/v1/coverage", nil)
 	req.Header.Set("Cookie", "__Host-qr_session="+session+"; __Host-qr_session="+session)
 	resp, err := e.srv.Client().Do(req)
 	if err != nil {
@@ -429,7 +429,7 @@ func TestBrowserSessionCookieHygiene(t *testing.T) {
 func TestBrowserLoginDisabledIgnoresCookies(t *testing.T) {
 	svc := &fakeOperatorService{}
 	srv := operatorServer(t, svc)
-	req, _ := http.NewRequest("GET", srv.URL+"/auth/login", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/auth/login", nil)
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)

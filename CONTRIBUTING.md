@@ -27,8 +27,10 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 
 | Check | What it does | Why | Locally |
 | --- | --- | --- | --- |
-| 1 · Lint · Go | `gofmt`, `go mod tidy -diff` and `go mod verify` (also for `tools/`), `go vet`, `staticcheck -checks all` | Consistent code; catches bugs and style problems before review | `make lint` |
-| 1 · Lint · Workflows and scripts | `actionlint` on every workflow (with shellcheck on each `run:` step), `shellcheck` on `scripts/` and `deploy/` | Broken or unsafe workflow and shell code | `make lint` |
+| 1 · Lint · Go | `gofmt`, `go mod tidy -diff` and `go mod verify` (also for each module under `tools/`), `go vet`, `staticcheck -checks all`, and `golangci-lint` with the linters in `.golangci.yml` (gosec, errcheck, errorlint, bodyclose, noctx, sqlclosecheck and more) | Consistent code; catches bugs, unchecked errors, leaks and security mistakes before review | `make lint` |
+| 1 · Lint · Console | `oxlint` (correctness, suspicious code, React hooks, accessibility; see `web/.oxlintrc.json`) and Prettier | Console bugs and inconsistent formatting | `make web-lint` |
+| 1 · Lint · Secrets in history | `gitleaks` over the whole git history, with findings redacted in the log | A credential committed and then removed is still in git | `make lint` |
+| 1 · Lint · Workflows, scripts and Dockerfile | `actionlint` on every workflow (with shellcheck on each `run:` step), `zizmor` (workflow security: injection, permissions, pinning, credential persistence), `shellcheck` on `scripts/` and `deploy/`, `hadolint` on the Dockerfile | Broken or unsafe workflow, shell and image code | `make lint` |
 | 2 · Test · Go (amd64), (arm64) | The whole Go test suite with the race detector, shuffled, three times, against PostgreSQL 16 and JDK 21, on native runners | Correctness on both supported architectures; the collector's seccomp sandbox differs per architecture | `make test` |
 | 2 · Test · Coverage floor | Statement coverage across all packages against `.github/coverage-floor` | Coverage may only rise; raise the floor when it does | `make cover` |
 | 2 · Test · Collector resource profile (arm64) | Scans a benchmark tree under a 2-CPU, 4 GiB cgroup | The collector's resource budget on a small host | see `testdata/host/resource_benchmark.py` |
@@ -45,7 +47,23 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 
 ## Tools
 
-Tools are pinned in `tools/go.mod` (and `tools/osv/go.mod` for OSV-Scanner, which needs a newer Go), checksummed in their `go.sum`, and built into `.bin/` by `make tools`. Nothing is installed with `@latest`. To update a tool, run `go get -tool <module>@<version>` in that directory and commit `go.mod` and `go.sum`.
+Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Three have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner, which needs a newer Go), `tools/lint` (golangci-lint) and `tools/gitleaks`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.
+
+Other tools are pinned the same way:
+
+- zizmor: by version and wheel hash in `tools/zizmor/requirements.txt`. `scripts/ci/zizmor.sh` installs it into `.bin/` with `--require-hashes`.
+- hadolint: as an image pinned by digest in `scripts/ci/hadolint.sh`.
+- oxlint and Prettier: as exact versions in `web/package.json` and the lockfile.
+
+Nothing is installed with `@latest`.
+
+### Pre-commit hooks (optional)
+
+`.pre-commit-config.yaml` runs the fast stage 1 checks on each commit: gitleaks on the staged changes, gofmt, golangci-lint on what changed, oxlint, Prettier, actionlint, zizmor and shellcheck. Every hook is local and uses the pinned tools above. After `make tools` and `(cd web && npm ci --ignore-scripts)`, run `pre-commit install`. CI runs the full checks either way.
+
+### Lint exceptions
+
+A finding is fixed, or suppressed where it occurs with `//nolint:<linter> // reason` (`// oxlint-disable-next-line <rule>` in the console). golangci-lint refuses a suppression without a named linter and a reason. Rules turned off for the whole repository are listed, each with its reason, in `.golangci.yml`, `web/.oxlintrc.json`, `.github/zizmor.yml` and `.hadolint.yaml`.
 
 ## Workflows
 

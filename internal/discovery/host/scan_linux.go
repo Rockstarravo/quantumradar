@@ -242,19 +242,19 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 			}
 		}
 		maxBytes = limited.N
-		if maxBytes == 0 || err == ErrCertificateSize || err == ErrPublicKeySize || err == ErrConfigurationSize || err == ErrPackageDatabaseSize || err == ErrELFSize ||
+		if maxBytes == 0 || isAny(err, ErrCertificateSize, ErrPublicKeySize, ErrConfigurationSize, ErrPackageDatabaseSize, ErrELFSize) ||
 			len(observations) > maxObservations-len(report.Observations) {
 			report.OverBudget++
 			detector.OverBudget++
 			return nil
 		}
-		if err == ErrCertificateRead || err == ErrPublicKeyRead || err == ErrConfigurationRead || err == ErrPackageDatabaseRead || err == ErrELFRead {
+		if isAny(err, ErrCertificateRead, ErrPublicKeyRead, ErrConfigurationRead, ErrPackageDatabaseRead, ErrELFRead) {
 			return err
 		}
 		if err != nil {
 			report.Rejected++
 			detector.Rejected++
-			return nil
+			return nil //nolint:nilerr // a file the parser rejects is counted, and the walk goes on.
 		}
 		if partial {
 			detector.Unsupported++
@@ -331,7 +331,7 @@ func scanProcessTargets(ctx context.Context, report *ScanReport, key []byte, pro
 		facts, err := parse(ctx, reader)
 		file.Close()
 		maxBytes = reader.N
-		if maxBytes == 0 || err == ErrProcessMapsSize || len(facts) > maxObservations-len(report.Observations) {
+		if maxBytes == 0 || errors.Is(err, ErrProcessMapsSize) || len(facts) > maxObservations-len(report.Observations) {
 			report.Processes.OverBudget++
 			continue
 		}
@@ -348,4 +348,14 @@ func scanProcessTargets(ctx context.Context, report *ScanReport, key []byte, pro
 		}
 	}
 	return nil
+}
+
+// isAny reports whether err is, or wraps, one of targets.
+func isAny(err error, targets ...error) bool {
+	for _, target := range targets {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }

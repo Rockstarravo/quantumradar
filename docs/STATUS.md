@@ -1089,3 +1089,58 @@ Work is on `ci-restructure`.
 - **Not yet**:
   - the end-to-end job still installs with `--authorization-file`; a terminal-driven run there would need a pseudo-terminal on the runner;
   - there are no releases yet, so in a quickstart the console asks for the release.
+
+## Stage 1 fast checks (plan step 5, first part)
+
+- **What runs**: stage 1 now has four jobs.
+  - **Go**: golangci-lint v2.16.0 runs next to staticcheck. It enables 18 linters: bodyclose, errcheck, errorlint, gocritic, gosec, govet, ineffassign, misspell, nilerr, noctx, nolintlint, rowserrcheck, sqlclosecheck, unconvert, unparam, unused, usestdlibvars and wastedassign.
+  - **Console**: oxlint 1.97.0 and Prettier 3.10.2.
+  - **Secrets in history**: gitleaks v8.30.1 over the full history, with redacted output.
+  - **Workflows, scripts and Dockerfile**: zizmor 1.33.1 and hadolint v2.14.0, added to actionlint and shellcheck.
+  - `make lint` runs all of them, and `.pre-commit-config.yaml` offers the fast ones as local hooks.
+- **Decision: oxlint instead of ESLint.**
+  - TypeScript 7 ships no compiler JavaScript API, so typescript-eslint cannot run against it.
+  - ESLint's dependency tree also brings licenses outside the allowlist into the console lockfile, which OSV-Scanner checks.
+  - oxlint implements ESLint's core, React, jsx-a11y, import and Vitest rules natively. Its package and its platform bindings are MIT and have no dependencies.
+- **Decision: tool pinning.**
+  - golangci-lint and gitleaks each get a Go module of their own (`tools/lint`, `tools/gitleaks`). Their dependency trees conflict with each other, and they must not move the versions in `tools/go.mod`.
+  - zizmor is installed from PyPI by version and wheel hash, not as a container: its image's registry blob host is not reachable from the build sandbox, and the wheel has no dependencies.
+  - hadolint runs from its image pinned by digest, with no network.
+  - OSV-Scanner's daily tools scan now covers both new Go modules.
+- **Findings fixed**:
+  - **Go, by golangci-lint**:
+    - errors compared with `==` now use `errors.Is` (parser results, Maven EOF), and the OIDC "unavailable" error wraps its cause with `%w`;
+    - three commands called `os.Exit` with a deferred signal stop pending, and now stop first;
+    - the migration's advisory unlock was unchecked. If the unlock fails, the connection, which may still hold the session lock, is now closed rather than returned to the pool;
+    - the audit cursor's time was converted from an unsigned to a signed integer unchecked. A cursor with the top bit set is now refused as `invalid_cursor` (new test; a mutation removing the check is caught);
+    - the loadgen report is written `0600`;
+    - an always-zero parameter, a wasted assignment, and test style fixes.
+  - **Workflows, by zizmor's pedantic pass**:
+    - the CI PostgreSQL service now uses the digest-pinned image Compose uses, where it used a floating `postgres:16` tag;
+    - matrix values reach `run:` steps through `env:`, not template expansion.
+- **Exceptions, each with its reason in the config or at the line**:
+  - errcheck ignores console output writes, and closes and removals on paths that have already failed. Durable writes, meaning agent state and the spool, check `Close`.
+  - gosec skips:
+    - file paths taken from operator flags (G304 and G703);
+    - G104, which duplicates errcheck.
+  - Nine gosec findings are suppressed at the line after review:
+    - subprocesses with fixed binaries and no shell;
+    - bounded integer conversions;
+    - the seccomp pointer;
+    - the session cookies, which are always `Secure`; only the CSRF cookie is readable by script, for the double-submit check;
+    - seeded randomness in loadgen.
+  - Five nilerr findings are deliberate: a damaged spool entry or an unreadable file is counted and skipped, and the scan goes on.
+  - In the console, the React Compiler rules are off (the console does not use the compiler), and so is `prefer-tag-over-role`, because a `role="status"` live region is intended. Folder rows keep index keys, because they hold no state of their own.
+  - zizmor's `self-repository` suggestion (a newer `$/` form for local actions) is off until actionlint accepts that form.
+  - hadolint's DL3008 (pin apt package versions) is off, because the images apply Debian security updates at build time on purpose.
+- **Formatting**: Prettier, with a 150-character print width close to the existing style, reformatted 11 console files. There are no behaviour changes; the 42 console tests pass.
+- **Verified**:
+  - `make lint` passes, and so does every pre-commit hook on all files.
+  - The Go race suite and the coverage gate pass.
+  - Seeded breakages are caught:
+    - zizmor: an unpinned `actions/checkout@v4`;
+    - hadolint: a missing `--no-install-recommends`;
+    - gitleaks: a GitHub token in a staged file, reported redacted;
+    - oxlint: a hook called conditionally, and a label with no text.
+  - OSV-Scanner could not reach its advisory and license services from the build sandbox. The new npm packages are all MIT in the lockfile; CI's stage 3 checks them.
+- **Still planned for step 5**: Conventional Commit PR titles, a PR template and CODEOWNERS, in a separate small PR.

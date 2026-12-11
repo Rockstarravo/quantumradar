@@ -1,0 +1,8 @@
+# hadolint configuration (stage 1 Dockerfile lint).
+failure-threshold: info
+ignored:
+  # Debian packages are not pinned to versions on purpose: the images apply
+  # Debian's security updates at build time, so fixes do not wait for a new
+  # pinned version. The base images are pinned by digest, and the Trivy gate
+  # checks every built image.
+  - DL3008

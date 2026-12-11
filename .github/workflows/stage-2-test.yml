@@ -23,7 +23,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16
+        image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_PASSWORD: ci-only
         ports:
@@ -45,7 +45,9 @@ jobs:
       - name: Select the preinstalled JDK 21 for the Java source parser
         run: scripts/ci/select-jdk21.sh
       - name: Native architecture
-        run: test "$(go env GOARCH)" = "${{ matrix.arch }}"
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: test "$(go env GOARCH)" = "$ARCH"
       - name: Tests (race detector, shuffled, three times)
         run: go test -race -shuffle=on -count=3 ./...
 
@@ -57,7 +59,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16
+        image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_PASSWORD: ci-only
         ports:

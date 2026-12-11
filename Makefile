@@ -6,13 +6,16 @@
 
 BIN := $(CURDIR)/.bin
 GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint
+LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 COMMANDS := server worker collector scanner
 ARCHES := amd64 arm64
 
-.PHONY: help tools lint test cover security build web ci clean
+.PHONY: help tools lint web-lint test cover security build web ci clean
 
 help:
-	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, actionlint, shellcheck"
+	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
+	@echo "               actionlint, zizmor, shellcheck, hadolint (needs Docker), web-lint"
+	@echo "make web-lint  console: oxlint and Prettier"
 	@echo "make test      Go tests with the race detector, shuffled"
 	@echo "make cover     coverage across packages against .github/coverage-floor"
 	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses"
@@ -20,23 +23,37 @@ help:
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
 	@echo "make ci        all of the above"
 
-tools: $(GO_TOOLS)
+tools: $(GO_TOOLS) $(LINT_TOOLS)
 
 $(GO_TOOLS): tools/go.mod tools/go.sum
 	cd tools && GOBIN=$(BIN) go install tool
 
+$(BIN)/golangci-lint: tools/lint/go.mod tools/lint/go.sum
+	cd tools/lint && GOBIN=$(BIN) go install tool
+
+$(BIN)/gitleaks: tools/gitleaks/go.mod tools/gitleaks/go.sum
+	cd tools/gitleaks && GOBIN=$(BIN) go install tool
+
 $(BIN)/osv-scanner: tools/osv/go.mod tools/osv/go.sum
 	cd tools/osv && GOTOOLCHAIN=auto GOBIN=$(BIN) go install tool
 
-lint: tools
+lint: tools web-lint
 	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed on: $$unformatted"; exit 1; fi
 	go mod tidy -diff
 	go mod verify
-	cd tools && go mod tidy -diff
+	for dir in tools tools/lint tools/gitleaks; do (cd $$dir && go mod tidy -diff) || exit 1; done
+	cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff
 	go vet ./...
 	$(BIN)/staticcheck -checks all ./...
+	$(BIN)/golangci-lint run ./...
+	$(BIN)/gitleaks git --redact --no-banner --exit-code 1 .
 	$(BIN)/actionlint
+	scripts/ci/zizmor.sh $(BIN)
 	find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+	scripts/ci/hadolint.sh
+
+web-lint:
+	cd web && npm ci --ignore-scripts && npm run lint && npm run format:check
 
 test:
 	go test -race -shuffle=on ./...

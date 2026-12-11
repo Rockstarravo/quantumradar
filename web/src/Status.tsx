@@ -4,7 +4,12 @@ import type { Load } from "./useLoad";
 // Status renders the loading and error states of a Load, or nothing once
 // it has a value.
 export function Status<T>({ load, retry }: { load: Load<T>; retry?: () => void }) {
-  if (load.state === "loading") return <p className="muted" role="status">Loading…</p>;
+  if (load.state === "loading")
+    return (
+      <p className="muted" role="status">
+        Loading…
+      </p>
+    );
   if (load.state === "error") {
     return (
       <p className="error" role="alert">

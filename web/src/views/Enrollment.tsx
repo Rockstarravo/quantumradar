@@ -203,7 +203,8 @@ export function Enrollment({
           )}
           <p className="waiting">
             <span className="spinner" aria-hidden="true" />
-            <span role="status">Waiting for the collector to enroll…</span> <span className="muted">{left ? `Expires in ${left}.` : "Expiring now."}</span>
+            <span role="status">Waiting for the collector to enroll…</span>{" "}
+            <span className="muted">{left ? `Expires in ${left}.` : "Expiring now."}</span>
           </p>
           {checkError && <p className="muted">Could not check just now: {checkError}</p>}
           <button type="button" disabled={outcome.busy} onClick={() => revoke(status.enrollmentId)}>

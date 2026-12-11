@@ -41,7 +41,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const coverage = { expected: 8, registered: 7, complete: 4, partial: 1, failed: 1, stale: 1, unknown: 1, projectionFailed: 0, asOf: "2026-12-09T12:00:00Z" };
+const coverage = {
+  expected: 8,
+  registered: 7,
+  complete: 4,
+  partial: 1,
+  failed: 1,
+  stale: 1,
+  unknown: 1,
+  projectionFailed: 0,
+  asOf: "2026-12-09T12:00:00Z",
+};
 
 group("api", () => {
   it("reads the CSRF cookie among others", () => {
@@ -75,7 +85,10 @@ group("api", () => {
   });
 
   it("reports an unreachable server", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("offline"))),
+    );
     const err = await getJSON("/v1/coverage").catch((e: unknown) => e);
     expect((err as ApiError).status).toBe(0);
   });
@@ -160,7 +173,16 @@ group("console", () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/coverage"] = json(200, coverage);
     replies["/v1/collectors"] = json(200, {
-      items: [{ id: "11111111-1111-4111-8111-111111111111", status: "active", heartbeat: null, version: "0.3.0", capabilities: ["x509-certificate:1"], lastScanId: null }],
+      items: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          status: "active",
+          heartbeat: null,
+          version: "0.3.0",
+          capabilities: ["x509-certificate:1"],
+          lastScanId: null,
+        },
+      ],
       nextCursor: null,
     });
     window.location.hash = "#/collectors";
@@ -228,7 +250,9 @@ group("console", () => {
       outcome: "partial",
       projectedAt: null,
       projection: "pending",
-      coverage: [{ detector: "go-stdlib", detectorVersion: "1", eligible: null, visited: 3, skipped: 0, inaccessible: 0, unsupported: 1, budgetExceeded: 0 }],
+      coverage: [
+        { detector: "go-stdlib", detectorVersion: "1", eligible: null, visited: 3, skipped: 0, inaccessible: 0, unsupported: 1, budgetExceeded: 0 },
+      ],
     });
     window.location.hash = "#/scan";
     render(<App />);
@@ -257,7 +281,7 @@ group("console", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
     const logout = requests.find((r) => r.url === "/auth/logout");
     expect(logout?.init?.method).toBe("POST");
-    expect((logout?.init?.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-value");
+    expect(logout?.init?.headers).toMatchObject({ "X-CSRF-Token": "csrf-value" });
   });
 
   it("explains server errors with the request ID", async () => {
@@ -322,7 +346,9 @@ group("fleet", () => {
   beforeEach(() => {
     vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-qr_csrf=${csrf}`);
     let n = 0;
-    vi.spyOn(crypto, "randomUUID").mockImplementation(() => `dddddddd-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`);
+    vi.spyOn(crypto, "randomUUID").mockImplementation(
+      () => `dddddddd-0000-4000-8000-00000000000${++n}` as `${string}-${string}-${string}-${string}-${string}`,
+    );
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -387,7 +413,11 @@ group("fleet", () => {
     const sent = writes();
     expect(sent.length).toBe(2);
     for (const w of sent) {
-      expect(w).toMatchObject({ method: "PUT", url: path, body: { kind: "host", namespace: "site", externalIdentity: "host-2", displayHandle: "web-2" } });
+      expect(w).toMatchObject({
+        method: "PUT",
+        url: path,
+        body: { kind: "host", namespace: "site", externalIdentity: "host-2", displayHandle: "web-2" },
+      });
       expect(w.headers["X-CSRF-Token"]).toBe(csrf);
       expect(w.headers["Content-Type"]).toBe("application/json");
     }
@@ -497,7 +527,11 @@ group("fleet", () => {
 
     // An enrollment's authorization is shown once and can be revoked.
     const enrollment = "ffffffff-0000-4000-8000-000000000001";
-    replies[`/v1/assets/${assetA}/enrollments`] = json(201, { enrollmentId: enrollment, authorization: "secret-auth-1", expiresAt: "2026-12-12T00:00:00Z" });
+    replies[`/v1/assets/${assetA}/enrollments`] = json(201, {
+      enrollmentId: enrollment,
+      authorization: "secret-auth-1",
+      expiresAt: "2026-12-12T00:00:00Z",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
     expect(await screen.findByText("secret-auth-1")).toBeTruthy();
     const post = writes().at(-1);
@@ -582,7 +616,11 @@ group("fleet", () => {
     expect(document.activeElement?.textContent).toBe("What to look for");
 
     // 2. Sensible defaults are ticked; at least one is required.
-    const ticked = () => screen.getAllByRole("checkbox").filter((b) => (b as HTMLInputElement).checked).map((b) => b.closest("label")?.querySelector("strong")?.textContent);
+    const ticked = () =>
+      screen
+        .getAllByRole("checkbox")
+        .filter((b) => (b as HTMLInputElement).checked)
+        .map((b) => b.closest("label")?.querySelector("strong")?.textContent);
     expect(ticked()).toEqual(["Certificates", "Public keys", "Crypto settings"]);
     for (const box of screen.getAllByRole("checkbox")) if ((box as HTMLInputElement).checked) fireEvent.click(box);
     fireEvent.click(wiz().getByRole("button", { name: "Next" }));
@@ -633,14 +671,26 @@ group("fleet", () => {
     expect(screen.getByText("etc (/etc), dpkg (/var/lib/dpkg)")).toBeTruthy();
     for (let i = 1; i <= 9; i++) {
       replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}`] = ack("x");
-      for (let j = 1; j <= 9; j++) replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}/scopes/dddddddd-0000-4000-8000-00000000000${j}`] = json(503, { code: "unavailable", requestId: "req-8" });
+      for (let j = 1; j <= 9; j++)
+        replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}/scopes/dddddddd-0000-4000-8000-00000000000${j}`] = json(503, {
+          code: "unavailable",
+          requestId: "req-8",
+        });
     }
     const listed = requests.filter((r) => r.url.startsWith("/v1/assets?")).length;
     fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable.*req-8/);
     const [register, scope] = writes();
-    expect(register).toMatchObject({ method: "PUT", body: { kind: "host", namespace: "default", externalIdentity: "web-2", displayHandle: "web-2" } });
-    expect(scope?.body).toEqual({ revision: 1, selectorHandles: ["etc", "dpkg"], detectors: ["x509-certificate", "dpkg-installed"], freshnessHours: 12 });
+    expect(register).toMatchObject({
+      method: "PUT",
+      body: { kind: "host", namespace: "default", externalIdentity: "web-2", displayHandle: "web-2" },
+    });
+    expect(scope?.body).toEqual({
+      revision: 1,
+      selectorHandles: ["etc", "dpkg"],
+      detectors: ["x509-certificate", "dpkg-installed"],
+      freshnessHours: 12,
+    });
     expect(scope?.url.startsWith(`${register?.url}/scopes/`)).toBe(true);
     // Once registered, the name is fixed: going back cannot change it.
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -652,7 +702,11 @@ group("fleet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
     // The retry sends only the scope again, to the same URL.
     expect(await screen.findByRole("status")).toBeTruthy();
-    expect(writes().slice(2).map((w) => w.url)).toEqual([scope!.url]);
+    expect(
+      writes()
+        .slice(2)
+        .map((w) => w.url),
+    ).toEqual([scope!.url]);
     await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/assets?")).length).toBeGreaterThan(listed));
 
     // 5. Install: a command with the server's settings and the chosen folders, and an enrollment for this host.
@@ -663,7 +717,11 @@ group("fleet", () => {
       /sudo sh collector-install\.sh --server qr\.example --ca quantumradar-ca\.pem --ask-authorization --version v1\.2\.3 --selector etc=\/etc --selector dpkg=\/var\/lib\/dpkg$/,
     );
     const enroll = `${register!.url}/enrollments`;
-    replies[enroll] = json(201, { enrollmentId: "ffffffff-0000-4000-8000-000000000002", authorization: "secret-auth-2", expiresAt: "2026-12-12T00:00:00Z" });
+    replies[enroll] = json(201, {
+      enrollmentId: "ffffffff-0000-4000-8000-000000000002",
+      authorization: "secret-auth-2",
+      expiresAt: "2026-12-12T00:00:00Z",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
     expect(await screen.findByText("secret-auth-2")).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "POST", url: enroll });
@@ -702,14 +760,27 @@ group("home", () => {
     collectors: [],
     collectorsTruncated: false,
   };
-  const collector = { id: "cccccccc-0000-4000-8000-000000000001", status: "active", heartbeat: null, version: "1", capabilities: [], lastScanId: null };
+  const collector = {
+    id: "cccccccc-0000-4000-8000-000000000001",
+    status: "active",
+    heartbeat: null,
+    version: "1",
+    capabilities: [],
+    lastScanId: null,
+  };
   const progress = (p: Partial<Progress>): Progress => ({ coverage: zero, findings: none, assets: none, collectors: none, ...p });
-  const doneKeys = (p: Progress) => steps(p).filter((s) => s.done).map((s) => s.key);
+  const doneKeys = (p: Progress) =>
+    steps(p)
+      .filter((s) => s.done)
+      .map((s) => s.key);
 
   it("checks each step off from its own evidence", () => {
     expect(doneKeys(progress({}))).toEqual([]);
     expect(doneKeys(progress({ assets: { items: [hostA], nextCursor: null } }))).toEqual(["asset"]);
-    const scoped = { ...hostA, scopes: [{ scopeId: "s", revision: 1, selectorHandles: ["etc"], detectors: ["x509"], freshnessHours: 24, origin: "operator" }] };
+    const scoped = {
+      ...hostA,
+      scopes: [{ scopeId: "s", revision: 1, selectorHandles: ["etc"], detectors: ["x509"], freshnessHours: 24, origin: "operator" }],
+    };
     expect(doneKeys(progress({ assets: { items: [scoped], nextCursor: null } }))).toEqual(["asset", "scope"]);
     // A collector without a scope leaves the scope step open.
     expect(doneKeys(progress({ assets: { items: [hostA], nextCursor: null }, collectors: { items: [collector], nextCursor: null } }))).toEqual([
@@ -717,7 +788,12 @@ group("home", () => {
       "collector",
     ]);
     expect(doneKeys(progress({ collectors: { items: [collector], nextCursor: null } }))).toEqual(["asset", "collector"]);
-    expect(doneKeys(progress({ collectors: { items: [{ ...collector, lastScanId: "x" }], nextCursor: null } }))).toEqual(["asset", "scope", "collector", "scan"]);
+    expect(doneKeys(progress({ collectors: { items: [{ ...collector, lastScanId: "x" }], nextCursor: null } }))).toEqual([
+      "asset",
+      "scope",
+      "collector",
+      "scan",
+    ]);
   });
 
   it("lets later evidence prove earlier steps, so viewers get a true list", () => {
@@ -725,7 +801,12 @@ group("home", () => {
     const viewer = { assets: null, collectors: null };
     expect(doneKeys(progress({ ...viewer, coverage: { ...zero, expected: 1, registered: 1, unknown: 1 } }))).toEqual(["asset", "scope"]);
     for (const outcome of ["complete", "partial", "failed", "stale"] as const) {
-      expect(doneKeys(progress({ ...viewer, coverage: { ...zero, expected: 1, registered: 1, [outcome]: 1 } }))).toEqual(["asset", "scope", "collector", "scan"]);
+      expect(doneKeys(progress({ ...viewer, coverage: { ...zero, expected: 1, registered: 1, [outcome]: 1 } }))).toEqual([
+        "asset",
+        "scope",
+        "collector",
+        "scan",
+      ]);
     }
     expect(doneKeys(progress({ ...viewer, findings: { items: [{} as never], nextCursor: null } }))).toHaveLength(5);
   });
@@ -828,18 +909,54 @@ group("host scope", () => {
   });
 
   it("finds folders that hold one another, but not siblings with a shared prefix", () => {
-    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etc/ssl" }])).not.toBeNull();
-    expect(overlapping([{ handle: "a", root: "/usr/lib" }, { handle: "b", root: "/usr" }])).not.toBeNull();
-    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etc" }])).not.toBeNull();
-    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/etcetera" }])).toBeNull();
-    expect(overlapping([{ handle: "a", root: "/etcetera" }, { handle: "b", root: "/etc" }])).toBeNull();
-    expect(overlapping([{ handle: "a", root: "/etc" }, { handle: "b", root: "/var/lib/dpkg" }, { handle: "c", root: "/usr/bin" }])).toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/etc" },
+        { handle: "b", root: "/etc/ssl" },
+      ]),
+    ).not.toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/usr/lib" },
+        { handle: "b", root: "/usr" },
+      ]),
+    ).not.toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/etc" },
+        { handle: "b", root: "/etc" },
+      ]),
+    ).not.toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/etc" },
+        { handle: "b", root: "/etcetera" },
+      ]),
+    ).toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/etcetera" },
+        { handle: "b", root: "/etc" },
+      ]),
+    ).toBeNull();
+    expect(
+      overlapping([
+        { handle: "a", root: "/etc" },
+        { handle: "b", root: "/var/lib/dpkg" },
+        { handle: "c", root: "/usr/bin" },
+      ]),
+    ).toBeNull();
   });
 
   it("writes the policy exactly as the install script does", () => {
-    const folders = [{ handle: "etc", root: "/etc" }, { handle: "dpkg", root: "/var/lib/dpkg" }];
+    const folders = [
+      { handle: "etc", root: "/etc" },
+      { handle: "dpkg", root: "/var/lib/dpkg" },
+    ];
     // install.sh builds {"selectors":{"etc":{"root":"/etc","exclude":[]},...}} from --selector flags.
-    expect(JSON.stringify(JSON.parse(policyJSON(folders)))).toBe('{"selectors":{"etc":{"root":"/etc","exclude":[]},"dpkg":{"root":"/var/lib/dpkg","exclude":[]}}}');
+    expect(JSON.stringify(JSON.parse(policyJSON(folders)))).toBe(
+      '{"selectors":{"etc":{"root":"/etc","exclude":[]},"dpkg":{"root":"/var/lib/dpkg","exclude":[]}}}',
+    );
     expect(selectorFlags(folders)).toBe("--selector etc=/etc --selector dpkg=/var/lib/dpkg");
   });
 });
@@ -862,11 +979,15 @@ group("install command", () => {
         `sudo sh collector-install.sh --server qr.example --ca quantumradar-ca.pem --ask-authorization --version v1.2.3 ${sel}`,
       ].join("\n"),
     );
-    expect(installCommand("[fd00::1]", "v10.0.1", testCA + testCA, "")).toContain(`${tail} --server [fd00::1] --ca quantumradar-ca.pem --ask-authorization --version v10.0.1`);
+    expect(installCommand("[fd00::1]", "v10.0.1", testCA + testCA, "")).toContain(
+      `${tail} --server [fd00::1] --ca quantumradar-ca.pem --ask-authorization --version v10.0.1`,
+    );
   });
   it("never carries anything that is not in an accepted form", () => {
-    for (const server of ["", "qr.example; rm -rf /", "$(id)", "qr example", "qr.example:8443", "a\nb"]) expect(installCommand(server, "v1.2.3", testCA, sel)).toBe("");
-    for (const release of ["", "1.2.3", "v1.2", "v1.2.3-rc1", "v1.2.3 && id", "latest"]) expect(installCommand("qr.example", release, testCA, sel)).toBe("");
+    for (const server of ["", "qr.example; rm -rf /", "$(id)", "qr example", "qr.example:8443", "a\nb"])
+      expect(installCommand(server, "v1.2.3", testCA, sel)).toBe("");
+    for (const release of ["", "1.2.3", "v1.2", "v1.2.3-rc1", "v1.2.3 && id", "latest"])
+      expect(installCommand("qr.example", release, testCA, sel)).toBe("");
     // A CA not in the server's form is left out; the command names ca.pem instead.
     const inside = (line: string) => testCA.replace("-----END", `${line}\n-----END`);
     for (const ca of [

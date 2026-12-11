@@ -38,6 +38,7 @@ func InspectJavaSource(ctx context.Context, name string, data []byte) ([]Evidenc
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	//nolint:gosec // fixed binary, no shell; runs the embedded parser from a private directory.
 	command := exec.CommandContext(ctx, "java", "-Xmx96m", "-Xss1m", "-XX:MaxMetaspaceSize=96m",
 		"-XX:ActiveProcessorCount=1", "-XX:+PerfDisableSharedMem", "-XX:ErrorFile=/dev/null",
 		"-classpath", directory, parser)

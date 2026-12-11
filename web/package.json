@@ -10,7 +10,10 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "oxlint --deny-warnings src vite.config.ts",
+    "format": "prettier --write src vite.config.ts index.html package.json tsconfig.json .prettierrc.json .oxlintrc.json",
+    "format:check": "prettier --check src vite.config.ts index.html package.json tsconfig.json .prettierrc.json .oxlintrc.json"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -21,6 +24,8 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
+    "oxlint": "1.97.0",
+    "prettier": "3.10.2",
     "typescript": "7.0.2",
     "vite": "7.3.8",
     "vitest": "4.1.12"

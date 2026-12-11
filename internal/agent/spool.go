@@ -499,7 +499,7 @@ func (c *Client) Drain(ctx context.Context, sp *Spool) (DrainResult, error) {
 func (c *Client) deliver(ctx context.Context, sp *Spool, e SpoolEntry) (string, error) {
 	m, err := sp.readMeta(e.ScanID)
 	if err != nil || !contracts.ValidUUID(e.ScanID) {
-		return "damaged", nil
+		return "damaged", nil //nolint:nilerr // a damaged entry is reported by reason and discarded.
 	}
 	if e.SpooledAt.IsZero() || sp.now().Sub(e.SpooledAt) > SpoolRetention {
 		return "expired", nil
@@ -509,13 +509,13 @@ func (c *Client) deliver(ctx context.Context, sp *Spool, e SpoolEntry) (string, 
 	// nothing rather than leaving a half-sent scan on the server.
 	for i := first; i < m.Steps; i++ {
 		if _, err := sp.loadStep(e.ScanID, i, m); err != nil {
-			return "damaged", nil
+			return "damaged", nil //nolint:nilerr // as above.
 		}
 	}
 	for i := first; i < m.Steps; i++ {
 		body, err := sp.loadStep(e.ScanID, i, m)
 		if err != nil {
-			return "damaged", nil
+			return "damaged", nil //nolint:nilerr // as above.
 		}
 		var ack contracts.Ack
 		err = c.t.exchange(ctx, http.MethodPut, stepPath(e.ScanID, i, m.Steps), body, http.StatusOK, func(data []byte) error {

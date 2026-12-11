@@ -89,7 +89,7 @@ func InspectELFLibraries(input io.Reader) ([]LibraryMetadata, error) {
 	var offsets []uint64
 	terminated := false
 	for len(dynamic) > 0 && !terminated {
-		tag, value := elf.DynTag(order.Uint64(dynamic[:8])), order.Uint64(dynamic[8:16])
+		tag, value := elf.DynTag(order.Uint64(dynamic[:8])), order.Uint64(dynamic[8:16]) //nolint:gosec // an out-of-range tag matches no case.
 		dynamic = dynamic[16:]
 		switch tag {
 		case elf.DT_NULL:

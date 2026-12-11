@@ -1,0 +1,7 @@
+# zizmor configuration (stage 1 workflow audit).
+rules:
+  # Suggests the newer "$/" form for this repository's own local actions. The
+  # "./" form is what actionlint and the runners checked here understand;
+  # revisit once both accept the new form.
+  self-repository:
+    disable: true

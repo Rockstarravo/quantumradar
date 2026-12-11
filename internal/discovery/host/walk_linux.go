@@ -88,7 +88,7 @@ func (w *traversal) directory(ctx context.Context, dir *os.File, parent string, 
 		}
 		if err != nil {
 			w.stats.Inaccessible++
-			return nil
+			return nil //nolint:nilerr // an unreadable directory is counted, and the walk goes on.
 		}
 		if w.remaining == 0 {
 			w.stats.BudgetExhausted = true

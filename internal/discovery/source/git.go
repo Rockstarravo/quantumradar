@@ -80,6 +80,7 @@ func isObjectID(value string) bool {
 }
 
 func readGit(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
+	//nolint:gosec // fixed binary, no shell; callers pass validated object names.
 	command := exec.CommandContext(ctx, "git", append([]string{"-C", root,
 		"-c", "protocol.allow=never", "-c", "core.hooksPath=/dev/null", "--no-replace-objects"}, args...)...)
 	command.Env = []string{

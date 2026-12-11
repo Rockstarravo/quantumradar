@@ -148,7 +148,7 @@ func (c cached) fallback(cause error) (jose.JSONWebKey, error) {
 	switch {
 	case !c.loaded || c.age >= maxStaleAge:
 		if cause != nil {
-			return jose.JSONWebKey{}, fmt.Errorf("%w: %v", ErrUnavailable, cause)
+			return jose.JSONWebKey{}, fmt.Errorf("%w: %w", ErrUnavailable, cause)
 		}
 		return jose.JSONWebKey{}, ErrUnavailable
 	case c.found:

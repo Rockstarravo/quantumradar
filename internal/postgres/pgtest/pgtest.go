@@ -57,7 +57,7 @@ func Empty(t testing.TB) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("connect to test server: %v", err)
 	}
-	defer admin.Close(ctx)
+	defer func() { _ = admin.Close(ctx) }()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatalf("create test database: %v", err)
 	}
@@ -74,8 +74,8 @@ func Empty(t testing.TB) *pgxpool.Pool {
 		pool.Close()
 		conn, err := pgx.Connect(context.Background(), base)
 		if err == nil {
-			conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
-			conn.Close(context.Background())
+			_, _ = conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+			_ = conn.Close(context.Background())
 		}
 	})
 	return pool

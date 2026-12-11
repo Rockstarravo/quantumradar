@@ -78,9 +78,9 @@ func RestrictParser() error {
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return ErrIsolation
 	}
-	program := unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]}
+	program := unix.SockFprog{Len: uint16(len(filters)), Filter: &filters[0]} //nolint:gosec // the filter is a fixed, short list.
 	result, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER,
-		unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program)))
+		unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program))) //nolint:gosec // the seccomp syscall takes a pointer; filters is kept alive below.
 	runtime.KeepAlive(filters)
 	if errno != 0 || result != 0 {
 		return ErrIsolation
