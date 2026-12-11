@@ -1,6 +1,7 @@
 import { api } from "../api";
 import { Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
+import { NextStep } from "./HomeView";
 
 // Each scope is counted once, by the most recent terminal scan of its
 // current revision; percentages use the expected scopes as denominator.
@@ -22,7 +23,10 @@ export function CoverageView() {
     <section aria-labelledby="coverage-title">
       <h1 id="coverage-title">Coverage</h1>
       <Status load={load} retry={retry} />
-      {load.state === "ok" && (
+      {load.state === "ok" && load.value.expected === 0 && (
+        <NextStep message="Nothing is set up to scan yet, so there is no coverage to show." href="#/home" action="Get started" />
+      )}
+      {load.state === "ok" && load.value.expected > 0 && (
         <>
           <p>
             <strong>{load.value.registered}</strong> of <strong>{load.value.expected}</strong> expected scopes are

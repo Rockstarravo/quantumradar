@@ -1,20 +1,27 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, isToken, isUUID, type Asset, type AssetInput, type EnrollmentGrant } from "../api";
 import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
+import { NextStep } from "./HomeView";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
 // server checks every write again; the checks here only explain mistakes
-// before anything is sent.
-export function FleetView() {
+// before anything is sent. With register set (the #/fleet/register link),
+// the registration form opens with focus in it.
+export function FleetView({ register = false }: { register?: boolean }) {
   const pager = usePager();
   const [load, retry] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
   // The managed asset is kept apart from the page, so reloading the list
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
+  // Each increment opens the registration form and focuses it.
+  const [openRegister, setOpenRegister] = useState(0);
+  useEffect(() => {
+    if (register) setOpenRegister((n) => n + 1);
+  }, [register]);
   useEffect(() => {
     if (load.state !== "ok") return;
     setSelected((cur) => (cur ? (load.value.items.find((a) => a.id === cur.id) ?? cur) : cur));
@@ -23,11 +30,11 @@ export function FleetView() {
   return (
     <section aria-labelledby="fleet-title">
       <h1 id="fleet-title">Fleet</h1>
-      <RegisterAsset onSaved={retry} />
+      <RegisterAsset onSaved={retry} open={openRegister} />
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <p className="muted">No assets are registered.</p>
+          <NextStep message="No hosts are registered yet. Register the first one to start the inventory." action="Register a host" onClick={() => setOpenRegister((n) => n + 1)} />
         ) : (
           <>
             <table>
@@ -147,7 +154,13 @@ function Field({ label, value, onChange, invalid, hint, type = "text" }: {
 
 const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
 
-function RegisterAsset({ onSaved }: { onSaved: () => void }) {
+function RegisterAsset({ onSaved, open }: { onSaved: () => void; open: number }) {
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (open === 0 || !details.current) return;
+    details.current.open = true;
+    details.current.querySelector("select")?.focus();
+  }, [open]);
   // One ID per asset being entered: sending the same form again after a
   // lost answer is then a replay, not a second asset.
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -168,7 +181,7 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
     }
   };
   return (
-    <details className="panel">
+    <details className="panel" ref={details}>
       <summary>Register an asset</summary>
       <form className="grid" onSubmit={submit} noValidate>
         <label>

@@ -97,6 +97,14 @@ button,
   display: inline-block;
 }
 
+button.primary,
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -275,4 +283,77 @@ ul.plain {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Home: the setup checklist and empty states. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+progress.setup {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  height: 0.6rem;
+  margin-top: 0.35rem;
+  accent-color: var(--accent);
+}
+
+ol.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+ol.checklist li {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
+ol.checklist li p {
+  margin: 0.15rem 0 0.5rem;
+}
+
+ol.checklist .mark {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+ol.checklist li.done .mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+ol.checklist li.done strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+ol.checklist li.current .mark {
+  border-color: var(--accent);
+}
+
+.empty {
+  padding: 1.25rem;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.empty p {
+  margin: 0 0 0.75rem;
 }
