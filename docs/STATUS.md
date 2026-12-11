@@ -989,3 +989,41 @@ Work is on `ci-restructure`.
   - The built page was loaded in Chromium under the console's real Content-Security-Policy, in light, dark and a 390 px phone width, with no console errors or policy violations.
   - Checking the screenshots found that the register link did nothing when the page was already on that URL. The empty state on Fleet now opens the form directly.
 - **Not yet**: the checklist reads the first page of assets, collectors and findings, which is enough to tell whether each step is done. It refreshes when Home is opened; live refresh arrives with item 6.
+
+## UX review, item 3: Add a host
+
+- **Wizard**: Fleet's "Add a host" button, and the `#/fleet/add` link from Home, open a five-step wizard:
+  1. **Name.** The host's name, plus a group that defaults to `default`.
+  2. **What to look for.** One checkbox per host detector, each with a plain description.
+     - Certificates, public keys and crypto settings are ticked by default.
+     - Installed packages and programs using crypto libraries are not, because they need folders outside `/etc`.
+     - A schedule: every 6 or 12 hours, every day, or every week. A host not scanned that often shows as stale.
+  3. **Where to look.** Folder rows, each a name and a path, with `etc` → `/etc` to start.
+     - A ticked detector that needs another folder offers it in one click: `/var/lib/dpkg` for packages, `/usr/bin` for programs.
+     - The page shows the exact `policy.json` the install script writes, with a Copy button.
+     - Paths follow the install script's rules: absolute, plain, and not `/`. Duplicate names and overlapping folders are refused here; the collector would refuse them later anyway.
+  4. **Review**, then "Add the host".
+  5. **Install.** The `--selector` options for the install script, and an enrollment for this host.
+- **Safe to retry**: the host and scope IDs are chosen once, when the wizard opens.
+  - A failed attempt is sent again to the same URLs.
+  - Once the host is registered, its name and group are locked, and a retry sends only the scope.
+- **Scope form (Manage)**:
+  - Detectors are checkboxes. A detector this console does not describe stays listed and ticked, so a revision never drops it silently.
+  - The revision is no longer typed: it is the active revision plus one. If another operator saved first, the server refuses, the list reloads, and the next save uses the new revision.
+  - Repositories keep a text field for their detectors.
+- **Assignments**: collectors are chosen from a list of enrolled, active collectors not yet assigned to the asset. Until collectors report host names (item 10), the list shows the start of each ID, the version and when it was last heard from. Nobody pastes a UUID any more.
+- **Raw registration**: the old form remains below the list as "Register a repository or another asset".
+- **Layout fix**: inputs had a fixed `min-width: 24rem`, which pushed every form wider than a phone screen. That includes the existing registration form. Inputs are now never wider than their container, and fieldsets and grid items can shrink.
+- **Verified**:
+  - Console tests (30), covering:
+    - every wizard step: required name, focus on each step heading, default ticks, at least one detector, the suggested folder, the live policy, overlap and duplicate-name refusals, and Copy;
+    - a failed create, then a retry to the same scope URL only, with the name locked;
+    - the install options and the enrollment;
+    - the scope form's automatic revision, kept unknown detectors and stale-revision reload;
+    - the collector list's filtering;
+    - the folder rules and the policy's exact form, as the install script writes it.
+  - Mutation checks: 29 changes were applied, and 27 are now caught. Six survived at first. Three needed new tests: duplicate names, a longer folder name listed first, and the Copy label resetting. One was a test that looked before the list had loaded; it now waits. The last two were checks no input can reach (no folders at all, and `/` itself, which the path pattern already refuses), so they were removed rather than tested.
+  - Writing the tests found a labelling bug: the schedule's hint was inside its `<label>`, so screen readers read it as part of the name. It is now linked with `aria-describedby`.
+  - Chromium, under the console's real Content-Security-Policy:
+    - the whole wizard was driven at desktop width (light) and at 390 px (dark), with no console errors or policy violations;
+    - the phone run found the overflow above; after the fix, no element extends past the screen at any step.

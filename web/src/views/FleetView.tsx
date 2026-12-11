@@ -1,40 +1,58 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { api, isToken, isUUID, type Asset, type AssetInput, type EnrollmentGrant } from "../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, isToken, type Asset, type AssetInput, type Collector } from "../api";
+import { Field } from "../Field";
+import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
+import { AddHost, freshnessChoices } from "./AddHost";
+import { Enrollment } from "./Enrollment";
 import { NextStep } from "./HomeView";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
 // server checks every write again; the checks here only explain mistakes
-// before anything is sent. With register set (the #/fleet/register link),
-// the registration form opens with focus in it.
-export function FleetView({ register = false }: { register?: boolean }) {
+// before anything is sent. With add set (the #/fleet/add link), the Add a
+// host wizard opens.
+export function FleetView({ add = false }: { add?: boolean }) {
   const pager = usePager();
   const [load, retry] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
   // The managed asset is kept apart from the page, so reloading the list
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
-  // Each increment opens the registration form and focuses it.
-  const [openRegister, setOpenRegister] = useState(0);
+  const [adding, setAdding] = useState(add);
   useEffect(() => {
-    if (register) setOpenRegister((n) => n + 1);
-  }, [register]);
-  useEffect(() => {
-    if (load.state !== "ok") return;
-    setSelected((cur) => (cur ? (load.value.items.find((a) => a.id === cur.id) ?? cur) : cur));
-  }, [load]);
+    if (add) setAdding(true);
+  }, [add]);
+  const closeWizard = () => {
+    setAdding(false);
+    // Leave #/fleet/add, so the same link opens the wizard again.
+    if (window.location.hash === "#/fleet/add") window.location.hash = "#/fleet";
+  };
+  // The panel shows the asset as the list last loaded it, in the same
+  // render, so a save never uses a revision the list has already replaced.
+  const managed = selected && load.state === "ok" ? (load.value.items.find((a) => a.id === selected.id) ?? selected) : selected;
 
   return (
     <section aria-labelledby="fleet-title">
       <h1 id="fleet-title">Fleet</h1>
-      <RegisterAsset onSaved={retry} open={openRegister} />
+      {adding ? (
+        <AddHost onChanged={retry} onClose={closeWizard} />
+      ) : (
+        // An empty list offers the same button in its empty state.
+        !(load.state === "ok" && load.value.items.length === 0 && pager.page === 1) && (
+        <p className="actions">
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            Add a host
+          </button>
+        </p>
+        )
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <NextStep message="No hosts are registered yet. Register the first one to start the inventory." action="Register a host" onClick={() => setOpenRegister((n) => n + 1)} />
+          !adding && <NextStep message="No hosts are registered yet. Add the first one to start the inventory." action="Add a host" onClick={() => setAdding(true)} />
         ) : (
           <>
             <table>
@@ -90,7 +108,8 @@ export function FleetView({ register = false }: { register?: boolean }) {
             </nav>
           </>
         ))}
-      {selected && <AssetPanel key={selected.id} asset={selected} onChanged={retry} onClose={() => setSelected(null)} />}
+      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={retry} onClose={() => setSelected(null)} />}
+      <RegisterAsset onSaved={retry} />
     </section>
   );
 }
@@ -123,44 +142,11 @@ function CollectorList({ asset }: { asset: Asset }) {
   );
 }
 
-function Field({ label, value, onChange, invalid, hint, type = "text" }: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  invalid?: boolean;
-  hint?: string;
-  type?: string;
-}) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-invalid={invalid ? "true" : undefined}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-      />
-      {hint && (
-        <small id={`${id}-hint`} className="muted">
-          {hint}
-        </small>
-      )}
-    </div>
-  );
-}
-
 const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
 
-function RegisterAsset({ onSaved, open }: { onSaved: () => void; open: number }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (open === 0 || !details.current) return;
-    details.current.open = true;
-    details.current.querySelector("select")?.focus();
-  }, [open]);
+// RegisterAsset registers any kind of asset by its raw fields, for
+// repositories and for hosts the wizard does not fit.
+function RegisterAsset({ onSaved }: { onSaved: () => void }) {
   // One ID per asset being entered: sending the same form again after a
   // lost answer is then a replay, not a second asset.
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -181,8 +167,8 @@ function RegisterAsset({ onSaved, open }: { onSaved: () => void; open: number })
     }
   };
   return (
-    <details className="panel" ref={details}>
-      <summary>Register an asset</summary>
+    <details className="panel">
+      <summary>Register a repository or another asset</summary>
       <form className="grid" onSubmit={submit} noValidate>
         <label>
           <span>Kind</span>
@@ -221,22 +207,27 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
       </button>
       <ScopeForm asset={asset} onChanged={onChanged} />
       <Assignments asset={asset} onChanged={onChanged} />
-      <Enrollment asset={asset} />
+      <Enrollment assetId={asset.id} />
     </section>
   );
 }
 
 const newScope = "new";
 
+// ScopeForm adds a scope or revises one. The revision is the active one
+// plus one, so nobody types it; if another operator saved in between, the
+// server refuses and the list reloads.
 function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
+  const host = asset.kind === "host";
   const [target, setTarget] = useState(newScope);
   const [newID, setNewID] = useState(() => crypto.randomUUID());
   const [handles, setHandles] = useState("");
-  const [detectors, setDetectors] = useState("");
-  const [freshness, setFreshness] = useState("24");
-  const [revision, setRevision] = useState("1");
+  const [chosen, setChosen] = useState<string[]>(() => (host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []));
+  const [typed, setTyped] = useState("");
+  const [freshness, setFreshness] = useState(24);
   const [tried, setTried] = useState(false);
   const [outcome, run, reset] = useAction();
+  const current = asset.scopes.find((x) => x.scopeId === target);
 
   const choose = (scopeId: string) => {
     setTarget(scopeId);
@@ -244,64 +235,101 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     reset();
     const s = asset.scopes.find((x) => x.scopeId === scopeId);
     setHandles(s ? s.selectorHandles.join(", ") : "");
-    setDetectors(s ? s.detectors.join(", ") : "");
-    setFreshness(s ? String(s.freshnessHours) : "24");
-    setRevision(s ? String(s.revision + 1) : "1");
+    setChosen(s ? s.detectors : host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []);
+    setTyped(s ? s.detectors.join(", ") : "");
+    setFreshness(s ? s.freshnessHours : 24);
   };
 
   const h = words(handles);
-  const d = words(detectors);
+  const d = host ? chosen : words(typed);
   const bad = {
     handles: h.length === 0 || h.length > 100 || !h.every(isToken),
     detectors: d.length === 0 || d.length > 100 || !d.every(isToken),
-    freshness: !/^\d{1,4}$/.test(freshness) || Number(freshness) > 8760,
-    revision: !/^\d{1,9}$/.test(revision) || Number(revision) > 100000000,
   };
+  // Detectors this console does not describe stay listed, so a revision
+  // never drops them silently.
+  const extra = chosen.filter((id) => !hostDetectors.some((x) => x.id === id));
+  const choices = freshnessChoices.some((c) => c.hours === freshness) ? freshnessChoices : [...freshnessChoices, { hours: freshness, label: `Every ${freshness} hours` }];
+  const toggle = (id: string, on: boolean) => setChosen((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)));
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (bad.handles || bad.detectors || bad.freshness || bad.revision) return;
-    const scopeId = target === newScope ? newID : target;
-    const ok = await run(async () =>
-      saved(await api.reviseScope(asset.id, scopeId, { revision: Number(revision), selectorHandles: h, detectors: d, freshnessHours: Number(freshness) })),
-    );
-    if (ok) {
-      onChanged();
-      if (target === newScope) {
-        setNewID(crypto.randomUUID());
-        setHandles("");
-        setDetectors("");
-        setRevision("1");
-        setTried(false);
-      }
+    if (bad.handles || bad.detectors) return;
+    const scopeId = current ? current.scopeId : newID;
+    const revision = current ? current.revision + 1 : 1;
+    const ok = await run(async () => saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, freshnessHours: freshness })));
+    // A refusal may mean another operator saved first: reload to show it.
+    onChanged();
+    if (ok && !current) {
+      setNewID(crypto.randomUUID());
+      setHandles("");
+      setTried(false);
     }
   };
   return (
     <form className="grid" onSubmit={submit} noValidate aria-labelledby="scope-title">
-      <h3 id="scope-title">Scope</h3>
+      <h3 id="scope-title">What to scan</h3>
       <label>
-        <span>Scope to change</span>
+        <span>Scope</span>
         <select value={target} onChange={(e) => choose(e.target.value)}>
           <option value={newScope}>New scope</option>
           {asset.scopes.map((s) => (
             <option key={s.scopeId} value={s.scopeId}>
-              {s.selectorHandles.join(", ")} (revision {s.revision})
+              {s.selectorHandles.join(", ")}
             </option>
           ))}
         </select>
       </label>
-      <Field label="Selector handles" value={handles} onChange={setHandles} invalid={tried && bad.handles} hint="Handles the collector's local policy maps to roots, separated by commas." />
-      <Field label="Detectors" value={detectors} onChange={setDetectors} invalid={tried && bad.detectors} hint="Separated by commas." />
-      <Field label="Freshness (hours)" value={freshness} onChange={setFreshness} invalid={tried && bad.freshness} hint="0 to 8760." />
-      <Field label="Revision" value={revision} onChange={setRevision} invalid={tried && bad.revision} hint="Higher than the active revision." />
+      <Field
+        label="Folder names"
+        value={handles}
+        onChange={setHandles}
+        invalid={tried && bad.handles}
+        hint="Names from the host's policy.json, separated by commas, such as etc."
+      />
+      {host ? (
+        <fieldset className="checks" aria-invalid={tried && bad.detectors ? "true" : undefined}>
+          <legend>Look for</legend>
+          {hostDetectors.map((x) => (
+            <label key={x.id} className="check">
+              <input type="checkbox" checked={chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
+              <span>
+                <strong>{x.label}</strong>
+                <small className="muted">{x.description}</small>
+              </span>
+            </label>
+          ))}
+          {extra.map((id) => (
+            <label key={id} className="check">
+              <input type="checkbox" checked onChange={(e) => toggle(id, e.target.checked)} />
+              <span>
+                <strong>{id}</strong>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <Field label="Detectors" value={typed} onChange={setTyped} invalid={tried && bad.detectors} hint="Separated by commas." />
+      )}
+      <label>
+        <span>Scan</span>
+        <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
+          {choices.map((c) => (
+            <option key={c.hours} value={c.hours}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <div>
         <button type="submit" disabled={outcome.busy}>
-          {target === newScope ? "Add scope" : "Save revision"}
+          {current ? "Save changes" : "Add scope"}
         </button>
       </div>
-      {tried && (bad.handles || bad.detectors || bad.freshness || bad.revision) && (
+      {tried && (bad.handles || bad.detectors) && (
         <p className="error" role="alert">
-          Fix the marked fields.
+          {bad.handles ? "Enter at least one folder name from the host's policy.json." : "Choose at least one thing to look for."}
         </p>
       )}
       <OutcomeLine outcome={outcome} />
@@ -309,22 +337,26 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   );
 }
 
+// Assignments lists the asset's collectors and assigns another from the
+// enrolled ones; nobody pastes an ID.
 function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
+  const [collectors] = useLoad(() => api.collectors(), `collectors-for:${asset.id}`);
   const [collectorId, setCollectorId] = useState("");
   const [until, setUntil] = useState("");
   const [tried, setTried] = useState(false);
   const [outcome, run] = useAction();
-  const id = collectorId.trim().toLowerCase();
+  const assigned = new Set(asset.collectors.map((c) => c.collectorId));
+  const free: Collector[] = collectors.state === "ok" ? collectors.value.items.filter((c) => c.status === "active" && !assigned.has(c.id)) : [];
   const expiry = until === "" ? null : new Date(until);
   const bad = {
-    collector: !isUUID(id),
+    collector: !free.some((c) => c.id === collectorId),
     until: expiry !== null && (Number.isNaN(expiry.getTime()) || expiry.getTime() <= Date.now()),
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (bad.collector || bad.until) return;
-    const ok = await run(async () => saved(await api.assign(id, asset.id, expiry ? expiry.toISOString() : null)));
+    const ok = await run(async () => saved(await api.assign(collectorId, asset.id, expiry ? expiry.toISOString() : null)));
     if (ok) {
       onChanged();
       setCollectorId("");
@@ -355,66 +387,43 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
           ))}
         </ul>
       )}
-      <form className="grid" onSubmit={submit} noValidate aria-label="Assign a collector">
-        <Field label="Collector ID" value={collectorId} onChange={setCollectorId} invalid={tried && bad.collector} hint="From the Collectors section." />
-        <Field label="Until (optional)" type="datetime-local" value={until} onChange={setUntil} invalid={tried && bad.until} hint="Leave empty for no end; otherwise a time in the future." />
-        <div>
-          <button type="submit" disabled={outcome.busy}>
-            Assign
-          </button>
-        </div>
-        {tried && (bad.collector || bad.until) && (
-          <p className="error" role="alert">
-            {bad.collector ? "Enter the collector's full ID." : "The end must be in the future."}
-          </p>
-        )}
-      </form>
+      {collectors.state === "error" && <Status load={collectors} />}
+      {collectors.state === "ok" && free.length === 0 ? (
+        <p className="muted">No other active collector is enrolled. Issue an enrollment below and install the collector on the host.</p>
+      ) : (
+        <form className="grid" onSubmit={submit} noValidate aria-label="Assign a collector">
+          <label>
+            <span>Collector</span>
+            <select value={collectorId} onChange={(e) => setCollectorId(e.target.value)} aria-invalid={tried && bad.collector ? "true" : undefined}>
+              <option value="">Choose a collector</option>
+              {free.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {collectorLabel(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Field label="Until (optional)" type="datetime-local" value={until} onChange={setUntil} invalid={tried && bad.until} hint="Leave empty for no end; otherwise a time in the future." />
+          <div>
+            <button type="submit" disabled={outcome.busy}>
+              Assign
+            </button>
+          </div>
+          {tried && (bad.collector || bad.until) && (
+            <p className="error" role="alert">
+              {bad.collector ? "Choose a collector." : "The end must be in the future."}
+            </p>
+          )}
+        </form>
+      )}
       <OutcomeLine outcome={outcome} />
     </div>
   );
 }
 
-function Enrollment({ asset }: { asset: Asset }) {
-  // The authorization is shown once, kept only in this component's memory,
-  // and dropped when hidden, revoked or the panel closes.
-  const [grant, setGrant] = useState<EnrollmentGrant | null>(null);
-  const [outcome, run] = useAction();
-  const issue = () =>
-    run(async () => {
-      setGrant(await api.issueEnrollment(asset.id));
-      return "";
-    });
-  const revoke = (g: EnrollmentGrant) =>
-    run(async () => {
-      const ack = await api.revokeEnrollment(asset.id, g.enrollmentId);
-      setGrant(null);
-      return ack.replayed ? "The enrollment was already revoked." : "The enrollment is revoked.";
-    });
-  return (
-    <div>
-      <h3>Enrollment</h3>
-      {grant ? (
-        <div role="region" aria-label="New enrollment">
-          <p>
-            Give this authorization to whoever installs the collector, over a trusted channel. It is shown only this once, works once, and expires at{" "}
-            <Time value={grant.expiresAt} />.
-          </p>
-          <code className="secret">{grant.authorization}</code>
-          <p>
-            <button type="button" onClick={() => setGrant(null)}>
-              Hide it
-            </button>{" "}
-            <button type="button" disabled={outcome.busy} onClick={() => revoke(grant)}>
-              Revoke it
-            </button>
-          </p>
-        </div>
-      ) : (
-        <button type="button" disabled={outcome.busy} onClick={issue}>
-          Issue an enrollment
-        </button>
-      )}
-      <OutcomeLine outcome={outcome} />
-    </div>
-  );
+// collectorLabel names a collector in a list until collectors report host
+// names: the start of its ID, its version and when it was last heard.
+export function collectorLabel(c: Collector): string {
+  const heard = c.heartbeat ? `last heard ${new Date(c.heartbeat).toLocaleString()}` : "not heard from yet";
+  return `${c.id.slice(0, 8)} · ${c.version || "unknown version"} · ${heard}`;
 }

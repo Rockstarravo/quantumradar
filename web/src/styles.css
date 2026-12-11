@@ -117,8 +117,10 @@ input {
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
-  min-width: 24rem;
+  /* Wide on a desktop, never wider than its container on a phone. */
+  min-width: min(24rem, 100%);
   max-width: 100%;
+  box-sizing: border-box;
 }
 
 input[aria-invalid="true"] {
@@ -356,4 +358,124 @@ ol.checklist li.current .mark {
 
 .empty p {
   margin: 0 0 0.75rem;
+}
+
+/* Add a host: the wizard. */
+.wizard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wizard-head h2 {
+  margin: 0;
+}
+
+ol.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  counter-reset: step;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+ol.steps li {
+  counter-increment: step;
+}
+
+ol.steps li::before {
+  content: counter(step) ". ";
+}
+
+ol.steps li.done::before {
+  content: "✓ ";
+  color: var(--accent);
+}
+
+ol.steps li.current {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.wizard h3:focus {
+  outline: none;
+}
+
+/* A fieldset is as wide as its content by default; let it shrink. */
+fieldset {
+  min-width: 0;
+}
+
+form.grid > *,
+.folder-row > * {
+  min-width: 0;
+}
+
+fieldset.checks,
+fieldset.folders {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem 0.75rem;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+fieldset.checks[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+form.grid fieldset.checks label.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  cursor: pointer;
+}
+
+label.check input {
+  margin-top: 0.3rem;
+}
+
+label.check span {
+  display: grid;
+}
+
+.folder-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+@media (max-width: 600px) {
+  .folder-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+pre.code {
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+input:disabled {
+  opacity: 0.7;
 }
