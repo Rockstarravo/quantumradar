@@ -147,7 +147,7 @@ Browser login for the console is enabled with three more flags. Keycloak generat
 
 ### Console
 
-The web console in `web/` is a view over the operator API. It shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory. Revoking a collector is final and asks for confirmation first. Build it once, then point the server at the build:
+The web console in `web/` is a view over the operator API. It opens on a Home page with a "Get started" checklist that tracks setup from the inventory itself: register a host, choose what to scan, install a collector, the first scan, the first findings. The next step has a button that goes straight to it, and every empty page says what is missing and links to the step that fixes it. The console also shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory. Revoking a collector is final and asks for confirmation first. Build it once, then point the server at the build:
 
 ```sh
 (cd web && npm ci --ignore-scripts && npm run build)

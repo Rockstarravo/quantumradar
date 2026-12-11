@@ -4,6 +4,7 @@ import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction } from "../useAction";
+import { NextStep } from "./HomeView";
 
 export function CollectorsView() {
   const pager = usePager();
@@ -15,7 +16,7 @@ export function CollectorsView() {
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <p className="muted">No collectors are enrolled.</p>
+          <NextStep message="No collectors are enrolled yet. Issue an enrollment for a host, then run the install command on it." href="#/fleet" action="Go to Fleet" />
         ) : (
           <>
             <table>

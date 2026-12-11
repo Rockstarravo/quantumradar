@@ -2,6 +2,7 @@ import { api, type FindingEvidence } from "../api";
 import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
+import { NextStep } from "./HomeView";
 
 export function FindingsView() {
   const pager = usePager();
@@ -12,7 +13,7 @@ export function FindingsView() {
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <p className="muted">No findings yet.</p>
+          <NextStep message="No findings yet. They appear after a collector's first scan." href="#/home" action="See what is left to set up" />
         ) : (
           <>
             <table>

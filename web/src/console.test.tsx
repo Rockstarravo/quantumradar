@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./App";
 import { summarize } from "./views/FindingsView";
+import { steps, type Progress } from "./views/HomeView";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
 import { words } from "./useAction";
 
@@ -79,6 +80,7 @@ group("console", () => {
   it("shows coverage against the expected scopes, and only the sections a viewer may see", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, { ...coverage, projectionFailed: 2 });
+    window.location.hash = "#/coverage";
     render(<App />);
     await screen.findByText("Complete");
     expect(screen.queryByRole("link", { name: "Collectors" })).toBeNull();
@@ -196,6 +198,7 @@ group("console", () => {
   it("explains server errors with the request ID", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(503, { code: "unavailable", requestId: "req-42" });
+    window.location.hash = "#/coverage";
     render(<App />);
     expect((await screen.findByRole("alert")).textContent).toMatch(/unavailable.*req-42/);
     replies["/v1/coverage"] = json(200, coverage);
@@ -276,11 +279,13 @@ group("fleet", () => {
   it("is offered to operators only", async () => {
     replies["/auth/session"] = json(200, { subject: "an-1", role: "analyst" });
     replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    await screen.findByText("Complete");
+    // An unknown or forbidden route falls back to Home.
+    await screen.findByRole("heading", { name: "Get started" });
     expect(screen.queryByRole("link", { name: "Fleet" })).toBeNull();
-    expect(requests.some((r) => r.url.startsWith("/v1/assets"))).toBe(false);
+    expect(requests.some((r) => r.url.startsWith("/v1/assets") || r.url.startsWith("/v1/collectors"))).toBe(false);
   });
 
   it("registers an asset once, with the same ID when sent again", async () => {
@@ -481,5 +486,139 @@ group("fleet", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
     fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/write check failed.*req-3/);
+  });
+});
+
+group("home", () => {
+  const zero = { ...coverage, expected: 0, registered: 0, complete: 0, partial: 0, failed: 0, stale: 0, unknown: 0 };
+  const none = { items: [], nextCursor: null };
+  const hostA = {
+    id: "aaaaaaaa-0000-4000-8000-000000000001",
+    kind: "host" as const,
+    namespace: "lab",
+    externalIdentity: "web-1",
+    displayHandle: "web-1",
+    status: "active",
+    createdAt: "2026-12-09T12:00:00Z",
+    retiredAt: null,
+    scopes: [],
+    scopesTruncated: false,
+    collectors: [],
+    collectorsTruncated: false,
+  };
+  const collector = { id: "cccccccc-0000-4000-8000-000000000001", status: "active", heartbeat: null, version: "1", capabilities: [], lastScanId: null };
+  const progress = (p: Partial<Progress>): Progress => ({ coverage: zero, findings: none, assets: none, collectors: none, ...p });
+  const doneKeys = (p: Progress) => steps(p).filter((s) => s.done).map((s) => s.key);
+
+  it("checks each step off from its own evidence", () => {
+    expect(doneKeys(progress({}))).toEqual([]);
+    expect(doneKeys(progress({ assets: { items: [hostA], nextCursor: null } }))).toEqual(["asset"]);
+    const scoped = { ...hostA, scopes: [{ scopeId: "s", revision: 1, selectorHandles: ["etc"], detectors: ["x509"], freshnessHours: 24, origin: "operator" }] };
+    expect(doneKeys(progress({ assets: { items: [scoped], nextCursor: null } }))).toEqual(["asset", "scope"]);
+    // A collector without a scope leaves the scope step open.
+    expect(doneKeys(progress({ assets: { items: [hostA], nextCursor: null }, collectors: { items: [collector], nextCursor: null } }))).toEqual([
+      "asset",
+      "collector",
+    ]);
+    expect(doneKeys(progress({ collectors: { items: [collector], nextCursor: null } }))).toEqual(["asset", "collector"]);
+    expect(doneKeys(progress({ collectors: { items: [{ ...collector, lastScanId: "x" }], nextCursor: null } }))).toEqual(["asset", "scope", "collector", "scan"]);
+  });
+
+  it("lets later evidence prove earlier steps, so viewers get a true list", () => {
+    // Viewers cannot list assets or collectors.
+    const viewer = { assets: null, collectors: null };
+    expect(doneKeys(progress({ ...viewer, coverage: { ...zero, expected: 1, registered: 1, unknown: 1 } }))).toEqual(["asset", "scope"]);
+    for (const outcome of ["complete", "partial", "failed", "stale"] as const) {
+      expect(doneKeys(progress({ ...viewer, coverage: { ...zero, expected: 1, registered: 1, [outcome]: 1 } }))).toEqual(["asset", "scope", "collector", "scan"]);
+    }
+    expect(doneKeys(progress({ ...viewer, findings: { items: [{} as never], nextCursor: null } }))).toHaveLength(5);
+  });
+
+  it("is the landing page and points an operator at the next step", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, zero);
+    replies["/v1/findings"] = json(200, none);
+    replies["/v1/assets"] = json(200, { items: [hostA], nextCursor: null });
+    replies["/v1/collectors"] = json(200, none);
+    render(<App />);
+    expect((await screen.findByText(/steps done/)).textContent).toBe("1 of 5 steps done");
+    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+    const bar = screen.getByRole("progressbar");
+    expect([bar.getAttribute("value"), bar.getAttribute("max")]).toEqual(["1", "5"]);
+    const next = screen.getByRole("listitem", { current: "step" });
+    expect(next.textContent).toMatch(/Choose what to scan.*next step/);
+    expect(screen.getByRole("link", { name: "Add a scope" }).getAttribute("href")).toBe("#/fleet");
+    // Only the next step has a button.
+    expect(screen.queryByRole("link", { name: "Register a host" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open findings" })).toBeNull();
+  });
+
+  it("tells a viewer who does the steps they cannot", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, zero);
+    replies["/v1/findings"] = json(200, none);
+    render(<App />);
+    expect(await screen.findByText("An operator or administrator does this step.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Register a host" })).toBeNull();
+    expect(requests.some((r) => r.url.startsWith("/v1/assets") || r.url.startsWith("/v1/collectors"))).toBe(false);
+  });
+
+  it("lets a viewer open findings once a scan has run", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, { ...zero, expected: 1, registered: 1, complete: 1 });
+    replies["/v1/findings"] = json(200, none);
+    render(<App />);
+    expect((await screen.findByRole("link", { name: "Open findings" })).getAttribute("href")).toBe("#/findings");
+    expect(screen.queryByText("An operator or administrator does this step.")).toBeNull();
+  });
+
+  it("says so once everything is done", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [{}], nextCursor: null });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "You are set up" })).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("opens the registration form from its link", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, none);
+    window.location.hash = "#/fleet/register";
+    render(<App />);
+    await screen.findByRole("button", { name: "Register a host" });
+    const form = screen.getByText("Register an asset").closest("details");
+    expect(form?.open).toBe(true);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("SELECT"));
+  });
+
+  it("gives every empty page a next step", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, zero);
+    replies["/v1/findings"] = json(200, none);
+    replies["/v1/assets"] = json(200, none);
+    replies["/v1/collectors"] = json(200, none);
+    for (const [hash, name, href] of [
+      ["#/coverage", "Get started", "#/home"],
+      ["#/findings", "See what is left to set up", "#/home"],
+      ["#/collectors", "Go to Fleet", "#/fleet"],
+    ] as const) {
+      window.location.hash = hash;
+      render(<App />);
+      expect((await screen.findByRole("link", { name })).getAttribute("href")).toBe(href);
+      cleanup();
+    }
+    // On Fleet the button opens the form in place, every time it is used.
+    window.location.hash = "#/fleet";
+    render(<App />);
+    const open = await screen.findByRole("button", { name: "Register a host" });
+    const form = screen.getByText("Register an asset").closest("details")!;
+    expect(form.open).toBe(false);
+    fireEvent.click(open);
+    expect(form.open).toBe(true);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("SELECT"));
+    form.open = false;
+    fireEvent.click(open);
+    expect(form.open).toBe(true);
   });
 });

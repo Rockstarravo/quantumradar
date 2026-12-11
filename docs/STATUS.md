@@ -879,3 +879,25 @@ On 2026-12-11 the owner supplied a `loadgen` report from a run of the full gate 
 - The report does not name the machine or the commit it ran. Add them here when known.
 
 With this, both halves of the M3 exit gate have passed: zero false removals, and load.
+
+## UX review, item 2: guided first run
+
+- **Home page**: the console now opens on Home instead of Coverage. Its "Get started" checklist has five steps: register a host, choose what to scan, install a collector, run the first scan, review the first findings. It shows "N of 5 steps done" and a native `<progress>` bar, so the page needs no inline styles. Only the next step has a button, and that button goes straight to where the step is done. Once every step is done, the checklist becomes "You are set up", with links to findings and coverage.
+- **How steps are judged**: each step is read from the inventory, never stored.
+  - A step counts as done from its own evidence, or from a later step that proves it.
+  - Findings prove a scan. A finished scan (complete, partial, failed or stale) proves a scope and a collector. A scope or a collector proves a host.
+  - An enrolled collector does not prove a scope, so that step stays open until a scope exists.
+  - Viewers and analysts cannot list assets or collectors, so for them the checklist uses only coverage and findings. Steps they cannot do say that an operator or administrator does them. Their own next step, opening findings, keeps its button.
+- **Empty states**: every empty page now says what is missing and gives a button:
+  - Coverage with nothing to scan → Get started.
+  - No findings → the checklist.
+  - No collectors → Fleet.
+  - No hosts → a button that opens the registration form in place and focuses it.
+  - `#/fleet/register` opens the same form from Home.
+- **Item 13 (console part)**: this checklist is the first-sign-in guide that continues from the terminal. Items 3 and 4 replace the steps' destinations with the Add-a-host wizard and the guided enrollment.
+- **Verified**:
+  - Console tests cover the step rules: each step's own evidence, a collector without a scope, every finished outcome, and viewers. They also cover the landing route, the progress bar's value, the single next-step button, the viewer wording, the finished state, the register link and in-place opener (used twice), and each empty state's target.
+  - Mutation checks: all 27 changes to the new code were caught. Three survived at first and new tests now catch them: a stale-only scan, a viewer's findings button, and the plain `#/fleet` route opening the form.
+  - The built page was loaded in Chromium under the console's real Content-Security-Policy, in light, dark and a 390 px phone width, with no console errors or policy violations.
+  - Checking the screenshots found that the register link did nothing when the page was already on that URL. The empty state on Fleet now opens the form directly.
+- **Not yet**: the checklist reads the first page of assets, collectors and findings, which is enough to tell whether each step is done. It refreshes when Home is opened; live refresh arrives with item 6.

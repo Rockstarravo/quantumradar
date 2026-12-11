@@ -1,0 +1,176 @@
+import { api, roleRank, type Asset, type Collector, type Coverage, type Finding, type Page, type Role } from "../api";
+import { Status } from "../Status";
+import { useLoad } from "../useLoad";
+
+// What the checklist reads. Assets and collectors are visible to operators
+// only; for other roles they are null and later steps fill the gaps.
+export interface Progress {
+  coverage: Coverage;
+  findings: Page<Finding>;
+  assets: Page<Asset> | null;
+  collectors: Page<Collector> | null;
+}
+
+export interface Step {
+  key: string;
+  title: string;
+  // What doing the step means, in one sentence.
+  detail: string;
+  // Where the user goes to do it, and the button's words.
+  href: string;
+  action: string;
+  done: boolean;
+}
+
+// steps derives the setup checklist from the inventory. A step is done
+// when its own evidence is there or a later step proves it: findings prove
+// a scan ran; a scan proves a scope and a collector; a scope or a
+// collector proves a host. An enrolled collector does not prove a scope.
+// That also gives viewers, who cannot list assets or collectors, an honest
+// checklist.
+export function steps(p: Progress): Step[] {
+  const c = p.coverage;
+  const findings = p.findings.items.length > 0;
+  const scan = findings || c.complete + c.partial + c.failed + c.stale > 0 || (p.collectors?.items.some((x) => x.lastScanId !== null) ?? false);
+  const collector = scan || (p.collectors?.items.length ?? 0) > 0;
+  const scope = scan || c.registered > 0 || (p.assets?.items.some((a) => a.scopes.length > 0) ?? false);
+  const asset = scope || collector || (p.assets?.items.length ?? 0) > 0;
+  return [
+    {
+      key: "asset",
+      title: "Register a host",
+      detail: "Name the machine you want to inventory.",
+      href: "#/fleet/register",
+      action: "Register a host",
+      done: asset,
+    },
+    {
+      key: "scope",
+      title: "Choose what to scan",
+      detail: "Add a scope to the host: which detectors run and which folders they read.",
+      href: "#/fleet",
+      action: "Add a scope",
+      done: scope,
+    },
+    {
+      key: "collector",
+      title: "Install a collector",
+      detail: "Issue an enrollment for the host, then run the install command on it.",
+      href: "#/fleet",
+      action: "Issue an enrollment",
+      done: collector,
+    },
+    {
+      key: "scan",
+      title: "Run the first scan",
+      detail: "The collector scans on its timer and reports back; this can take up to 15 minutes.",
+      href: "#/collectors",
+      action: "Check the collectors",
+      done: scan,
+    },
+    {
+      key: "findings",
+      title: "Review the first findings",
+      detail: "See the certificates, keys and libraries the scan found.",
+      href: "#/findings",
+      action: "Open findings",
+      done: findings,
+    },
+  ];
+}
+
+async function loadProgress(role: Role): Promise<Progress> {
+  const operator = roleRank[role] >= roleRank.operator;
+  const [coverage, findings, assets, collectors] = await Promise.all([
+    api.coverage(),
+    api.findings(),
+    operator ? api.assets() : Promise.resolve(null),
+    operator ? api.collectors() : Promise.resolve(null),
+  ]);
+  return { coverage, findings, assets, collectors };
+}
+
+export function HomeView({ role }: { role: Role }) {
+  const [load, retry] = useLoad(() => loadProgress(role), `home:${role}`);
+  return (
+    <section aria-labelledby="home-title">
+      <h1 id="home-title">Home</h1>
+      <Status load={load} retry={retry} />
+      {load.state === "ok" && <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />}
+    </section>
+  );
+}
+
+function Checklist({ list, canAct }: { list: Step[]; canAct: boolean }) {
+  const done = list.filter((s) => s.done).length;
+  const next = list.find((s) => !s.done);
+  if (!next) {
+    return (
+      <div className="panel">
+        <h2>You are set up</h2>
+        <p>Scans are reporting. Check how much of the fleet is covered, then review what was found.</p>
+        <p className="actions">
+          <a className="button primary" href="#/findings">
+            Open findings
+          </a>
+          <a href="#/coverage">See coverage</a>
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="panel">
+      <h2 id="get-started">Get started</h2>
+      <p>
+        <label htmlFor="setup-progress">
+          {done} of {list.length} steps done
+        </label>
+        <progress id="setup-progress" className="setup" value={done} max={list.length} />
+      </p>
+      <ol className="checklist" aria-labelledby="get-started">
+        {list.map((s) => {
+          const current = s === next;
+          return (
+            <li key={s.key} className={s.done ? "done" : current ? "current" : "todo"} aria-current={current ? "step" : undefined}>
+              <span className="mark" aria-hidden="true">
+                {s.done ? "✓" : ""}
+              </span>
+              <div>
+                <strong>{s.title}</strong>
+                <span className="visually-hidden">{s.done ? " (done)" : current ? " (next step)" : " (to do)"}</span>
+                {!s.done && <p className="muted">{s.detail}</p>}
+                {current &&
+                  (canAct || s.key === "findings" ? (
+                    <a className="button primary" href={s.href}>
+                      {s.action}
+                    </a>
+                  ) : (
+                    <p className="muted">An operator or administrator does this step.</p>
+                  ))}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+// NextStep is an empty state: what is missing and a button to fix it,
+// either a link to another page or an action on this one.
+export function NextStep({ message, action, href, onClick }: { message: string; action: string; href?: string; onClick?: () => void }) {
+  return (
+    <div className="empty">
+      <p>{message}</p>
+      {onClick ? (
+        <button type="button" className="primary" onClick={onClick}>
+          {action}
+        </button>
+      ) : (
+        <a className="button primary" href={href}>
+          {action}
+        </a>
+      )}
+    </div>
+  );
+}
