@@ -24,7 +24,8 @@ import (
 
 const usage = `usage: worker -database-url URL [-poll DURATION] [-maintenance DURATION]
 
-The database URL may also come from QR_DATABASE_URL.
+The database URL may also come from QR_DATABASE_URL, or from the file named
+by QR_DATABASE_URL_FILE, which group and others must not be able to read.
 `
 
 func main() {
@@ -40,10 +41,22 @@ type config struct {
 func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	dbURL := fs.String("database-url", os.Getenv("QR_DATABASE_URL"), "")
+	dbURL := fs.String("database-url", "", "")
 	poll := fs.Duration("poll", 2*time.Second, "")
 	maintenance := fs.Duration("maintenance", 5*time.Minute, "")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *dbURL == "" || *poll <= 0 || *maintenance <= 0 {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *poll <= 0 || *maintenance <= 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if *dbURL == "" {
+		u, err := postgres.URLFromEnv()
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		*dbURL = u
+	}
+	if *dbURL == "" {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}

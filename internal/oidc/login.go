@@ -27,7 +27,12 @@ type LoginConfig struct {
 	ClientSecret string
 	// RedirectURL is this server's callback, registered on the client.
 	RedirectURL string
-	HTTPClient  *http.Client
+	// TokenURL, when set, replaces the token endpoint derived from Issuer.
+	// It serves deployments where the server reaches Keycloak under another
+	// name than browsers do, such as a Compose service name; tokens still
+	// carry Issuer.
+	TokenURL   string
+	HTTPClient *http.Client
 }
 
 // Login runs the authorization-code exchange.
@@ -54,7 +59,15 @@ func NewLogin(cfg LoginConfig) (*Login, error) {
 		return nil, errors.New("oidc: HTTP client is required")
 	}
 	base := strings.TrimSuffix(cfg.Issuer, "/") + "/protocol/openid-connect"
-	return &Login{cfg: cfg, authorize: base + "/auth", token: base + "/token"}, nil
+	token := base + "/token"
+	if cfg.TokenURL != "" {
+		u, err := url.Parse(cfg.TokenURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return nil, errors.New("oidc: token URL must be an https URL without credentials, query or fragment")
+		}
+		token = cfg.TokenURL
+	}
+	return &Login{cfg: cfg, authorize: base + "/auth", token: token}, nil
 }
 
 // Issuer returns the configured issuer, for the callback's iss check.

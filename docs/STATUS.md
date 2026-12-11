@@ -813,3 +813,47 @@ Work is on `m3-console-fleet-ui`. It is the second part of fleet management in t
 - **Browser check**: the production build was driven in Chromium under the server's exact policy, against a mock API. Both new screens worked with no policy violations or errors. The page still holds no inline script, inline style or `data:` URLs.
 
 Remaining M3 work: confirming the load gate on the reference hardware.
+
+## UX review, item 1: quickstart
+
+Owner direction on 2026-12-11: a UX review of the console and setup, to be fixed in order. Item 1 says setup took about 15 manual steps before the first finding. Work is on `ux-quickstart`.
+
+- **One command**: `docker compose up -d` starts the whole stack: PostgreSQL 16, the server with the console, a worker, Keycloak 26.8.2 and a demo collector. The `seed` step prints where to sign in. Before this change, Compose ran only the scanner and, behind a profile, Keycloak. The scanner now sits behind the `source` profile, and its workflow uses that profile.
+- **`server init -dir DIR`** writes a development configuration:
+  - a TLS root (`public/ca.pem`) and certificates for the server and Keycloak, with `-host` for more names;
+  - an offline collector root and the intermediate that issues collector certificates;
+  - the database password and URL, the console's client secret and, with `-realm`, a rendered realm.
+  - The realm gets the web client's secret, its redirect URI and an `admin` user with the administrator role. The user's generated password is temporary, and Keycloak's update-password action forces a new one at the first sign-in.
+  - Both roots' private keys are discarded once used, so a leaked volume cannot mint certificates.
+  - Secrets are `0600` and directories `0700`. Init never overwrites: an initialized directory is left alone, and a directory with other files is refused.
+- **Least privilege in Compose**:
+  - A one-shot `init` container, with only `CAP_CHOWN`, gives each service its own files: server and worker own `server/`, Keycloak owns `keycloak/`, PostgreSQL owns `postgres/`. Every other service mounts the volume read-only.
+  - QuantumRadar containers are read-only, drop all capabilities, run as UID 65532 with `no-new-privileges`, and publish ports on 127.0.0.1 only.
+  - The demo enrollment authorization goes from the seed step to the demo collector through a private volume, never through a log.
+- **Server changes**:
+  - `-oidc-token-url`: the server reaches Keycloak at `keycloak:8843` while browsers and the token issuer use `localhost:8843`. It must be an https URL without credentials, query or fragment.
+  - `QR_DATABASE_URL_FILE` (server and worker): keeps the database password off command lines and out of the environment. The file must not be readable by group or others.
+- **Image**: a `server` Dockerfile target, which `compose.yaml` uses for every QuantumRadar service. It builds the console from the lockfile with `npm ci --ignore-scripts`, then `server`, `worker` and `collector`. Its base is the same digest-pinned Debian as the scanner, with security updates applied. The Node build image is pinned by digest, as is the PostgreSQL image in Compose.
+- **Collector install**: `deploy/collector/install.sh` takes the server, the CA, an authorization file, and either a release version or a binary with its SHA-256. It does the following:
+  - verifies the checksum before installing anything;
+  - creates a system user and a `0700` state directory, and writes `policy.json` from `--selector handle=root`;
+  - enrolls once, as that user, without the authorization on any command line;
+  - installs a hardened systemd service and a 15-minute timer: strict system protection, no new privileges, restricted address families, CPU and memory limits.
+  - Reading root-only files is opt-in (`--read-all`, `CAP_DAC_READ_SEARCH`). Without it, the service has no capabilities.
+- **Releases**: on a `vX.Y.Z` tag, images are built for amd64 and arm64 on native runners, Trivy-scanned, and pushed to `ghcr.io/rockstarravo/quantumradar-server` under one tag. The binaries are published with `SHA256SUMS`, and `install.sh --version` checks downloads against that file.
+- **CI** (`quickstart.yml`):
+  - shellcheck on the new scripts;
+  - `docker compose up` from a clean checkout;
+  - `scripts/ci/quickstart_login.py`, which signs in as `admin` through Keycloak with TLS verified against the generated CA, sets the new password, returns through the code exchange at `-oidc-token-url`, and reads the demo findings;
+  - a second start, which must change nothing;
+  - `install.sh` on the runner under real systemd, with `systemd-analyze verify`; the service's first run must deliver a scan;
+  - Trivy on the server image, also run daily.
+- **Verified here**:
+  - The stack was started end to end with Docker 29 and Compose 5.7. The Debian mirrors cannot be reached from this sandbox, so this local build skipped `apt-get` and copied the CA bundle from the build stage. CI builds the real Dockerfile.
+  - The sign-in script passed, with one finding from the demo collector.
+  - A Chromium sign-in through the console showed the forced password change.
+  - `install.sh` was run in a clean Debian container: it refused a server with a port and a wrong checksum, enrolled, and wrote the policy and units. Its `managed-run` delivered a scan, and a second run did not enroll again.
+  - Trivy's configuration and secret scan is clean.
+- **Mutation checks**: 27 changes to `server init`, the URL file reader, the token URL wiring and the worker are all caught. Two of them first survived, and new tests now catch them: reading a named pipe as the URL file, which would wait forever, and the usage message for `-oidc-token-url` without browser login.
+- **Gates**: the full race suite, vet and staticcheck pass, and coverage is 85.5% against a floor of 83.0%. actionlint passes on the new workflows, and shellcheck passes on the new scripts.
+- **Open points**: the demo scan is partial, because the collector cannot read root-only files under `/etc`, as designed. Keycloak's `start-dev` also listens on plain HTTP 8080 inside the Compose network; that port is not published.

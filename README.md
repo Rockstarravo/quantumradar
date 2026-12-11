@@ -1,6 +1,43 @@
 # quantumradar
 An open-source, vendor-agnostic platform for cryptographic discovery, inventory, quantum vulnerability assessment, and post-quantum readiness.
 
+## Quickstart
+
+With Docker and Compose v2, one command starts everything: PostgreSQL, the server with the console, a worker, Keycloak and a demo collector.
+
+```sh
+docker compose up -d && docker compose logs -f seed
+```
+
+The `seed` step prints the console's address, `https://localhost:10443`, and the first password of the `admin` user. Keycloak asks for a new password at the first sign-in. The demo collector scans its own `/etc`, so findings appear within a minute or two. `docker compose down -v` removes everything, data included.
+
+The first start runs `server init`. It generates the following into a Docker volume:
+- a development TLS root, `public/ca.pem`, and certificates for the server and Keycloak;
+- the CA that issues collector certificates;
+- the database password, the console's client secret and the admin's first password.
+
+The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
+
+To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a `SHA256SUMS` file.
+
+### Add a host
+
+Register the host and its scope in the console's Fleet section, or with `server admin`, and issue an enrollment. Then, on the host, as root:
+
+```sh
+sudo sh install.sh --server SERVER-HOST --ca quantumradar-ca.pem --authorization-file authorization.txt \
+  --version vX.Y.Z --selector etc=/etc
+```
+
+`deploy/collector/install.sh` does the following:
+- downloads that release's collector and checks it against the release's `SHA256SUMS`, or installs a binary you give with `--binary FILE --sha256 HEX`;
+- creates the `quantumradar-collector` system user and its private state directory;
+- writes `/etc/quantumradar/policy.json` from the `--selector handle=root` options;
+- enrolls once, reading the authorization from its file, never from the command line;
+- installs a hardened systemd service with a timer that runs `managed-run` every 15 minutes (`--interval`).
+
+By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
+
 ## Standalone Linux collector (M1 development)
 
 Build with Go 1.26 or newer, then run against a directory you are authorized to inspect.
@@ -63,7 +100,7 @@ scanner -repo /srv/repo -commit FULL-COMMIT-HASH -locator-key /run/qr/source.key
 
 ```sh
 go build -o server ./cmd/server
-export QR_DATABASE_URL=postgres://...
+export QR_DATABASE_URL=postgres://...   # or QR_DATABASE_URL_FILE=/path/to/a-private-file
 ./server admin register-asset -id <uuid> -kind host -namespace site -external-id host-1 -display host-1
 ./server admin put-scope -asset <uuid> -scope <uuid> -revision 1 -detectors x509
 ./server admin create-enrollment -asset <uuid>   # prints a one-use authorization; deliver it out of band
@@ -127,7 +164,7 @@ The web console in `web/` is a view over the operator API. It shows coverage, fi
 
 The page is revalidated on each load, and asset files, whose names carry a content hash, are cached. The console signs in through `/auth/login` and signs out with the CSRF token. It lets each role see only what that role may read, and shows a refused request's code and request ID, never its content. `npm test` runs the console's tests, and `npm run build` typechecks and builds.
 
-For development, `docker compose --profile identity up keycloak` runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumradar-realm.json`. The comments in `compose.yaml` list the git-ignored TLS and admin-password files it needs first. The realm defines the four roles (`quantumradar-viewer`, `-analyst`, `-operator`, `-administrator`). It also defines a PKCE login client (`quantumradar-cli`), the server's browser-login client (`quantumradar-web`) and a service-account client (`quantumradar-automation`). Both add the `quantumradar-api` audience. The realm file creates no users and stores no client secrets.
+The quickstart runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumradar-realm.json`, rendered by `server init -realm` with the console client's secret and the first administrator. The realm defines the four roles (`quantumradar-viewer`, `-analyst`, `-operator`, `-administrator`). It also defines a PKCE login client (`quantumradar-cli`), the server's browser-login client (`quantumradar-web`) and a service-account client (`quantumradar-automation`). Both add the `quantumradar-api` audience. The realm file in the repository creates no users and stores no client secrets. When the server reaches Keycloak under another name than browsers do, as in Compose, `-oidc-token-url` sets the token endpoint; tokens still carry the issuer browsers use.
 
 `issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. A collector renews with `POST /v1/collector/certificate` and a CSR for a new key once half its certificate's lifetime has passed. Every listener answers `429` with `Retry-After` when a budget is spent: per source address on enrollment and before operator token checks, per certificate for collectors, and per token subject for operators. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. The zero-false-removal gate (`TestZeroFalseRemovals`) replays 20 seeded random scan histories by default. Set `QR_REMOVAL_GATE_RUNS` for a longer run, or `QR_REMOVAL_GATE_SEED` to replay one history. The load gate runs outside the test suite: `scripts/load/lab-run.sh WORKDIR` builds the server, worker and `loadgen`, starts them against the dedicated database in `QR_DATABASE_URL`, enrolls 100 collectors over the real enrollment listener and drives 1,000 observations per second for 30 minutes after seeding 1M observations. It writes `report.json` and exits 1 if p95 acknowledgement reaches 500 ms, p95 projection lag reaches 60 s, the rate falls below 99% of the target, or any upload fails or observation is duplicated. `loadgen` and its lab PKI are for test machines only and are not in any image. See the engineering status for what M3 still lacks.
 
@@ -142,6 +179,7 @@ Every push to `main` or an `m3-*` branch, and every pull request, runs:
 - **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. OSV-Scanner checks the same allowlist independently.
 - **Known vulnerabilities**: OSV-Scanner checks every module in `go.mod` against the OSV database on each push and pull request, and daily. Any known vulnerability fails, whether or not our code calls it. `govulncheck` also reports the vulnerabilities our code can actually reach.
 - **Console**: `npm ci --ignore-scripts` from the lockfile, then the TypeScript typecheck, the console's tests and the production build. The job fails if the built page holds inline script or style or `data:` URLs, which its policy refuses. OSV-Scanner reads `web/package-lock.json` as well, so npm packages, development tools included, must pass the same vulnerability check and license allowlist.
+- **Quickstart**: `docker compose up` from a clean checkout, then a scripted sign-in as the first administrator that reads the demo findings, a second start that must change nothing, and `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan. The server image is scanned with Trivy like the scanner image.
 - **Scanner image**: the source scanner image is built from base images pinned by digest, run against the Compose acceptance fixture, and scanned with Trivy on each push and pull request, and daily. The build fails on a HIGH or CRITICAL vulnerability that has a fix; the job summary lists every finding. Trivy also checks the Dockerfile for misconfigurations and the repository for committed secrets.
 
 To check coverage locally against the floor:

@@ -32,8 +32,8 @@ jobs:
       - name: Build and verify the offline scanner
         run: |
           docker compose config --quiet
-          docker compose build scanner
-          docker compose run --rm scanner > "$RUNNER_TEMP/source-report.json"
+          docker compose --profile source build scanner
+          docker compose --profile source run --rm scanner > "$RUNNER_TEMP/source-report.json"
           python3 testdata/source/verify_demo.py "$RUNNER_TEMP/source-report.json"
       - name: Trivy image scan
         # Fails on a HIGH or CRITICAL vulnerability that has a fix. Every

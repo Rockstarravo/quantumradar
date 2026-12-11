@@ -1,0 +1,105 @@
+name: Quickstart
+
+# Starts the whole quickstart with `docker compose up`, signs in as its first
+# administrator and reads the demo findings. Then installs the collector on
+# the runner with deploy/collector/install.sh under real systemd, and checks
+# that its first run reaches the server. The server image is scanned with
+# Trivy, on each push and pull request and daily.
+on:
+  push:
+    branches: [main, 'm3-*']
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  quickstart:
+    name: Start, sign in, collect and scan the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Shell scripts
+        run: shellcheck deploy/collector/install.sh deploy/quickstart/*.sh
+      - name: docker compose up
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build
+          timeout 300 docker compose wait seed
+          test "$(docker compose ps -a seed --format '{{.ExitCode}}')" = 0
+          docker compose logs init seed | grep -v 'Sign in:'
+          for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
+            timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
+          done
+      - name: Sign in and read the demo findings
+        run: |
+          docker compose cp server:/config/public/ca.pem "$RUNNER_TEMP/ca.pem"
+          (umask 077; docker compose exec -T server cat /config/server/admin-initial-password > "$RUNNER_TEMP/admin")
+          python3 -I scripts/ci/quickstart_login.py "$RUNNER_TEMP/ca.pem" "$RUNNER_TEMP/admin"
+          rm -f "$RUNNER_TEMP/admin"
+      - name: A second start changes nothing
+        run: |
+          docker compose up -d
+          timeout 300 docker compose wait init
+          test "$(docker compose ps -a init --format '{{.ExitCode}}')" = 0
+          docker compose logs init | grep -q 'already initialized'
+      - name: Install a collector on this runner
+        run: |
+          asset=5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6
+          admin() { docker compose exec -T server server admin "$@"; }
+          admin register-asset -id "$asset" -kind host -namespace ci -external-id runner -display runner
+          admin put-scope -asset "$asset" -scope 6e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7 -revision 1 -selectors etc \
+            -detectors x509-certificate,public-key,crypto-config,dpkg-installed,elf-needed
+          (umask 077; admin create-enrollment -asset "$asset" \
+            | sed -n 's/.*"authorization":"\([^"]*\)".*/\1/p' > "$RUNNER_TEMP/authorization")
+          test -s "$RUNNER_TEMP/authorization"
+          cid="$(docker create "${QR_IMAGE:-quantumradar-server:local}")"
+          docker cp "$cid:/usr/local/bin/collector" "$RUNNER_TEMP/collector"
+          docker rm "$cid"
+          sudo sh deploy/collector/install.sh --server localhost --ca "$RUNNER_TEMP/ca.pem" \
+            --authorization-file "$RUNNER_TEMP/authorization" \
+            --binary "$RUNNER_TEMP/collector" --sha256 "$(sha256sum "$RUNNER_TEMP/collector" | cut -d' ' -f1)" \
+            --no-start
+          rm -f "$RUNNER_TEMP/authorization"
+          sudo systemd-analyze verify /etc/systemd/system/quantumradar-collector.service /etc/systemd/system/quantumradar-collector.timer
+          sudo systemctl daemon-reload
+          sudo systemctl start quantumradar-collector.service
+          test "$(systemctl show -p Result --value quantumradar-collector.service)" = success
+          sudo journalctl -u quantumradar-collector --no-pager | tee "$RUNNER_TEMP/collector.log"
+          grep -q '"delivered":\["' "$RUNNER_TEMP/collector.log"
+          sudo systemctl enable --now quantumradar-collector.timer
+          systemctl is-active quantumradar-collector.timer
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color | grep -v 'Sign in:' | tail -300
+      - name: Trivy image scan
+        # Fails on a HIGH or CRITICAL vulnerability that has a fix. Every
+        # finding, fixed or not, goes to the job summary.
+        run: |
+          image=quantumradar-server:local
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" "$@"
+          }
+          trivy image --quiet --scanners vuln --format table "$image" > "$RUNNER_TEMP/trivy-all.txt"
+          {
+            echo '### Trivy: all vulnerabilities in the server image'
+            echo '```'
+            cat "$RUNNER_TEMP/trivy-all.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          trivy image --quiet --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 --format table "$image"
+      - name: Stop
+        if: always()
+        run: docker compose down -v
