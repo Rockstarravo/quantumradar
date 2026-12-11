@@ -178,7 +178,16 @@ async function errorFrom(resp: Response): Promise<ApiError> {
   return new ApiError(resp.status, code, requestId);
 }
 
-export async function getJSON<T>(path: string, query?: Record<string, string | undefined>): Promise<T> {
+// backgroundHeader marks a read the user did not ask for, such as a timed
+// refresh. The server then does not count it as activity, so a page left
+// open still signs out after the idle limit.
+export const backgroundHeader = "QR-Background";
+
+export async function getJSON<T>(
+  path: string,
+  query?: Record<string, string | undefined>,
+  opts: { background?: boolean } = {},
+): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v !== undefined) params.set(k, v);
@@ -188,7 +197,7 @@ export async function getJSON<T>(path: string, query?: Record<string, string | u
   try {
     resp = await fetch(qs ? `${path}?${qs}` : path, {
       credentials: "same-origin",
-      headers: { Accept: "application/json" },
+      headers: opts.background ? { Accept: "application/json", [backgroundHeader]: "1" } : { Accept: "application/json" },
       cache: "no-store",
     });
   } catch {

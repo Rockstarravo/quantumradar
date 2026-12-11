@@ -50,7 +50,7 @@ type SessionService interface {
 	BeginLogin(ctx context.Context, stateHash []byte, codeVerifier string) error
 	ConsumeLogin(ctx context.Context, stateHash []byte) (string, error)
 	CreateSession(ctx context.Context, p inventory.Principal, tokenHash, csrfHash []byte, subject, role string) (time.Time, error)
-	LookupSession(ctx context.Context, tokenHash []byte) (inventory.Session, error)
+	LookupSession(ctx context.Context, tokenHash []byte, touch bool) (inventory.Session, error)
 	EndSession(ctx context.Context, p inventory.Principal, tokenHash []byte) (bool, error)
 }
 
@@ -199,7 +199,7 @@ func (a *operatorAPI) logout(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	token, present, ok := cookieValue(r, sessionCookie)
 	if present && ok && validSecret(token) {
-		s, err := a.sessions.LookupSession(r.Context(), hashSecret(token))
+		s, err := a.sessions.LookupSession(r.Context(), hashSecret(token), true)
 		if err == nil {
 			if !a.csrfOK(r, s.CSRFHash) {
 				writeError(w, http.StatusForbidden, "csrf_failed", id)
@@ -230,6 +230,19 @@ func (a *operatorAPI) csrfOK(r *http.Request, csrfHash []byte) bool {
 	return subtle.ConstantTimeCompare(hashSecret(tokens[0]), csrfHash) == 1
 }
 
+// backgroundHeader marks a console read the user did not ask for, such as
+// a timed refresh. It can only shorten a session, never extend one, so
+// it needs no proof.
+const backgroundHeader = "QR-Background"
+
+// background reports whether a request is a background read: a safe
+// method carrying exactly one backgroundHeader of "1". Writes always
+// count as use.
+func background(r *http.Request) bool {
+	v := r.Header.Values(backgroundHeader)
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && len(v) == 1 && v[0] == "1"
+}
+
 // sessionPrincipal authenticates a request by session cookie. Writes also
 // need the CSRF proof; safe methods do not.
 func (a *operatorAPI) sessionPrincipal(w http.ResponseWriter, r *http.Request, id string) (oidc.Principal, bool) {
@@ -239,7 +252,7 @@ func (a *operatorAPI) sessionPrincipal(w http.ResponseWriter, r *http.Request, i
 		writeError(w, http.StatusUnauthorized, "unauthenticated", id)
 		return oidc.Principal{}, false
 	}
-	s, err := a.sessions.LookupSession(r.Context(), hashSecret(token))
+	s, err := a.sessions.LookupSession(r.Context(), hashSecret(token), !background(r))
 	if err != nil {
 		if e, isDomain := inventory.AsError(err); isDomain && e.Kind == inventory.KindUnauthenticated {
 			clearSessionCookies(w)
