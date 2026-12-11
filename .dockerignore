@@ -18,3 +18,21 @@
 
 !internal/discovery/host/
 !internal/discovery/host/configuration.go
+
+# Server image: every Go package, the console sources and the quickstart.
+!cmd/**/*.go
+!internal/**/*.go
+!internal/postgres/migrations/*.sql
+!deploy/keycloak/quantumradar-realm.json
+!deploy/quickstart/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+**/*_test.go
+web/src/**/*.test.ts
+web/src/**/*.test.tsx
+cmd/loadgen/
+internal/loadgen/
