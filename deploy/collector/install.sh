@@ -53,8 +53,8 @@ done
 
 [ "$(id -u)" = 0 ] || die "run as root"
 [ "$(uname -s)" = Linux ] || die "the collector runs on Linux only"
-[ -n "$server" ] && [ -n "$ca" ] && [ -n "$auth" ] || die "--server, --ca and --authorization-file are required"
-[ -f "$ca" ] && [ -f "$auth" ] || die "the CA or authorization file does not exist"
+if [ -z "$server" ] || [ -z "$ca" ] || [ -z "$auth" ]; then die "--server, --ca and --authorization-file are required"; fi
+if [ ! -f "$ca" ] || [ ! -f "$auth" ]; then die "the CA or authorization file does not exist"; fi
 printf '%s' "$server" | grep -Eq '^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:]+\]$' || die "--server must be a host name or address, without a port"
 printf '%s' "$interval" | grep -Eq '^[0-9]+(s|min|h)$' || die "--interval must look like 15min"
 : "${enroll_url:=https://$server:8443}" "${collector_url:=https://$server:9443}"
@@ -93,7 +93,7 @@ if [ -n "$version" ]; then
   sum=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$tmp/SHA256SUMS")
   binary=$tmp/$name
 fi
-[ -n "$binary" ] && [ -f "$binary" ] || die "give --binary FILE --sha256 HEX, or --version"
+if [ -z "$binary" ] || [ ! -f "$binary" ]; then die "give --binary FILE --sha256 HEX, or --version"; fi
 printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$' || die "a SHA-256 checksum is required"
 [ "$(sha256sum "$binary" | cut -d' ' -f1)" = "$sum" ] || die "the binary does not match its checksum"
 install -m 0755 -o root -g root "$binary" "$bin"
