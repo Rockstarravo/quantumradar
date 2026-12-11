@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
+import { usePoll } from "./usePoll";
 import { words } from "./useAction";
 
 type Reply = { status: number; body: unknown };
@@ -63,10 +64,71 @@ group("api", () => {
     expect(describe(new ApiError(409, "scope_revision_stale", "r"))).toBe("The request was refused: scope_revision_stale (request r).");
   });
 
+  it("marks background reads so they do not count as activity", async () => {
+    replies["/v1/collectors"] = json(200, { items: [] });
+    await getJSON("/v1/collectors");
+    await getJSON("/v1/collectors", undefined, { background: true });
+    const sent = requests.map((r) => new Headers(r.init?.headers).get("QR-Background"));
+    expect(sent).toEqual([null, "1"]);
+  });
+
   it("reports an unreachable server", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
     const err = await getJSON("/v1/coverage").catch((e: unknown) => e);
     expect((err as ApiError).status).toBe(0);
+  });
+});
+
+group("polling", () => {
+  let visibility: DocumentVisibilityState;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    visibility = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const show = (v: DocumentVisibilityState) => {
+    visibility = v;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("refreshes on an interval only while the tab is visible", () => {
+    const refresh = vi.fn();
+    const { unmount } = renderHook(() => usePoll(refresh, 10_000));
+    vi.advanceTimersByTime(25_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    show("hidden");
+    vi.advanceTimersByTime(60_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    // Shown again: one refresh at once, then the interval resumes.
+    show("visible");
+    expect(refresh).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(10_000);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    // A repeated "visible" event must not start a second timer.
+    show("visible");
+    vi.advanceTimersByTime(10_000);
+    expect(refresh).toHaveBeenCalledTimes(6);
+    unmount();
+    vi.advanceTimersByTime(60_000);
+    show("visible");
+    expect(refresh).toHaveBeenCalledTimes(6);
+  });
+
+  it("does not start in a hidden tab or when disabled", () => {
+    const refresh = vi.fn();
+    visibility = "hidden";
+    renderHook(() => usePoll(refresh, 10_000));
+    vi.advanceTimersByTime(30_000);
+    expect(refresh).not.toHaveBeenCalled();
+    visibility = "visible";
+    const off = vi.fn();
+    renderHook(() => usePoll(off, 10_000, false));
+    vi.advanceTimersByTime(30_000);
+    expect(off).not.toHaveBeenCalled();
   });
 });
 
