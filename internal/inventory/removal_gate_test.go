@@ -15,6 +15,7 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/jobs"
+	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
 )
 
 // The M3 exit gate asks for zero false removals across partial, late and
@@ -85,6 +86,9 @@ type gateModel struct {
 }
 
 func TestZeroFalseRemovals(t *testing.T) {
+	// Every history needs the database; without it the guard below would
+	// report zero removals instead of a skip.
+	pgtest.RequireDatabase(t)
 	runs := 20
 	if v := os.Getenv("QR_REMOVAL_GATE_RUNS"); v != "" {
 		n, err := strconv.Atoi(v)

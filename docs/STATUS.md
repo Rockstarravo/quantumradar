@@ -813,3 +813,72 @@ Work is on `m3-console-fleet-ui`. It is the second part of fleet management in t
 - **Browser check**: the production build was driven in Chromium under the server's exact policy, against a mock API. Both new screens worked with no policy violations or errors. The page still holds no inline script, inline style or `data:` URLs.
 
 Remaining M3 work: confirming the load gate on the reference hardware.
+
+## UX review additions (items 13 to 16): plan
+
+On 2026-12-11 the owner added four items to the UX review, to be done alongside items 1 to 12:
+- 13: guided installation;
+- 14: security safeguards for the console;
+- 15: CI stability and labels;
+- 16: a staged CI/CD pipeline from commit to release.
+
+On the same day the owner chose to start with the CI restructure. The agreed order, one pull request each:
+
+1. CI restructure: item 15, plus item 16's naming, single required check, `Makefile` and pipeline hardening.
+2. Security baseline (item 14):
+   - HSTS and Permissions-Policy headers;
+   - background polling that does not extend a session, and stops while the tab is hidden;
+   - SECURITY.md and security.txt.
+3. UX item 2, with the console's first-sign-in wizard from item 13.
+4. UX items 3 and 4, with the collector's "Test connection" step. Token copy follows item 14's rules.
+5. Stage 1 fast checks: golangci-lint, ESLint and Prettier, gitleaks, zizmor, hadolint, pre-commit hooks, Conventional Commit titles, the PR template and CODEOWNERS.
+6. UX item 5.
+7. UX item 6.
+8. Stage 6: Playwright against Keycloak, axe, and a smoke load test.
+9. UX items 7–8, then 9–10, then 11–12.
+10. Stages 2 and 3: fuzz targets, changed-line coverage, CodeQL, Semgrep and SBOMs.
+11. Item 13's terminal side: `quantumradar setup`, `doctor` with a System health page, collector uninstall, reset and upgrade, and a production mode.
+12. Stages 5 and 8: GoReleaser, images for every component, reproducibility, release-please, cosign, SLSA provenance and attested SBOMs. This replaces the release workflow from the quickstart PR.
+13. Stages 4 and 7, and visibility: SonarQube Cloud, Scorecard, Renovate, badges, and one PR summary comment.
+
+**Open decisions for the owner:**
+1. **Dependency Review**: the owner earlier chose OSV-Scanner instead of GitHub's dependency-review action. Item 16 lists the action again. Should it be added beside OSV-Scanner, or should OSV-Scanner stay alone?
+2. **Coverage reports**: Codecov, or a self-hosted summary?
+3. **SonarQube Cloud**: if wanted, the owner signs up and adds the token.
+4. **Dependency updates**: Renovate, which needs its GitHub App, or Dependabot?
+5. **Linear history**: requiring it means pull requests are merged by squash or rebase, not with merge commits. A branch that falls behind `main` would then be rebased rather than merged.
+6. **Install commands**: should `setup` and `doctor` be a new `quantumradar` command, separate from `server`?
+
+**Settings only the owner can change:**
+- When this restructure merges: require only "✅ All required checks".
+- Turn on private vulnerability reporting.
+- Create a "release" environment that needs the owner's approval.
+- Add a ruleset on `main`.
+
+## CI restructure (item 15)
+
+Work is on `ci-restructure`.
+
+**Before:** five workflows ran on pushes to `main` and `m3-*` and on pull requests, so a pull request from an `m3-*` branch ran everything twice. The check names did not say what they checked: "inventory-postgres" also ran govulncheck, coverage and the builds, and "Source scanner image" also ran the repository-wide secret scan. The native arm64 job ran only on an old verify branch. Tools were downloaded at run time. The daily scans turned `main` red when a new advisory appeared.
+
+**After:**
+- **One `CI` workflow** runs once per pull request (`pull_request`, no branch filter) and once per push to `main`. It also runs for a merge queue and by hand. A newer push to the same pull request cancels the older run.
+- **Stages**: CI calls one reusable workflow per stage:
+  - `stage-1-checks.yml`: lint for Go, and lint for workflows and scripts;
+  - `stage-2-test.yml`: Go on amd64 and on arm64, both on native runners with PostgreSQL 16 and JDK 21; the coverage floor; the collector's resource profile on arm64; the console;
+  - `stage-3-security.yml`: Go vulnerabilities; dependency vulnerabilities and licenses; secrets and configuration;
+  - `stage-5-build.yml`: binaries for both architectures, and the scanner image.
+  - Each job is named "<stage> · <area> · <check>".
+- **Single required check**: "✅ All required checks" needs every stage and passes only if all succeeded. Renaming a job no longer touches branch protection.
+- **arm64**: the full test suite now runs on pull requests, on native arm64.
+- **Daily vulnerability watch** runs stage 3 and the image scan on `main`, plus OSV-Scanner over the pinned tools. It opens one issue labelled `vulnerability-watch`, or comments on the open one, and closes it after a clean run. CI on `main` is never red because of it.
+- **Pinned tools**: staticcheck, govulncheck, go-licenses and actionlint are pinned in `tools/go.mod`. OSV-Scanner, which needs Go 1.27, is pinned in `tools/osv/go.mod`. All are checksummed and built into `.bin/` by a shared setup action whose Go cache is keyed by the `go.sum` files. Nothing is installed with `@latest`.
+- **OSV-Scanner scope**: it now scans exactly `go.mod` and `web/package-lock.json`. Before, it scanned the whole tree, so the tool modules would have been held to the license allowlist even though they are never distributed.
+- **`TestZeroFalseRemovals`** fails instead of skipping without a database. It now skips with the same message as the other database tests, through a shared `pgtest.RequireDatabase`. CI still fails when the database is missing, as before.
+- **Local commands**:
+  - A `Makefile` provides `lint`, `test`, `cover`, `security`, `build`, `web` and `ci`, using the same scripts as CI: `scripts/ci/osv.sh`, `licenses.sh` and `console-csp.sh`.
+  - `CONTRIBUTING.md` lists every check, what it does, why, and its local command, with a pipeline diagram.
+- **Hardening**:
+  - Every workflow has `permissions: {}`, and each job gets only `contents: read`. The watch's report job gets only `issues: write`.
+  - Every job has a timeout. Actions stay pinned by SHA and images by digest.
+- **Quickstart pull request**: its `quickstart.yml` and `release.yml` will move into this layout as stage 6 and the release workflow, whichever of the two pull requests merges second.

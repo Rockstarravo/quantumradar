@@ -1,0 +1,133 @@
+name: 2 · Test
+
+# Go tests against PostgreSQL 16 on amd64 and arm64, the coverage floor, the
+# collector's resource profile and the console. Locally: make test, make cover,
+# make web
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  go:
+    name: 2 · Test · Go (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CGO_ENABLED: '1'
+      QR_TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres?sslmode=disable
+      QR_REQUIRE_DATABASE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Select the preinstalled JDK 21 for the Java source parser
+        run: scripts/ci/select-jdk21.sh
+      - name: Native architecture
+        run: test "$(go env GOARCH)" = "${{ matrix.arch }}"
+      - name: Tests (race detector, shuffled, three times)
+        run: go test -race -shuffle=on -count=3 ./...
+
+  coverage:
+    name: 2 · Test · Coverage floor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      QR_TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres?sslmode=disable
+      QR_REQUIRE_DATABASE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - run: scripts/ci/select-jdk21.sh
+      - name: Coverage across packages, against .github/coverage-floor
+        run: |
+          go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./...
+          scripts/ci/coverage-gate.sh "$RUNNER_TEMP/cover.out"
+
+  collector-profile:
+    name: 2 · Test · Collector resource profile (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Build the collector
+        run: go build -o "$RUNNER_TEMP/collector" ./cmd/collector
+      - name: Stay within 2 CPUs and 4 GiB
+        run: |
+          cpu="$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=4G -- \
+            /usr/bin/python3 "$GITHUB_WORKSPACE/testdata/host/resource_benchmark.py" \
+            "$RUNNER_TEMP/collector" --cpu "$cpu"
+
+  console:
+    name: 2 · Test · Console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The lockfile pins every package; install scripts never run.
+      - name: Install from the lockfile
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+      - name: Tests
+        working-directory: web
+        run: npm test
+      - name: Build
+        working-directory: web
+        run: npm run build
+      - name: The build runs under the console's content security policy
+        run: scripts/ci/console-csp.sh web/dist

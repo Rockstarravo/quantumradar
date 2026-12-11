@@ -1,0 +1,53 @@
+name: 1 · Checks
+
+# Fast checks that need no database: formatting, module hygiene, vet,
+# staticcheck, workflow and shell lint. Locally: make lint
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  go:
+    name: 1 · Lint · Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed on: $unformatted"
+            exit 1
+          fi
+      - name: Module files are tidy and verified
+        run: |
+          go mod tidy -diff
+          go mod verify
+          (cd tools && go mod tidy -diff)
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck (all checks, including style)
+        run: .bin/staticcheck -checks all ./...
+
+  workflows:
+    name: 1 · Lint · Workflows and scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: actionlint (runs shellcheck on every run step)
+        run: .bin/actionlint
+      - name: shellcheck on the repository's scripts
+        run: find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck

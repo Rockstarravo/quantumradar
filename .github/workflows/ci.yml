@@ -1,0 +1,56 @@
+name: CI
+
+# Every pull request, and every push to main, runs each stage once. The last
+# job, "✅ All required checks", is the only check branch protection needs:
+# renaming or adding a job never breaks merging. See CONTRIBUTING.md for what
+# each check does and how to run it locally.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # A new push to a pull request cancels its older run; main runs in full.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Stage 1
+    uses: ./.github/workflows/stage-1-checks.yml
+    permissions:
+      contents: read
+  test:
+    name: Stage 2
+    uses: ./.github/workflows/stage-2-test.yml
+    permissions:
+      contents: read
+  security:
+    name: Stage 3
+    uses: ./.github/workflows/stage-3-security.yml
+    permissions:
+      contents: read
+  build:
+    name: Stage 5
+    uses: ./.github/workflows/stage-5-build.yml
+    permissions:
+      contents: read
+
+  all-required:
+    name: ✅ All required checks
+    if: always()
+    needs: [checks, test, security, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every stage passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
