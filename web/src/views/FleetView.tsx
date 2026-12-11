@@ -30,10 +30,9 @@ export function FleetView({ add = false }: { add?: boolean }) {
     // Leave #/fleet/add, so the same link opens the wizard again.
     if (window.location.hash === "#/fleet/add") window.location.hash = "#/fleet";
   };
-  useEffect(() => {
-    if (load.state !== "ok") return;
-    setSelected((cur) => (cur ? (load.value.items.find((a) => a.id === cur.id) ?? cur) : cur));
-  }, [load]);
+  // The panel shows the asset as the list last loaded it, in the same
+  // render, so a save never uses a revision the list has already replaced.
+  const managed = selected && load.state === "ok" ? (load.value.items.find((a) => a.id === selected.id) ?? selected) : selected;
 
   return (
     <section aria-labelledby="fleet-title">
@@ -109,7 +108,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
             </nav>
           </>
         ))}
-      {selected && <AssetPanel key={selected.id} asset={selected} onChanged={retry} onClose={() => setSelected(null)} />}
+      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={retry} onClose={() => setSelected(null)} />}
       <RegisterAsset onSaved={retry} />
     </section>
   );
