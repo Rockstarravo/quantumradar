@@ -31,6 +31,7 @@ type OperatorService interface {
 	ReviseScope(ctx context.Context, p inventory.Principal, assetID, scopeID string, in inventory.ScopeInput) (bool, error)
 	CreateEnrollment(ctx context.Context, p inventory.Principal, assetID string) (inventory.Grant, error)
 	RevokeEnrollment(ctx context.Context, p inventory.Principal, assetID, enrollmentID string) (bool, error)
+	GetEnrollment(ctx context.Context, assetID, enrollmentID string) (inventory.EnrollmentStatus, error)
 	ChangeCollectorStatus(ctx context.Context, p inventory.Principal, collectorID, status, reason string) (bool, error)
 	AssignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string, expiresAt *time.Time) (bool, error)
 	UnassignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string) (bool, error)
@@ -75,6 +76,8 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
 	routes.Handle("GET /v1/assets", a.require(oidc.RoleOperator, "asset.list", a.listAssets))
+	routes.Handle("GET /v1/install", a.require(oidc.RoleOperator, "install.read", a.installSettings))
+	routes.Handle("GET /v1/assets/{assetId}/enrollments/{enrollmentId}", a.require(oidc.RoleOperator, "enrollment.read", a.getEnrollment))
 	routes.Handle("GET /v1/audit", a.require(oidc.RoleAdministrator, "audit.list", a.listAudit))
 	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
 	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
@@ -404,6 +407,33 @@ func (a *operatorAPI) createEnrollment(w http.ResponseWriter, r *http.Request, i
 		return EnrollmentGrant{EnrollmentID: g.EnrollmentID, Authorization: g.Authorization,
 			ExpiresAt: g.ExpiresAt.UTC().Format(time.RFC3339)}, err
 	})
+}
+
+func (a *operatorAPI) getEnrollment(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	st, err := a.svc.GetEnrollment(r.Context(), r.PathValue("assetId"), r.PathValue("enrollmentId"))
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// installSettings fills in the console's collector install command. Unset
+// fields are empty and the console asks for them.
+func (a *operatorAPI) installSettings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	var out InstallSettings
+	if a.browser != nil {
+		out = a.browser.Install
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *operatorAPI) revokeEnrollment(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {

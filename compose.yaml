@@ -106,6 +106,8 @@ services:
       - -oidc-client-secret-file=/config/server/web-client-secret
       - -public-origin=https://localhost:10443
       - -web-root=/usr/share/quantumradar/web
+      # Fills in the console's collector install command.
+      - -collector-ca=/config/public/ca.pem
     environment:
       QR_DATABASE_URL_FILE: /config/server/database-url
     ports:

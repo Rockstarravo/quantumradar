@@ -22,18 +22,22 @@ To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantum
 
 ### Add a host
 
-Register the host and its scope in the console's Fleet section, or with `server admin`, and issue an enrollment. Then, on the host, as root:
+The quickest way is the console: Fleet → "Add a host". Its last step shows a command to paste on the host, already filled in with the server's address, its CA certificate, the release and the host's folders. It also issues an enrollment and waits, live, until the collector enrolls; the server then assigns that collector to the host. The command downloads `collector-install.sh` and checks it against the release's `SHA256SUMS` before running it. The installer then asks for the enrollment authorization at the terminal, without showing it, so it never appears on a command line, on screen or in the shell history. The console clears the authorization from the page once you copy it, or after 60 seconds.
+
+Without the console, register the host and its scope with `server admin` and issue an enrollment. Then, on the host, as root:
 
 ```sh
 sudo sh install.sh --server SERVER-HOST --ca quantumradar-ca.pem --authorization-file authorization.txt \
   --version vX.Y.Z --selector etc=/etc
 ```
 
+`--ask-authorization` instead of `--authorization-file` asks for it at the terminal. Either way it is only needed the first time: a host that is already enrolled is not asked again.
+
 `deploy/collector/install.sh` does the following:
 - downloads that release's collector and checks it against the release's `SHA256SUMS`, or installs a binary you give with `--binary FILE --sha256 HEX`;
 - creates the `quantumradar-collector` system user and its private state directory;
 - writes `/etc/quantumradar/policy.json` from the `--selector handle=root` options;
-- enrolls once, reading the authorization from its file, never from the command line;
+- enrolls once, reading the authorization from its file or the terminal, never from the command line;
 - installs a hardened systemd service with a timer that runs `managed-run` every 15 minutes (`--interval`).
 
 By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
@@ -132,7 +136,7 @@ Each finding names its detector, evidence type, artifact kind and identity (the 
 
 Signing keys are fetched from the key set URL and trusted for at most five minutes before being fetched again, at most once every ten seconds. A key Keycloak withdraws stops verifying within five minutes. If Keycloak cannot be reached, the last key set keeps working for up to an hour after it was fetched; after that, requests get `503` until Keycloak answers again.
 
-With `quantumradar-operator`, callers can also manage the fleet: `PUT /v1/assets/{id}`, `PUT /v1/assets/{id}/scopes/{scopeId}`, `POST` and `DELETE` on `/v1/assets/{id}/enrollments`, `PUT /v1/collectors/{id}/status`, `PUT` and `DELETE` on `/v1/collectors/{id}/assignments/{assetId}`, `GET /v1/collectors` and `GET /v1/assets`. `GET /v1/assets` lists each asset with its active scope revisions and the collectors whose assignment is in force. It returns at most 100 of each per asset and says when more were left out. `quantumradar-administrator` adds `GET /v1/audit`. Every write is audited under the caller's identity and request ID, including denied and failed attempts. Asset names, selector handles and detectors are tokens of up to 96 characters from `A-Z a-z 0-9 _ . : -`; the `admin` commands follow the same rule.
+With `quantumradar-operator`, callers can also manage the fleet: `PUT /v1/assets/{id}`, `PUT /v1/assets/{id}/scopes/{scopeId}`, `POST` and `DELETE` on `/v1/assets/{id}/enrollments`, `PUT /v1/collectors/{id}/status`, `PUT` and `DELETE` on `/v1/collectors/{id}/assignments/{assetId}`, `GET /v1/collectors`, `GET /v1/assets`, `GET /v1/assets/{id}/enrollments/{enrollmentId}` (whether a collector has used an enrollment yet, never the authorization) and `GET /v1/install`. `GET /v1/assets` lists each asset with its active scope revisions and the collectors whose assignment is in force. It returns at most 100 of each per asset and says when more were left out. `quantumradar-administrator` adds `GET /v1/audit`. Every write is audited under the caller's identity and request ID, including denied and failed attempts. Asset names, selector handles and detectors are tokens of up to 96 characters from `A-Z a-z 0-9 _ . : -`; the `admin` commands follow the same rule.
 
 Browser login for the console is enabled with three more flags. Keycloak generates the `quantumradar-web` client secret; save it in a file only the server's user can read:
 
@@ -147,13 +151,15 @@ Browser login for the console is enabled with three more flags. Keycloak generat
 
 ### Console
 
-The web console in `web/` is a view over the operator API. It opens on a Home page with a "Get started" checklist that tracks setup from the inventory itself: register a host, choose what to scan, install a collector, the first scan, the first findings. The next step has a button that goes straight to it, and every empty page says what is missing and links to the step that fixes it. Fleet's "Add a host" wizard asks for the host's name, what to look for (checkboxes with plain descriptions, the usual ones ticked), and which folders to read. It shows the `policy.json` the host needs, then registers the host with its first scope and offers an enrollment. Scope revisions are numbered automatically, and collectors are assigned from a list of the enrolled ones. The console also shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory. Revoking a collector is final and asks for confirmation first. Build it once, then point the server at the build:
+The web console in `web/` is a view over the operator API. It opens on a Home page with a "Get started" checklist that tracks setup from the inventory itself: register a host, choose what to scan, install a collector, the first scan, the first findings. The next step has a button that goes straight to it, and every empty page says what is missing and links to the step that fixes it. Fleet's "Add a host" wizard asks for the host's name, what to look for (checkboxes with plain descriptions, the usual ones ticked), and which folders to read. It shows the `policy.json` the host needs, then registers the host with its first scope and offers an enrollment. Scope revisions are numbered automatically, and collectors are assigned from a list of the enrolled ones. The console also shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory, until it is copied or for 60 seconds at most. Revoking a collector is final and asks for confirmation first. Build it once, then point the server at the build:
 
 ```sh
 (cd web && npm ci --ignore-scripts && npm run build)
 ./server serve ... -oidc-client-id quantumradar-web -oidc-client-secret-file web-client.secret \
   -public-origin https://localhost:10443 -web-root "$PWD/web/dist"
 ```
+
+To fill in the console's install command, give the server `-collector-ca FILE` (the CA certificate collectors trust for the server's TLS; `public/ca.pem` in a quickstart) and `-collector-release vX.Y.Z`. `-collector-host` names the server as hosts reach it; it defaults to the host name in `-public-origin`. Operators read these from `GET /v1/install`; the console asks for anything not set. The server accepts only certificates in the CA file and re-encodes them, so nothing else in it can reach a browser.
 
 `-web-root` needs browser login. The server then serves `/`, which is `index.html`, and the files directly under `/assets/` to anyone, because they hold no data. Every read the console makes is authenticated with the session cookie, and every other path still needs credentials. The page runs under its own Content-Security-Policy:
 - only scripts, styles and connections from the same origin;

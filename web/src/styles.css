@@ -7,6 +7,7 @@
   --line: #d6dbe1;
   --accent: #1f5fbf;
   --danger: #b42318;
+  --ok: #1a7f37;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
   color: var(--fg);
@@ -22,6 +23,7 @@
     --line: #333a43;
     --accent: #7fb0ff;
     --danger: #ff8a80;
+    --ok: #57d07a;
   }
 }
 
@@ -478,4 +480,62 @@ pre.code {
 
 input:disabled {
   opacity: 0.7;
+}
+
+/* Enrollment: the authorization sits beside its copy button, and the
+   waiting line turns into a success note once the collector enrolls. */
+.code-head .secret {
+  flex: 1;
+  min-width: 0;
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.spinner {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.done-note {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--ok);
+  border-left-width: 4px;
+  border-radius: 6px;
+  animation: appear 0.18s ease-out;
+}
+
+.done-note p {
+  margin-top: 0;
+}
+
+.done-note strong {
+  color: var(--ok);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .done-note {
+    animation: none;
+  }
 }

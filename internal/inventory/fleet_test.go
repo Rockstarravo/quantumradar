@@ -406,3 +406,50 @@ func TestListAssetsWithScopesAndAssignments(t *testing.T) {
 		t.Fatalf("past the end: %+v %v", page, err)
 	}
 }
+
+func TestEnrollmentStatus(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	state := func(enrollmentID string) inventory.EnrollmentStatus {
+		t.Helper()
+		st, err := f.store.GetEnrollment(ctx, hostAsset, enrollmentID)
+		must(t, err)
+		return st
+	}
+	g, err := f.store.CreateEnrollment(ctx, operator, hostAsset)
+	must(t, err)
+	if st := state(g.EnrollmentID); st.State != "waiting" || st.CollectorID != nil || st.ExpiresAt != g.ExpiresAt.UTC().Format(time.RFC3339) || st.ID != g.EnrollmentID {
+		t.Fatalf("new enrollment: %+v", st)
+	}
+	_, err = f.store.GetEnrollment(ctx, repoAsset, g.EnrollmentID)
+	wantCode(t, err, inventory.KindNotFound, "enrollment_not_found") // wrong asset
+	_, err = f.store.GetEnrollment(ctx, hostAsset, "not-a-uuid")
+	wantCode(t, err, inventory.KindNotFound, "enrollment_not_found")
+	_, err = f.store.GetEnrollment(ctx, "not-a-uuid", g.EnrollmentID)
+	wantCode(t, err, inventory.KindNotFound, "enrollment_not_found")
+
+	cert, err := f.store.Enroll(ctx, enrollBody(t, g.Authorization))
+	must(t, err)
+	if st := state(g.EnrollmentID); st.State != "enrolled" || st.CollectorID == nil || *st.CollectorID != cert.CollectorID {
+		t.Fatalf("used enrollment: %+v", st)
+	}
+
+	revoked, err := f.store.CreateEnrollment(ctx, operator, hostAsset)
+	must(t, err)
+	_, err = f.store.RevokeEnrollment(ctx, operator, hostAsset, revoked.EnrollmentID)
+	must(t, err)
+	if st := state(revoked.EnrollmentID); st.State != "revoked" {
+		t.Fatalf("revoked enrollment: %+v", st)
+	}
+
+	late, err := f.store.CreateEnrollment(ctx, operator, hostAsset)
+	must(t, err)
+	f.clock.advance(inventory.EnrollmentTTL - time.Second)
+	if st := state(late.EnrollmentID); st.State != "waiting" {
+		t.Fatalf("just before expiry: %+v", st)
+	}
+	f.clock.advance(time.Second)
+	if st := state(late.EnrollmentID); st.State != "expired" {
+		t.Fatalf("at expiry: %+v", st)
+	}
+}

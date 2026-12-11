@@ -42,6 +42,48 @@ func (s *Store) RevokeEnrollment(ctx context.Context, p Principal, assetID, enro
 	return replayed, err
 }
 
+// EnrollmentStatus is where one enrollment stands, for a console that waits
+// for its collector. It never carries the authorization.
+type EnrollmentStatus struct {
+	ID string `json:"enrollmentId"`
+	// State is waiting, enrolled, expired or revoked.
+	State     string `json:"state"`
+	ExpiresAt string `json:"expiresAt"`
+	// CollectorID is the collector that used it, once enrolled. Enrolling
+	// also assigns that collector to the asset.
+	CollectorID *string `json:"collectorId"`
+}
+
+// GetEnrollment reports one enrollment of an asset.
+func (s *Store) GetEnrollment(ctx context.Context, assetID, enrollmentID string) (EnrollmentStatus, error) {
+	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(enrollmentID) {
+		return EnrollmentStatus{}, fail(KindNotFound, "enrollment_not_found")
+	}
+	var expires time.Time
+	var consumed, revoked *time.Time
+	out := EnrollmentStatus{ID: enrollmentID}
+	err := s.pool.QueryRow(ctx, `SELECT expires_at, consumed_at, revoked_at, collector_id::text FROM enrollment WHERE id = $1 AND asset_id = $2`,
+		enrollmentID, assetID).Scan(&expires, &consumed, &revoked, &out.CollectorID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EnrollmentStatus{}, fail(KindNotFound, "enrollment_not_found")
+	}
+	if err != nil {
+		return EnrollmentStatus{}, err
+	}
+	out.ExpiresAt = expires.UTC().Format(time.RFC3339)
+	switch {
+	case revoked != nil:
+		out.State = "revoked"
+	case consumed != nil:
+		out.State = "enrolled"
+	case !s.now().Before(expires):
+		out.State = "expired"
+	default:
+		out.State = "waiting"
+	}
+	return out, nil
+}
+
 // AssignCollector lets a collector scan an asset until expiresAt, or
 // indefinitely when it is nil. The expiry must be in the future. Repeating
 // the current active assignment is a no-op reported as replayed.

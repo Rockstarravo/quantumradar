@@ -195,7 +195,19 @@ func TestOperatorEnrollmentAndFleetWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	enrollmentID := grant.body["enrollmentId"].(string)
+	status := e.do(t, "operator", http.MethodGet, enrollPath+"/"+enrollmentID, "", "")
+	if status.status != http.StatusOK || status.body["state"] != "waiting" || status.body["expiresAt"] != grant.body["expiresAt"] ||
+		status.body["collectorId"] != nil || status.body["enrollmentId"] != enrollmentID || status.body["authorization"] != nil {
+		t.Fatalf("enrollment status: %d %v", status.status, status.body)
+	}
+	expectError(t, e.do(t, "viewer", http.MethodGet, enrollPath+"/"+enrollmentID, "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "operator", http.MethodGet, enrollPath+"/"+enrollmentID+"?x=1", "", ""), http.StatusBadRequest, "invalid_query")
+	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/assets/aaaaaaaa-0000-4000-8000-00000000ffff/enrollments/"+enrollmentID, "", ""),
+		http.StatusNotFound, "enrollment_not_found")
 	expectAck(t, e.do(t, "operator", http.MethodDelete, enrollPath+"/"+enrollmentID, "", ""), http.StatusOK, enrollmentID, false)
+	if r := e.do(t, "operator", http.MethodGet, enrollPath+"/"+enrollmentID, "", ""); r.body["state"] != "revoked" {
+		t.Fatalf("revoked status: %v", r.body)
+	}
 	expectAck(t, e.do(t, "operator", http.MethodDelete, enrollPath+"/"+enrollmentID, "", ""), http.StatusOK, enrollmentID, true)
 	expectError(t, e.do(t, "operator", http.MethodPost, "/v1/assets/aaaaaaaa-0000-4000-8000-00000000ffff/enrollments", "", ""),
 		http.StatusNotFound, "asset_not_found")
@@ -211,6 +223,9 @@ func TestOperatorEnrollmentAndFleetWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := cert.CollectorID
+	if r := e.do(t, "operator", http.MethodGet, enrollPath+"/"+g.EnrollmentID, "", ""); r.body["state"] != "enrolled" || r.body["collectorId"] != c {
+		t.Fatalf("used enrollment status: %v", r.body)
+	}
 	list := e.do(t, "operator", http.MethodGet, "/v1/collectors?limit=10", "", "")
 	if items, _ := list.body["items"].([]any); list.status != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != c {
 		t.Fatalf("collectors: %d %v", list.status, list.body)
