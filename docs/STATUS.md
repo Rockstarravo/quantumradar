@@ -857,3 +857,25 @@ Owner direction on 2026-12-11: a UX review of the console and setup, to be fixed
 - **Mutation checks**: 27 changes to `server init`, the URL file reader, the token URL wiring and the worker are all caught. Two of them first survived, and new tests now catch them: reading a named pipe as the URL file, which would wait forever, and the usage message for `-oidc-token-url` without browser login.
 - **Gates**: the full race suite, vet and staticcheck pass, and coverage is 85.5% against a floor of 83.0%. actionlint passes on the new workflows, and shellcheck passes on the new scripts.
 - **Open points**: the demo scan is partial, because the collector cannot read root-only files under `/etc`, as designed. Keycloak's `start-dev` also listens on plain HTTP 8080 inside the Compose network; that port is not published.
+
+## M3 exit gate: load, confirmed by the owner
+
+On 2026-12-11 the owner supplied a `loadgen` report from a run of the full gate profile, to confirm the gate outside the development container. The report says `"pass": true` with no failures. Each figure was checked against the thresholds in `internal/loadgen/run.go`:
+
+| Gate | Threshold | Reported | Development container (2026-12-08) |
+| --- | --- | --- | --- |
+| Collectors | 100 | 100 | 100 |
+| Seeded observations | at least 1M | 1,049,500 | 1,049,500 |
+| Window | 30 minutes | 1,800 s | 1,800 s |
+| Rate | at least 99% of 1,000/s | 1,000/s, no late starts | 1,000/s |
+| Uploads | none failed | 3,600 scans, 10,800 requests, all `200` | same |
+| p95 acknowledgement | under 500 ms | **59.8 ms** (p99 70.9, max 925) | 41.0 ms |
+| p95 projection lag | under 60 s | **196 ms** (p99 203, max 355) | 195 ms |
+| Stored exactly once | stored = acknowledged, no duplicates | 1,800,000 = 1,800,000, 0 duplicates | same |
+
+- All 3,600 scans in the window were projected.
+- The slowest acknowledgement, 925 ms, was a single batch request. The batch p99 is 80 ms, so it is an outlier, not a trend.
+- The margins remain wide: about 8× on acknowledgement and 300× on projection lag.
+- The report does not name the machine or the commit it ran. Add them here when known.
+
+With this, both halves of the M3 exit gate have passed: zero false removals, and load.
