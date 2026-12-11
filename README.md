@@ -170,21 +170,12 @@ The quickstart runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumra
 
 ## Quality gates
 
-Every push to `main` or an `m3-*` branch, and every pull request, runs:
+Every pull request, and every push to `main`, runs the CI workflow once. Its stages are:
+- **Checks**: formatting, module hygiene, `go vet`, `staticcheck`, and lint for workflows and shell scripts.
+- **Tests**: the Go suite against PostgreSQL 16 on amd64 and arm64, the coverage floor, the collector's resource profile, and the console.
+- **Security**: `govulncheck`, OSV-Scanner with the license allowlist, `go-licenses`, and Trivy for secrets and configuration.
+- **Build**: binaries for both architectures, and the scanner image with its Trivy scan.
 
-- **Tests**: `go test -race -shuffle=on -count=3 ./...` against PostgreSQL 16, with the JDK the Java source parser needs.
-- **Coverage**: statement coverage across all packages must stay at or above `.github/coverage-floor`. The job summary lists coverage per package. Raise the floor when coverage rises; never lower it to let a change through.
-- **Static analysis**: `gofmt`, `go mod tidy -diff`, `go mod verify`, `go vet` and `staticcheck -checks all`, which includes the style checks.
-- **Vulnerabilities**: `govulncheck` on the code and its dependencies.
-- **Licenses**: every dependency must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause or ISC. These are permissive and compatible with this project's MIT license. OSV-Scanner checks the same allowlist independently.
-- **Known vulnerabilities**: OSV-Scanner checks every module in `go.mod` against the OSV database on each push and pull request, and daily. Any known vulnerability fails, whether or not our code calls it. `govulncheck` also reports the vulnerabilities our code can actually reach.
-- **Console**: `npm ci --ignore-scripts` from the lockfile, then the TypeScript typecheck, the console's tests and the production build. The job fails if the built page holds inline script or style or `data:` URLs, which its policy refuses. OSV-Scanner reads `web/package-lock.json` as well, so npm packages, development tools included, must pass the same vulnerability check and license allowlist.
-- **Quickstart**: `docker compose up` from a clean checkout, then a scripted sign-in as the first administrator that reads the demo findings, a second start that must change nothing, and `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan. The server image is scanned with Trivy like the scanner image.
-- **Scanner image**: the source scanner image is built from base images pinned by digest, run against the Compose acceptance fixture, and scanned with Trivy on each push and pull request, and daily. The build fails on a HIGH or CRITICAL vulnerability that has a fix; the job summary lists every finding. Trivy also checks the Dockerfile for misconfigurations and the repository for committed secrets.
+- **End to end**: `docker compose up` from a clean checkout; a scripted sign-in as the first administrator that reads the demo findings; a second start that must change nothing; and `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan. The server image is scanned with Trivy.
 
-To check coverage locally against the floor:
-
-```sh
-go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
-scripts/ci/coverage-gate.sh cover.out
-```
+Branch protection needs only **✅ All required checks**. A daily vulnerability watch opens an issue when a new advisory affects `main`, without turning `main` red. [CONTRIBUTING.md](CONTRIBUTING.md) lists every check, why it exists and the `make` target that runs it locally. `make ci` runs them all.

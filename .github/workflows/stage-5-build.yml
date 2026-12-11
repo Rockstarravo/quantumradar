@@ -1,35 +1,49 @@
-name: Source scanner image
+name: 5 · Build
 
-# Builds the scanner image from digest-pinned bases, runs the Compose
-# acceptance fixture, and scans the image with Trivy. The daily run catches
-# advisories published after the image's packages were chosen.
+# Release binaries for amd64 and arm64, and the scanner image with its
+# acceptance fixture and Trivy scan. Locally: make build
 on:
-  push:
-    branches: [main, 'm3-*']
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: '41 4 * * *'
-  workflow_dispatch:
+  workflow_call:
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
-  # Run as a container pinned by digest, not through trivy-action, whose
-  # release tags were hijacked in 2026.
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
-  source-compose:
-    name: Build, accept and scan the scanner image
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+  binaries:
+    name: 5 · Build · Binaries (linux amd64 and arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build and verify the offline scanner
+      - uses: ./.github/actions/setup-go
+      - name: Build
+        run: make build
+      - name: Summary
+        run: |
+          {
+            echo '### Binaries'
+            echo '```'
+            (cd .bin/dist && sha256sum -- *)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  scanner-image:
+    name: 5 · Build · Scanner image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and accept the offline scanner
         run: |
           docker compose config --quiet
           docker compose --profile source build scanner
@@ -53,10 +67,3 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           trivy image --quiet --scanners vuln --severity HIGH,CRITICAL \
             --ignore-unfixed --exit-code 1 --format table "$image"
-      - name: Trivy configuration and secret scan
-        # Checks the Dockerfile and Compose file for misconfigurations and
-        # the repository for committed secrets.
-        run: |
-          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
-            "$TRIVY_IMAGE" fs --quiet --scanners misconfig,secret \
-            --severity HIGH,CRITICAL --exit-code 1 /src

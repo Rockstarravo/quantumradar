@@ -1,36 +1,29 @@
-name: Quickstart
+name: 6 · End to end
 
 # Starts the whole quickstart with `docker compose up`, signs in as its first
 # administrator and reads the demo findings. Then installs the collector on
 # the runner with deploy/collector/install.sh under real systemd, and checks
 # that its first run reaches the server. The server image is scanned with
-# Trivy, on each push and pull request and daily.
+# Trivy. Locally: docker compose up -d, then the same steps.
 on:
-  push:
-    branches: [main, 'm3-*']
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: '17 5 * * *'
-  workflow_dispatch:
+  workflow_call:
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
   quickstart:
-    name: Start, sign in, collect and scan the image
+    name: 6 · End to end · Quickstart
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Shell scripts
-        run: shellcheck deploy/collector/install.sh deploy/quickstart/*.sh scripts/ci/wait-exited.sh
       - name: docker compose up
         run: |
           docker compose config --quiet
