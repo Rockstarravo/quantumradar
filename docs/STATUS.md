@@ -813,3 +813,25 @@ Work is on `m3-console-fleet-ui`. It is the second part of fleet management in t
 - **Browser check**: the production build was driven in Chromium under the server's exact policy, against a mock API. Both new screens worked with no policy violations or errors. The page still holds no inline script, inline style or `data:` URLs.
 
 Remaining M3 work: confirming the load gate on the reference hardware.
+
+## M3 exit gate: load, confirmed by the owner
+
+On 2026-12-11 the owner supplied a `loadgen` report from a run of the full gate profile, to confirm the gate outside the development container. The report says `"pass": true` with no failures. Each figure was checked against the thresholds in `internal/loadgen/run.go`:
+
+| Gate | Threshold | Reported | Development container (2026-12-08) |
+| --- | --- | --- | --- |
+| Collectors | 100 | 100 | 100 |
+| Seeded observations | at least 1M | 1,049,500 | 1,049,500 |
+| Window | 30 minutes | 1,800 s | 1,800 s |
+| Rate | at least 99% of 1,000/s | 1,000/s, no late starts | 1,000/s |
+| Uploads | none failed | 3,600 scans, 10,800 requests, all `200` | same |
+| p95 acknowledgement | under 500 ms | **59.8 ms** (p99 70.9, max 925) | 41.0 ms |
+| p95 projection lag | under 60 s | **196 ms** (p99 203, max 355) | 195 ms |
+| Stored exactly once | stored = acknowledged, no duplicates | 1,800,000 = 1,800,000, 0 duplicates | same |
+
+- All 3,600 scans in the window were projected.
+- The slowest acknowledgement, 925 ms, was a single batch request. The batch p99 is 80 ms, so it is an outlier, not a trend.
+- The margins remain wide: about 8× on acknowledgement and 300× on projection lag.
+- The report does not name the machine or the commit it ran. Add them here when known.
+
+With this, both halves of the M3 exit gate have passed: zero false removals, and load.
