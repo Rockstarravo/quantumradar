@@ -3,10 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -34,7 +37,8 @@ import (
 const usage = `usage:
   server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-enroll-addr ADDR] [-collector-addr ADDR]
                 [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
-                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-oidc-token-url URL] [-web-root DIR]]]
+                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-oidc-token-url URL] [-web-root DIR]
+                  [-collector-host HOST] [-collector-ca FILE] [-collector-release vX.Y.Z]]]
   server init -dir DIR [-realm FILE] [-public-origin https://HOST[:PORT]] [-database-host HOST] [-host NAME]...
   server admin register-asset -id UUID -kind host|repository -namespace NS -external-id ID -display HANDLE
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
@@ -150,6 +154,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	publicOrigin := fs.String("public-origin", "", "")
 	webRoot := fs.String("web-root", "", "")
 	tokenURL := fs.String("oidc-token-url", "", "")
+	collectorHost := fs.String("collector-host", "", "")
+	collectorCA := fs.String("collector-ca", "", "")
+	collectorRelease := fs.String("collector-release", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return usageError("invalid serve arguments")
 	}
@@ -160,8 +167,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		(browserSet[0] && *oidcIssuer == "") {
 		return usageError("-oidc-client-id, -oidc-client-secret-file and -public-origin go together, with the -oidc-* verifier flags")
 	}
-	if (*webRoot != "" || *tokenURL != "") && *clientID == "" {
-		return usageError("-web-root and -oidc-token-url need browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
+	if (*webRoot != "" || *tokenURL != "" || *collectorHost != "" || *collectorCA != "" || *collectorRelease != "") && *clientID == "" {
+		return usageError("-web-root, -oidc-token-url and -collector-* need browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
 	}
 	for _, required := range []string{*issuerChain, *issuerKey, *tlsCert, *tlsKey, *clientCA} {
 		if required == "" {
@@ -205,6 +212,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		}
 		if *clientID != "" {
 			if browser, err = newBrowserLogin(*oidcIssuer, *clientID, *clientSecretFile, *publicOrigin, *tokenURL, client); err != nil {
+				return err
+			}
+			if browser.Install, err = installSettings(*publicOrigin, *collectorHost, *collectorCA, *collectorRelease); err != nil {
 				return err
 			}
 			if *webRoot != "" {
@@ -312,6 +322,73 @@ func newBrowserLogin(issuer, clientID, secretFile, origin, tokenURL string, clie
 		return nil, err
 	}
 	return &httpapi.BrowserLogin{Flow: flow, Origin: origin}, nil
+}
+
+// Install-setting checks: the same forms deploy/collector/install.sh accepts.
+var (
+	installHost    = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$|^\[[0-9A-Fa-f:]{2,39}\]$`)
+	installRelease = regexp.MustCompile(`^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
+)
+
+// maxCollectorCABytes bounds -collector-ca, which the console shows.
+const maxCollectorCABytes = 64 << 10
+
+// installSettings checks what the console puts in its collector install
+// command. The host defaults to the public origin's host name.
+func installSettings(origin, host, caFile, release string) (httpapi.InstallSettings, error) {
+	var out httpapi.InstallSettings
+	if host == "" {
+		if u, err := url.Parse(origin); err == nil {
+			host = u.Hostname()
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+		}
+	}
+	if !installHost.MatchString(host) {
+		return out, usageError("-collector-host must be a host name or address, without a port")
+	}
+	out.Server = host
+	if release != "" && !installRelease.MatchString(release) {
+		return out, usageError("-collector-release must look like v1.2.3")
+	}
+	out.Release = release
+	if caFile == "" {
+		return out, nil
+	}
+	info, err := os.Stat(caFile)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxCollectorCABytes {
+		return out, errors.New("cannot read -collector-ca, or it is over 64 KiB")
+	}
+	raw, err := os.ReadFile(caFile)
+	if err != nil {
+		return out, errors.New("cannot read -collector-ca")
+	}
+	// Only certificates, re-encoded, so nothing else in the file (a private
+	// key by mistake, comments, PEM headers) can reach a browser.
+	var b strings.Builder
+	for rest := raw; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			if len(bytes.TrimSpace(rest)) != 0 {
+				return out, errors.New("-collector-ca must hold only PEM certificates")
+			}
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			return out, errors.New("-collector-ca must hold only PEM certificates")
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return out, errors.New("-collector-ca holds a certificate that does not parse")
+		}
+		b.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes}))
+	}
+	if b.Len() == 0 {
+		return out, errors.New("-collector-ca holds no certificates")
+	}
+	out.CA = b.String()
+	return out, nil
 }
 
 // consoleAssets opens the built console. The directory must hold index.html.

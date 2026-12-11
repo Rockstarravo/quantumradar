@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
 import { usePoll } from "./usePoll";
+import { installCommand, remaining, usableCA } from "./install";
+import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { words } from "./useAction";
 
 type Reply = { status: number; body: unknown };
@@ -303,6 +305,7 @@ const assetA = "aaaaaaaa-0000-4000-8000-000000000001";
 const scopeS = "bbbbbbbb-0000-4000-8000-000000000001";
 const collectorC = "cccccccc-0000-4000-8000-000000000001";
 const csrf = "csrf-value";
+const testCA = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ0E=\n-----END CERTIFICATE-----\n";
 
 function writes() {
   return requests
@@ -492,7 +495,7 @@ group("fleet", () => {
     expect(await screen.findByText("No change: it was already so.")).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
 
-    // An enrollment's authorization is shown once and can be hidden or revoked.
+    // An enrollment's authorization is shown once and can be revoked.
     const enrollment = "ffffffff-0000-4000-8000-000000000001";
     replies[`/v1/assets/${assetA}/enrollments`] = json(201, { enrollmentId: enrollment, authorization: "secret-auth-1", expiresAt: "2026-12-12T00:00:00Z" });
     fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
@@ -501,15 +504,12 @@ group("fleet", () => {
     expect(post).toMatchObject({ method: "POST", url: `/v1/assets/${assetA}/enrollments`, body: undefined });
     expect(post?.headers["Content-Type"]).toBeUndefined();
     expect(post?.headers["X-CSRF-Token"]).toBe(csrf);
-    fireEvent.click(screen.getByRole("button", { name: "Hide it" }));
-    expect(screen.queryByText("secret-auth-1")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
-    await screen.findByText("secret-auth-1");
     replies[`/v1/assets/${assetA}/enrollments/${enrollment}`] = ack(enrollment);
     fireEvent.click(screen.getByRole("button", { name: "Revoke it" }));
     expect(await screen.findByText("The enrollment is revoked.")).toBeTruthy();
     expect(screen.queryByText("secret-auth-1")).toBeNull();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/assets/${assetA}/enrollments/${enrollment}` });
+    expect(screen.getByRole("button", { name: "Issue a new enrollment" })).toBeTruthy();
 
     // The panel stays open while the list reloads, and closes on request.
     expect(screen.getByRole("heading", { name: /Manage web-1/ })).toBeTruthy();
@@ -561,6 +561,7 @@ group("fleet", () => {
 
   it("adds a host step by step, with replay-safe IDs", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
@@ -654,9 +655,13 @@ group("fleet", () => {
     expect(writes().slice(2).map((w) => w.url)).toEqual([scope!.url]);
     await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/assets?")).length).toBeGreaterThan(listed));
 
-    // 5. Install: the selector options for the install script, and an enrollment for this host.
+    // 5. Install: a command with the server's settings and the chosen folders, and an enrollment for this host.
     expect(step()).toBe("Install the collector");
-    expect(screen.getByText("--selector etc=/etc --selector dpkg=/var/lib/dpkg")).toBeTruthy();
+    const command = await screen.findByLabelText("Install command");
+    expect(command.textContent).toContain("cat > quantumradar-ca.pem <<'QUANTUMRADAR_CA_END'\n" + testCA + "QUANTUMRADAR_CA_END\n");
+    expect(command.textContent).toMatch(
+      /sudo sh collector-install\.sh --server qr\.example --ca quantumradar-ca\.pem --ask-authorization --version v1\.2\.3 --selector etc=\/etc --selector dpkg=\/var\/lib\/dpkg$/,
+    );
     const enroll = `${register!.url}/enrollments`;
     replies[enroll] = json(201, { enrollmentId: "ffffffff-0000-4000-8000-000000000002", authorization: "secret-auth-2", expiresAt: "2026-12-12T00:00:00Z" });
     fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
@@ -836,5 +841,197 @@ group("host scope", () => {
     // install.sh builds {"selectors":{"etc":{"root":"/etc","exclude":[]},...}} from --selector flags.
     expect(JSON.stringify(JSON.parse(policyJSON(folders)))).toBe('{"selectors":{"etc":{"root":"/etc","exclude":[]},"dpkg":{"root":"/var/lib/dpkg","exclude":[]}}}');
     expect(selectorFlags(folders)).toBe("--selector etc=/etc --selector dpkg=/var/lib/dpkg");
+  });
+});
+
+group("install command", () => {
+  const sel = "--selector etc=/etc --selector dpkg=/var/lib/dpkg";
+  const tail = "sha256sum --ignore-missing -c SHA256SUMS &&\nsudo sh collector-install.sh";
+  it("fills in the server, release, CA and folders", () => {
+    const c = installCommand("qr.example", "v1.2.3", testCA, sel);
+    expect(c).toBe(
+      [
+        "cat > quantumradar-ca.pem <<'QUANTUMRADAR_CA_END'",
+        "-----BEGIN CERTIFICATE-----",
+        "MIIBszCCAVmgAwIBAgIUQ0E=",
+        "-----END CERTIFICATE-----",
+        "QUANTUMRADAR_CA_END",
+        "curl -fsSLO https://github.com/Rockstarravo/quantumradar/releases/download/v1.2.3/collector-install.sh &&",
+        "curl -fsSLO https://github.com/Rockstarravo/quantumradar/releases/download/v1.2.3/SHA256SUMS &&",
+        "sha256sum --ignore-missing -c SHA256SUMS &&",
+        `sudo sh collector-install.sh --server qr.example --ca quantumradar-ca.pem --ask-authorization --version v1.2.3 ${sel}`,
+      ].join("\n"),
+    );
+    expect(installCommand("[fd00::1]", "v10.0.1", testCA + testCA, "")).toContain(`${tail} --server [fd00::1] --ca quantumradar-ca.pem --ask-authorization --version v10.0.1`);
+  });
+  it("never carries anything that is not in an accepted form", () => {
+    for (const server of ["", "qr.example; rm -rf /", "$(id)", "qr example", "qr.example:8443", "a\nb"]) expect(installCommand(server, "v1.2.3", testCA, sel)).toBe("");
+    for (const release of ["", "1.2.3", "v1.2", "v1.2.3-rc1", "v1.2.3 && id", "latest"]) expect(installCommand("qr.example", release, testCA, sel)).toBe("");
+    // A CA not in the server's form is left out; the command names ca.pem instead.
+    const inside = (line: string) => testCA.replace("-----END", `${line}\n-----END`);
+    for (const ca of [
+      "",
+      "x",
+      testCA + "EOF\n",
+      testCA.replace("MIIB", "MI'IB"),
+      "-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n",
+      // A line that could end a here-document, or is not whole base64 groups.
+      inside("EOF"),
+      inside("QUANTUMRADAR_CA_END"),
+      inside("AAAAA"),
+      inside("A".repeat(68)),
+    ]) {
+      expect(usableCA(ca)).toBe("");
+      const c = installCommand("qr.example", "v1.2.3", ca, sel);
+      expect(c.startsWith("curl ")).toBe(true);
+      expect(c).toContain("--ca ca.pem --ask-authorization");
+    }
+    // Folders not in hostScope's form are left out too.
+    for (const bad of ["--selector etc=/etc; id", "--selector etc=relative", "--selector e tc=/etc", "-selector etc=/etc", `${sel} `]) {
+      expect(installCommand("qr.example", "v1.2.3", "", bad).endsWith("--version v1.2.3")).toBe(true);
+    }
+  });
+  it("counts down to expiry", () => {
+    const at = Date.parse("2026-12-12T00:10:00Z");
+    expect(remaining("2026-12-12T00:10:00Z", at - 600_000)).toBe("10:00");
+    expect(remaining("2026-12-12T00:10:00Z", at - 61_500)).toBe("1:01");
+    expect(remaining("2026-12-12T00:10:00Z", at - 9_000)).toBe("0:09");
+    expect(remaining("2026-12-12T00:10:00Z", at - 999)).toBe("");
+    expect(remaining("2026-12-12T00:10:00Z", at + 5_000)).toBe("");
+    expect(remaining("not a time", at)).toBe("");
+  });
+});
+
+group("enrollment", () => {
+  const asset = "aaaaaaaa-0000-4000-8000-0000000000e1";
+  const id = "ffffffff-0000-4000-8000-0000000000e1";
+  const statusPath = `/v1/assets/${asset}/enrollments/${id}`;
+  let clipboard: string[];
+  let state: string;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-12T00:00:00Z") });
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-qr_csrf=${csrf}`);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    clipboard = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async (t: string) => void clipboard.push(t)) } });
+    state = "waiting";
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
+    replies[`/v1/assets/${asset}/enrollments`] = json(201, { enrollmentId: id, authorization: "secret-auth-9", expiresAt: "2026-12-12T00:10:00Z" });
+    replies[statusPath] = (_url, init) =>
+      init?.method === "DELETE"
+        ? json(200, { resourceId: id, replayed: false })
+        : json(200, { enrollmentId: id, state, expiresAt: "2026-12-12T00:10:00Z", collectorId: state === "enrolled" ? collectorC : null });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const polls = () => requests.filter((r) => r.url === statusPath && (r.init?.method ?? "GET") === "GET");
+  const issue = async (onEnrolled = vi.fn()) => {
+    render(<Enrollment assetId={asset} selectors="--selector etc=/etc" onEnrolled={onEnrolled} />);
+    await tick(0);
+    fireEvent.click(screen.getByRole("button", { name: "Issue an enrollment" }));
+    await tick(0);
+    return onEnrolled;
+  };
+
+  it("waits for the collector in the background and reports it assigned", async () => {
+    const onEnrolled = await issue();
+    expect(screen.getByRole("status").textContent).toBe("Waiting for the collector to enroll…");
+    expect(screen.getByText("Expires in 10:00.")).toBeTruthy();
+    await tick(pollMs);
+    expect(screen.getByText("Expires in 9:55.")).toBeTruthy();
+    expect(polls()).toHaveLength(1);
+    // Polls never count as activity, and never carry the authorization.
+    expect(new Headers(polls()[0]!.init?.headers).get("QR-Background")).toBe("1");
+    expect(requests.some((r) => r.url.includes("secret-auth-9") || String(r.init?.body ?? "").includes("secret-auth-9"))).toBe(false);
+    state = "enrolled";
+    await tick(pollMs);
+    expect(screen.getByRole("status").textContent).toMatch(/^Collector cccccccc enrolled and is assigned to this host/);
+    expect(screen.queryByText("secret-auth-9")).toBeNull();
+    expect(screen.queryByLabelText("Install command")).toBeNull();
+    expect(onEnrolled).toHaveBeenCalledTimes(1);
+    // Once enrolled it stops asking.
+    await tick(pollMs * 4);
+    expect(polls()).toHaveLength(2);
+    expect(onEnrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the authorization once copied", async () => {
+    await issue();
+    fireEvent.click(screen.getByRole("button", { name: "Copy authorization" }));
+    await tick(0);
+    expect(clipboard).toEqual(["secret-auth-9"]);
+    expect(screen.queryByText("secret-auth-9")).toBeNull();
+    expect(screen.getByText(/copied and cleared from this page/)).toBeTruthy();
+    expect(window.location.href).not.toContain("secret-auth-9");
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret-auth-9");
+    // The command never holds it.
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    await tick(0);
+    expect(clipboard[1]).toContain("--ask-authorization");
+    expect(clipboard[1]).not.toContain("secret-auth-9");
+  });
+
+  it("clears the authorization after 60 seconds even if not copied", async () => {
+    await issue();
+    await tick(secretMs - 1);
+    expect(screen.getByText("secret-auth-9")).toBeTruthy();
+    await tick(1);
+    expect(screen.queryByText("secret-auth-9")).toBeNull();
+    expect(screen.getByText(/cleared from this page after 60 seconds/)).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Waiting for the collector to enroll…");
+  });
+
+  it("offers a new enrollment once one expires", async () => {
+    await issue();
+    state = "expired";
+    await tick(pollMs);
+    expect(screen.getByRole("alert").textContent).toMatch(/expired before a collector used it/);
+    expect(screen.queryByText("secret-auth-9")).toBeNull();
+    expect(screen.getByRole("button", { name: "Issue a new enrollment" })).toBeTruthy();
+    await tick(pollMs * 3);
+    expect(polls()).toHaveLength(1);
+  });
+
+  it("stops waiting when revoked, and drops a reply that arrives late", async () => {
+    // Hold the next status reply until after the revoke.
+    const real = fetch;
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === statusPath && (init?.method ?? "GET") === "GET") await new Promise<void>((r) => (release = r));
+        return real(url, init);
+      }),
+    );
+    const onEnrolled = await issue();
+    await tick(pollMs);
+    state = "enrolled";
+    fireEvent.click(screen.getByRole("button", { name: "Revoke it" }));
+    await tick(0);
+    expect(screen.getByText("The enrollment is revoked.")).toBeTruthy();
+    expect(screen.queryByText("secret-auth-9")).toBeNull();
+    release();
+    await tick(0);
+    expect(screen.getByText("The enrollment is revoked.")).toBeTruthy();
+    expect(onEnrolled).not.toHaveBeenCalled();
+    await tick(pollMs * 3);
+    expect(polls()).toHaveLength(1);
+  });
+
+  it("asks for settings the server does not have", async () => {
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: "", release: "" });
+    await issue();
+    expect(screen.queryByLabelText("Install command")).toBeNull();
+    expect((screen.getByRole("button", { name: "Copy command" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Collector release"), { target: { value: "v2.0.0" } });
+    const c = screen.getByLabelText("Install command").textContent!;
+    expect(c.startsWith("curl ")).toBe(true);
+    expect(c).toContain("--server qr.example --ca ca.pem --ask-authorization --version v2.0.0 --selector etc=/etc");
+    expect(screen.getByText(/First copy the server's CA certificate to the host as ca\.pem/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Server address"), { target: { value: "qr.example; id" } });
+    expect(screen.queryByLabelText("Install command")).toBeNull();
   });
 });

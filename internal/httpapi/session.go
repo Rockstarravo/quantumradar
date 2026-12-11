@@ -43,6 +43,19 @@ type BrowserLogin struct {
 	// assets/. They are served to anyone, before authentication, because
 	// they hold no data; every read they make is authenticated.
 	Assets fs.FS
+	// Install fills in the collector install command the console shows.
+	Install InstallSettings
+}
+
+// InstallSettings are what a collector host needs to reach this server.
+// Each is optional; the console asks for what is missing.
+type InstallSettings struct {
+	// Server is the host name or address collectors use for this server.
+	Server string `json:"server"`
+	// CA is the PEM certificate collectors trust for the server's TLS.
+	CA string `json:"ca"`
+	// Release is the collector release to install, such as v1.2.3.
+	Release string `json:"release"`
 }
 
 // SessionService is the session storage the browser login uses.

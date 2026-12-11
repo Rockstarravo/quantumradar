@@ -2,6 +2,8 @@
 // origin with the session cookie; errors carry only the server's bounded
 // code and request ID, never request content.
 
+import type { InstallSettings } from "./install";
+
 export type Role = "viewer" | "analyst" | "operator" | "administrator";
 
 export const roleRank: Record<Role, number> = { viewer: 1, analyst: 2, operator: 3, administrator: 4 };
@@ -130,6 +132,15 @@ export type CollectorState = "active" | "suspended" | "revoked";
 export interface Ack {
   resourceId: string;
   replayed: boolean;
+}
+
+export type EnrollmentState = "waiting" | "enrolled" | "expired" | "revoked";
+
+export interface EnrollmentStatus {
+  enrollmentId: string;
+  state: EnrollmentState;
+  expiresAt: string;
+  collectorId: string | null;
 }
 
 export interface EnrollmentGrant {
@@ -265,6 +276,10 @@ export const api = {
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
   issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
+  // Polled while the console waits for a collector: a background read.
+  enrollment: (assetId: string, enrollmentId: string) =>
+    getJSON<EnrollmentStatus>(`/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`, undefined, { background: true }),
+  installSettings: () => getJSON<InstallSettings>("/v1/install"),
   revokeEnrollment: (assetId: string, enrollmentId: string) => send<Ack>("DELETE", `/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`),
   assign: (collectorId: string, assetId: string, expiresAt: string | null) =>
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`, { expiresAt }),

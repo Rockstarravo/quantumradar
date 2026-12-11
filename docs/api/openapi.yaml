@@ -782,6 +782,33 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+  /v1/install:
+    get:
+      operationId: getInstallSettings
+      summary: getInstallSettings
+      description: What the console fills into its collector install command. Empty strings are settings the server was not given.
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallSettings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
   /v1/audit:
     get:
       operationId: listAudit
@@ -1119,6 +1146,32 @@ paths:
         required: true
         schema: *id001
   /v1/assets/{assetId}/enrollments/{enrollmentId}:
+    get:
+      operationId: getEnrollment
+      summary: getEnrollment
+      description: Where one enrollment stands, for a console that waits for its collector. Never carries the authorization. Enrolling also assigns the collector to the asset.
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentStatus'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
     delete:
       operationId: revokeEnrollment
       summary: revokeEnrollment
@@ -1647,6 +1700,46 @@ components:
           type: string
           maxLength: 256
         expiresAt: *id003
+    EnrollmentStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - enrollmentId
+      - state
+      - expiresAt
+      - collectorId
+      properties:
+        enrollmentId: *id001
+        state:
+          type: string
+          enum:
+          - waiting
+          - enrolled
+          - expired
+          - revoked
+        expiresAt: *id003
+        collectorId:
+          oneOf:
+          - *id001
+          - type: 'null'
+    InstallSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - server
+      - ca
+      - release
+      properties:
+        server:
+          type: string
+          maxLength: 255
+        ca:
+          type: string
+          maxLength: 65536
+          description: PEM certificates collectors trust for the server's TLS, or empty.
+        release:
+          type: string
+          pattern: ^(v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})?$
     Collector:
       type: object
       additionalProperties: false

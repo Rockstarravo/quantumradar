@@ -1027,3 +1027,65 @@ Work is on `ci-restructure`.
   - Chromium, under the console's real Content-Security-Policy:
     - the whole wizard was driven at desktop width (light) and at 390 px (dark), with no console errors or policy violations;
     - the phone run found the overflow above; after the fix, no element extends past the screen at any step.
+
+## UX review, item 4: Enrollment that leads somewhere
+
+- **One command to paste**: the wizard's last step, and Manage on Fleet, show a command that installs and enrolls a collector. It is filled in from the server:
+  - the server's address as hosts reach it;
+  - its CA certificate, written to `quantumradar-ca.pem` by a here-document;
+  - the collector release;
+  - in the wizard, the host's folders as `--selector` options.
+  The command downloads `collector-install.sh` and `SHA256SUMS` from that release, checks the script, and runs it with `--ask-authorization`. A Copy button copies it. Server address and release are editable, and the command appears only while both are in the forms `install.sh` accepts.
+- **The authorization never enters the command**: `install.sh --ask-authorization` reads it from the terminal with echo off, checks its form, and only asks when the host still has to enroll. It is never on a command line, on screen or in shell history. Without a terminal the installer stops with a message. Interrupted at the prompt, it restores the terminal's echo and removes its temporary files.
+- **Token handling in the console** (item 14):
+  - the authorization is kept only in component state;
+  - "Copy authorization" puts it on the clipboard and clears it from the page at once; otherwise it is cleared after 60 seconds;
+  - it never goes into the URL, storage, a toast, a log or any request;
+  - the page says which of the two happened, and how to recover if it was not kept.
+- **Countdown and live wait**:
+  - "Expires in m:ss" counts down from the enrollment's 10 minutes;
+  - "Waiting for the collector to enroll…" asks the server every 5 seconds, only while the tab is visible, as a background read that does not keep the session alive.
+  - When the collector enrolls, the note turns green with the collector's ID and a link to Collectors, and Fleet reloads.
+  - Expired or revoked enrollments offer "Issue a new enrollment".
+  - A reply that arrives after a revoke, or about an older enrollment, is dropped.
+- **Assigned automatically**: the server already assigns a collector to the asset in the same transaction that enrolls it. The console now says so.
+- **Server**:
+  - `GET /v1/assets/{assetId}/enrollments/{enrollmentId}` (operator) returns `waiting`, `enrolled` (with the collector ID), `expired` or `revoked`, and the expiry. It never returns the authorization.
+  - `GET /v1/install` (operator) returns the install settings. Empty fields are settings the server was not given.
+  - New `serve` flags, which need browser login:
+    - `-collector-host`, which defaults to the host in `-public-origin`;
+    - `-collector-ca FILE`, which accepts only PEM certificates, at most 64 KiB, each one parsed and re-encoded so nothing else in the file (a key by mistake, comments, headers) can reach a browser;
+    - `-collector-release vX.Y.Z`.
+  - The quickstart passes `-collector-ca=/config/public/ca.pem`.
+- **Defence in depth in the console**: every value placed in the command is re-checked against `install.sh`'s own patterns. The CA must be whole base64 groups of at most 64 characters per line, and the here-document's end marker contains `_`, which base64 never does, so no certificate line can end it early. Mutation testing found that the first CA pattern let a line reading `EOF` through, which would have ended the old `EOF` marker. The server's re-encoding already made that impossible, and both checks now stand on their own.
+- **Verified**:
+  - Go:
+    - store states, including the instant of expiry and the wrong-asset case;
+    - the HTTP routes: roles, the audited denial, query refusal, 404, the shape without the authorization, and the states before and after enrollment and revocation;
+    - install settings, both the defaults and 12 refused inputs, including a relabelled certificate and a named pipe.
+  - Console tests (42), covering:
+    - the exact command, and refusal of every injected or malformed server, release, CA and folder;
+    - the countdown;
+    - background polling, which stops once enrolled, expired or revoked;
+    - the authorization cleared after copy and after exactly 60 seconds;
+    - nothing in the URL or storage;
+    - a late reply after a revoke;
+    - fields the server does not have.
+  - Mutation checks:
+    - Go: 22 changes applied. Five survived at first. Three now have tests: the block type, the `-collector-*` usage message, and a named pipe instead of a file. One check was redundant and was removed: PEM headers, which re-encoding drops anyway. The last is equivalent in tests: formatting the expiry in UTC when the test database already runs in UTC.
+    - Console: 23 changes applied. Three survived at first: the CA pattern (fixed, see above); a guard no click can reach (removed); and clearing the authorization from memory when the wait ends, which is not visible on the page and is kept on purpose.
+  - `install.sh --ask-authorization` was run for real under a pseudo-terminal with a stand-in collector:
+    - the stand-in received the authorization exactly;
+    - the authorization never appeared on the terminal;
+    - a malformed one was refused;
+    - with no terminal it stops with a message (the first attempt exited silently, a POSIX `sh` rule about redirections on special built-ins, now fixed);
+    - stopped at the prompt, it restored echo and left no temporary files;
+    - shellcheck is clean.
+  - Chromium, under the console's real Content-Security-Policy, desktop (light) and 390 px (dark):
+    - the full wizard, then Copy command, Issue, Copy authorization, and a mocked server flipping to enrolled;
+    - the clipboard held the authorization, and the page, URL and command did not;
+    - the copied command parses in `sh` and `bash`, and its here-document wrote the CA byte for byte;
+    - no console errors or policy violations, and nothing wider than the screen.
+- **Not yet**:
+  - the end-to-end job still installs with `--authorization-file`; a terminal-driven run there would need a pseudo-terminal on the runner;
+  - there are no releases yet, so in a quickstart the console asks for the release.

@@ -2,7 +2,7 @@
 # Installs the QuantumRadar collector as a systemd service with a timer,
 # enrolls it once and starts the timer. Run as root on the host to scan.
 #
-#   sudo sh install.sh --server HOST --ca ca.pem --authorization-file auth.txt \
+#   sudo sh install.sh --server HOST --ca ca.pem (--authorization-file auth.txt | --ask-authorization) \
 #     (--binary ./collector --sha256 HEX | --version vX.Y.Z) [--selector etc=/etc]...
 #
 # --server        the server's host name or address as the collector
@@ -11,6 +11,8 @@
 # --ca            the server's CA certificate (public/ca.pem in a quickstart)
 # --authorization-file  the one-use enrollment authorization; it is read once
 #                 and never placed on a command line
+# --ask-authorization   ask for the authorization at the terminal instead,
+#                 without showing it, and only if this host still has to enroll
 # --binary/--sha256     a collector binary you downloaded, and its checksum
 # --version       download that release's collector for this machine and
 #                 check it against the release's SHA256SUMS
@@ -31,13 +33,14 @@ bin=/usr/local/bin/quantumradar-collector
 
 die() { echo "install.sh: $*" >&2; exit 2; }
 
-server='' ca='' auth='' binary='' sum='' version='' enroll_url='' collector_url=''
+server='' ca='' auth='' ask=0 binary='' sum='' version='' enroll_url='' collector_url=''
 selectors='' read_all=0 interval=15min start=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) server=${2:?}; shift 2 ;;
     --ca) ca=${2:?}; shift 2 ;;
     --authorization-file) auth=${2:?}; shift 2 ;;
+    --ask-authorization) ask=1; shift ;;
     --binary) binary=${2:?}; shift 2 ;;
     --sha256) sum=${2:?}; shift 2 ;;
     --version) version=${2:?}; shift 2 ;;
@@ -53,8 +56,11 @@ done
 
 [ "$(id -u)" = 0 ] || die "run as root"
 [ "$(uname -s)" = Linux ] || die "the collector runs on Linux only"
-if [ -z "$server" ] || [ -z "$ca" ] || [ -z "$auth" ]; then die "--server, --ca and --authorization-file are required"; fi
-if [ ! -f "$ca" ] || [ ! -f "$auth" ]; then die "the CA or authorization file does not exist"; fi
+if [ -z "$server" ] || [ -z "$ca" ]; then die "--server and --ca are required"; fi
+if [ -n "$auth" ] && [ "$ask" = 1 ]; then die "give --authorization-file or --ask-authorization, not both"; fi
+if [ -z "$auth" ] && [ "$ask" = 0 ]; then die "--authorization-file or --ask-authorization is required"; fi
+[ -f "$ca" ] || die "the CA file does not exist"
+if [ -n "$auth" ] && [ ! -f "$auth" ]; then die "the authorization file does not exist"; fi
 printf '%s' "$server" | grep -Eq '^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:]+\]$' || die "--server must be a host name or address, without a port"
 printf '%s' "$interval" | grep -Eq '^[0-9]+(s|min|h)$' || die "--interval must look like 15min"
 : "${enroll_url:=https://$server:8443}" "${collector_url:=https://$server:9443}"
@@ -78,7 +84,13 @@ done
 policy="$policy}}"
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+tty_mode=
+cleanup() {
+  if [ -n "$tty_mode" ]; then stty "$tty_mode" </dev/tty 2>/dev/null || true; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 
 # The binary, checked before it is installed.
 if [ -n "$version" ]; then
@@ -110,6 +122,23 @@ install -m 0644 -o root -g root "$tmp/policy.json" "$conf/policy.json"
 
 # Enroll once, unless this host already is.
 if [ ! -e "$state/credentials.pem" ]; then
+  if [ "$ask" = 1 ]; then
+    # Read without echo from the terminal, so the authorization stays out of
+    # the screen, the shell history and every command line.
+    # A subshell: a failed redirection of a special built-in ends the script.
+    (exec </dev/tty) 2>/dev/null || die "--ask-authorization needs a terminal; use --authorization-file"
+    tty_mode=$(stty -g </dev/tty)
+    printf 'Paste the enrollment authorization from the console (it is not shown), then press Enter: ' >/dev/tty
+    stty -echo </dev/tty
+    IFS= read -r token </dev/tty || token=
+    stty "$tty_mode" </dev/tty
+    tty_mode=
+    printf '\n' >/dev/tty
+    printf '%s' "$token" | grep -Eq '^[A-Za-z0-9_-]{43}$' || die "that is not an enrollment authorization"
+    auth=$tmp/authorization.in
+    (umask 077; printf '%s' "$token" > "$auth")
+    token=
+  fi
   install -m 0600 -o "$user" -g "$user" "$auth" "$tmp/authorization"
   chmod 0711 "$tmp"
   runuser -u "$user" -- "$bin" enroll -state "$state" -server "$enroll_url" -ca "$conf/ca.pem" \

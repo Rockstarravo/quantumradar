@@ -3,6 +3,7 @@ import { api, isToken } from "../api";
 import { Field } from "../Field";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
+import { CopyButton } from "../CopyButton";
 import { Enrollment } from "./Enrollment";
 
 const stepTitles = ["Name the host", "What to look for", "Where to look", "Review", "Install the collector"];
@@ -188,9 +189,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
           <p role="status">
             <strong>{name}</strong> is added. Install a collector on it to start scanning.
           </p>
-          <p>The install script writes this policy from the folders you chose; pass it these options:</p>
-          <pre className="code">{selectorFlags(folders)}</pre>
-          <Enrollment assetId={ids.asset} />
+          <Enrollment assetId={ids.asset} selectors={selectorFlags(folders)} onEnrolled={onChanged} heading={false} />
         </div>
       )}
     </section>
@@ -278,26 +277,14 @@ function Suggestions({ folders, detectors, onAdd }: { folders: Folder[]; detecto
 }
 
 function PolicyPreview({ folders }: { folders: Folder[] }) {
-  const [copied, setCopied] = useState(false);
   const text = policyJSON(folders);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-  useEffect(() => setCopied(false), [text]);
   return (
     <div>
       <div className="code-head">
         <span>
           <code>/etc/quantumradar/policy.json</code> on the host
         </span>
-        <button type="button" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <CopyButton text={text} />
       </div>
       <pre className="code" aria-label="policy.json">
         {text}

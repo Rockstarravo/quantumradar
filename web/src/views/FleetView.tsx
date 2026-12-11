@@ -208,7 +208,7 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
       </button>
       <ScopeForm asset={asset} onChanged={onChanged} />
       <Assignments asset={asset} onChanged={onChanged} />
-      <Enrollment assetId={asset.id} />
+      <Enrollment assetId={asset.id} onEnrolled={onChanged} />
     </section>
   );
 }
