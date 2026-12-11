@@ -30,13 +30,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Shell scripts
-        run: shellcheck deploy/collector/install.sh deploy/quickstart/*.sh
+        run: shellcheck deploy/collector/install.sh deploy/quickstart/*.sh scripts/ci/wait-exited.sh
       - name: docker compose up
         run: |
           docker compose config --quiet
           docker compose up -d --build
-          timeout 300 docker compose wait seed
-          test "$(docker compose ps -a seed --format '{{.ExitCode}}')" = 0
+          scripts/ci/wait-exited.sh seed
           docker compose logs init seed | grep -v 'Sign in:'
           for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
             timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
@@ -50,8 +49,7 @@ jobs:
       - name: A second start changes nothing
         run: |
           docker compose up -d
-          timeout 300 docker compose wait init
-          test "$(docker compose ps -a init --format '{{.ExitCode}}')" = 0
+          scripts/ci/wait-exited.sh init
           docker compose logs init | grep -q 'already initialized'
       - name: Install a collector on this runner
         run: |
