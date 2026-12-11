@@ -948,3 +948,22 @@ Work is on `ci-restructure`.
   - Every workflow has `permissions: {}`, and each job gets only `contents: read`. The watch's report job gets only `issues: write`.
   - Every job has a timeout. Actions stay pinned by SHA and images by digest.
 - **Quickstart**: the quickstart pull request merged first, so its job moved into this layout as `stage-6-e2e.yml`, "6 · End to end · Quickstart", which CI calls and "✅ All required checks" needs. Its Trivy scan of the server image is also part of the daily watch. `release.yml` keeps its tag trigger, with `permissions: {}` at the top and only per-job grants.
+
+## Security baseline (item 14, first part)
+
+- **Headers**: every operator response, including the console's files and `security.txt`, now carries two more headers. `Strict-Transport-Security: max-age=31536000` covers the listener, which is HTTPS only. It leaves out `includeSubDomains`, because other hosts under the same domain may not be ours. A `Permissions-Policy` turns off camera, microphone, geolocation, payment, USB, serial, HID, MIDI, sensors, screen capture, fullscreen and the other unused features. Clipboard writing stays on for copy buttons.
+- **Idle timeout and polling**:
+  - A read sent with `QR-Background: 1` authenticates as usual but does not update the session's last use, so a console left open still signs out after 30 idle minutes.
+  - The header can only shorten a session, so it needs no proof. Writes, other values and a repeated header all count as use.
+  - The console's `getJSON` has a `background` option, and a new `usePoll` hook refreshes only while the tab is visible. Item 6 uses both for live views.
+- **Reporting**: `SECURITY.md` at the root explains private reporting through GitHub security advisories. The server serves `/.well-known/security.txt` (RFC 9116) before authentication. Its `Expires` is 180 days ahead, computed per request, so it never goes stale on a long-running server. It names the project contact and says that problems with a deployment go to its operators.
+- **Verified**:
+  - Store and HTTP tests cover background reads: they leave `last_seen_at` unchanged, and the session still ends at the idle limit. Other values, two headers and writes all count as use.
+  - Header tests cover the page, an asset, an API refusal and `security.txt`. The `security.txt` tests check its fields, HEAD, and refusal of other methods and queries.
+  - Console tests cover the background header and polling: it pauses while hidden, refreshes once when shown, never runs two timers, stops on unmount, and stays off when disabled.
+  - Mutation checks: all 22 changes to the new code were caught. One survived at first (a second timer on a repeated visibility event), and a new test now catches it.
+- **Still to do from item 14**, each in the slice that adds the feature:
+  - Copy buttons for enrollment tokens (item 4): no logging; clear the token after copying or after 60 seconds; never put it in a URL, a toast or storage.
+  - Confirmation dialogs for every destructive action (item 11).
+  - The browser end-to-end test against Keycloak (P6).
+- **For the owner**: turn on private vulnerability reporting (Settings → Code security). It is off today, and SECURITY.md points reporters to it.

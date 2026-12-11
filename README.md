@@ -143,7 +143,7 @@ Browser login for the console is enabled with three more flags. Keycloak generat
   -public-origin https://localhost:10443   # the operator listener as browsers reach it
 ```
 
-`GET /auth/login` signs in through Keycloak and sets an HttpOnly session cookie (30 minutes idle, 8 hours at most). Writes made with the cookie must send the `__Host-qr_csrf` cookie's value in `X-CSRF-Token`, from the same origin. `POST /auth/logout` ends the session and `GET /auth/session` reports who is signed in.
+`GET /auth/login` signs in through Keycloak and sets an HttpOnly session cookie (30 minutes idle, 8 hours at most). Writes made with the cookie must send the `__Host-qr_csrf` cookie's value in `X-CSRF-Token`, from the same origin. `POST /auth/logout` ends the session and `GET /auth/session` reports who is signed in. Reads that send `QR-Background: 1` (the console's timed refreshes) do not count as activity, so a page left open still signs out after 30 idle minutes. Every operator response carries `Strict-Transport-Security` and a `Permissions-Policy` that turns off camera, microphone, location and other unused browser features. `GET /.well-known/security.txt` says how to report a vulnerability; see [SECURITY.md](SECURITY.md).
 
 ### Console
 
