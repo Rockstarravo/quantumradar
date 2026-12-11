@@ -10,7 +10,7 @@ RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.13/ensurepip \
 
 FROM eclipse-temurin:21-jdk-jammy@sha256:d8f38a1b0dd10ea48bfdd161614157d29ef6154ca86371446dcd54cadcda8faf AS java
 
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
 WORKDIR /src
 RUN --mount=type=bind,target=/src \
     CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/scanner ./cmd/scanner \

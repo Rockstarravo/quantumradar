@@ -809,6 +809,7 @@ Work is on `m3-console-fleet-ui`. It is the second part of fleet management in t
   - the revoke confirmation, which is reset when the choice changes;
   - error messages.
 - **Mutation checks**: 18 changes to the write helper, validation, guards and forms. All are caught, after four gaps they found were fixed: the double-submit guard, a fresh ID after success, the panel refresh, and empty handles.
+- **Go 1.26.12**: on this PR's first CI run, `govulncheck` reported three new advisories in the Go 1.26.11 standard library's `net/http`: GO-2026-7049, GO-2026-7051 and GO-2026-7052. Each is reachable through the collector's HTTP client or the OIDC code exchange, and each is fixed in Go 1.26.12. The advisories are newer than main's last run, so main would fail the same check. `go.mod` now requires 1.26.12, and the Dockerfile's build image is `golang:1.26.12-alpine`, pinned by the digest Docker Hub's registry API returns. The registry lookup gave back the old pin's digest for 1.26.11, which confirms the method. The full race suite, vet, staticcheck and the coverage gate (85.4%) pass on 1.26.12.
 - **Browser check**: the production build was driven in Chromium under the server's exact policy, against a mock API. Both new screens worked with no policy violations or errors. The page still holds no inline script, inline style or `data:` URLs.
 
 Remaining M3 work: confirming the load gate on the reference hardware.
