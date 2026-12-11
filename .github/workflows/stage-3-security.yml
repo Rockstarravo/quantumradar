@@ -1,0 +1,72 @@
+name: 3 · Security
+
+# Known vulnerabilities in Go code and every shipped dependency, licenses,
+# and the repository's configuration and secrets. Locally: make security
+on:
+  workflow_call:
+    inputs:
+      tools:
+        description: Also scan the pinned tool modules (vulnerabilities only).
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  # Run as a container pinned by digest, not through trivy-action, whose
+  # release tags were hijacked in 2026.
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  govulncheck:
+    name: 3 · Security · Go vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: govulncheck (vulnerabilities this code can reach)
+        run: .bin/govulncheck ./...
+
+  dependencies:
+    name: 3 · Security · Dependency vulnerabilities and licenses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          osv: 'true'
+      - name: OSV-Scanner over go.mod and web/package-lock.json, with the license allowlist
+        run: scripts/ci/osv.sh
+      - name: Go dependency licenses
+        run: scripts/ci/licenses.sh
+      - name: OSV-Scanner over the pinned tools
+        if: inputs.tools
+        run: scripts/ci/osv.sh --tools
+
+  secrets:
+    name: 3 · Security · Secrets and configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Trivy configuration and secret scan
+        # Dockerfiles and Compose files for misconfigurations, the whole
+        # repository for committed secrets.
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            "$TRIVY_IMAGE" fs --quiet --scanners misconfig,secret \
+            --severity HIGH,CRITICAL --exit-code 1 /src

@@ -29,16 +29,24 @@ func New(t testing.TB) *pgxpool.Pool {
 	return pool
 }
 
+// RequireDatabase skips the test when QR_TEST_DATABASE_URL is not set, and
+// fails it instead when QR_REQUIRE_DATABASE=1, as in CI.
+func RequireDatabase(t testing.TB) {
+	t.Helper()
+	if os.Getenv("QR_TEST_DATABASE_URL") != "" {
+		return
+	}
+	if os.Getenv("QR_REQUIRE_DATABASE") == "1" {
+		t.Fatal("QR_REQUIRE_DATABASE=1 but QR_TEST_DATABASE_URL is not set")
+	}
+	t.Skip("QR_TEST_DATABASE_URL not set; skipping PostgreSQL integration test")
+}
+
 // Empty creates an unmigrated database and drops it when the test ends.
 func Empty(t testing.TB) *pgxpool.Pool {
 	t.Helper()
+	RequireDatabase(t)
 	base := os.Getenv("QR_TEST_DATABASE_URL")
-	if base == "" {
-		if os.Getenv("QR_REQUIRE_DATABASE") == "1" {
-			t.Fatal("QR_REQUIRE_DATABASE=1 but QR_TEST_DATABASE_URL is not set")
-		}
-		t.Skip("QR_TEST_DATABASE_URL not set; skipping PostgreSQL integration test")
-	}
 	ctx := context.Background()
 	var suffix [6]byte
 	if _, err := rand.Read(suffix[:]); err != nil {

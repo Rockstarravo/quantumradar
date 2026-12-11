@@ -1,0 +1,69 @@
+# Local commands for every CI check. `make ci` runs what CI runs, except the
+# container image builds and the arm64 runner. See CONTRIBUTING.md.
+#
+# Tests that need PostgreSQL run when QR_TEST_DATABASE_URL names a server
+# whose role may create databases, and skip otherwise.
+
+BIN := $(CURDIR)/.bin
+GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint
+COMMANDS := server worker collector scanner
+ARCHES := amd64 arm64
+
+.PHONY: help tools lint test cover security build web ci clean
+
+help:
+	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, actionlint, shellcheck"
+	@echo "make test      Go tests with the race detector, shuffled"
+	@echo "make cover     coverage across packages against .github/coverage-floor"
+	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses"
+	@echo "make build     release binaries for linux amd64 and arm64 into .bin/dist"
+	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
+	@echo "make ci        all of the above"
+
+tools: $(GO_TOOLS)
+
+$(GO_TOOLS): tools/go.mod tools/go.sum
+	cd tools && GOBIN=$(BIN) go install tool
+
+$(BIN)/osv-scanner: tools/osv/go.mod tools/osv/go.sum
+	cd tools/osv && GOTOOLCHAIN=auto GOBIN=$(BIN) go install tool
+
+lint: tools
+	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed on: $$unformatted"; exit 1; fi
+	go mod tidy -diff
+	go mod verify
+	cd tools && go mod tidy -diff
+	go vet ./...
+	$(BIN)/staticcheck -checks all ./...
+	$(BIN)/actionlint
+	find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+
+test:
+	go test -race -shuffle=on ./...
+
+cover:
+	@mkdir -p $(BIN)
+	go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=$(BIN)/cover.out ./...
+	scripts/ci/coverage-gate.sh $(BIN)/cover.out
+
+security: tools $(BIN)/osv-scanner
+	$(BIN)/govulncheck ./...
+	scripts/ci/osv.sh $(BIN)
+	scripts/ci/licenses.sh $(BIN)
+
+build:
+	@mkdir -p $(BIN)/dist
+	@for arch in $(ARCHES); do for cmd in $(COMMANDS); do \
+		echo "build $$cmd linux/$$arch"; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags=-buildid= \
+			-o $(BIN)/dist/$$cmd-linux-$$arch ./cmd/$$cmd || exit 1; \
+	done; done
+
+web:
+	cd web && npm ci --ignore-scripts && npm run typecheck && npm test && npm run build
+	scripts/ci/console-csp.sh web/dist
+
+ci: lint test cover security build web
+
+clean:
+	rm -rf .bin
