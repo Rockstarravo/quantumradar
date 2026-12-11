@@ -34,19 +34,32 @@ import (
 const usage = `usage:
   server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-enroll-addr ADDR] [-collector-addr ADDR]
                 [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
-                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-web-root DIR]]]
+                 [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-oidc-token-url URL] [-web-root DIR]]]
+  server init -dir DIR [-realm FILE] [-public-origin https://HOST[:PORT]] [-database-host HOST] [-host NAME]...
   server admin register-asset -id UUID -kind host|repository -namespace NS -external-id ID -display HANDLE
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
   server admin create-enrollment -asset UUID
   server admin collector-status -collector UUID -status active|suspended|revoked
   server admin retry-projection -scan UUID
 
-The database URL may also come from QR_DATABASE_URL. Admin commands act as
+init writes a development configuration to DIR, for local evaluation only:
+TLS certificates for the server and Keycloak signed by a new root
+(public/ca.pem), a collector-issuing CA, and generated secrets. With -realm
+it renders that Keycloak realm with the web client's secret and a first
+administrator, "admin", whose password must be changed at first sign-in.
+-host adds names or addresses to the server's certificate. The roots' keys
+are not kept. init does nothing when DIR was initialized before.
+
+The database URL may also come from QR_DATABASE_URL, or from the file named
+by QR_DATABASE_URL_FILE, which group and others must not be able to read.
+Admin commands act as
 the local_admin principal and are audited. The operator listener starts only
 when the -oidc-* flags are given; -oidc-ca trusts a private CA for the
 Keycloak key set endpoint in addition to the system roots. The three
 browser-login flags enable interactive login on the operator listener; the
-client secret file must not be readable by group or others.
+client secret file must not be readable by group or others. -oidc-token-url
+replaces the token endpoint derived from the issuer, for a server that reaches
+Keycloak under another name than browsers do.
 `
 
 func main() {
@@ -64,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = serve(ctx, args[1:], stderr)
 	case "admin":
 		err = admin(ctx, args[1:], stdout)
+	case "init":
+		err = initDev(args[1:], stdout)
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -84,14 +99,20 @@ type usageError string
 
 func (u usageError) Error() string { return string(u) }
 
-func databaseURL(flagValue string) string {
+// databaseURL is the flag's value, else QR_DATABASE_URL, else the file
+// named by QR_DATABASE_URL_FILE.
+func databaseURL(flagValue string) (string, error) {
 	if flagValue != "" {
-		return flagValue
+		return flagValue, nil
 	}
-	return os.Getenv("QR_DATABASE_URL")
+	return postgres.URLFromEnv()
 }
 
-func openDatabase(ctx context.Context, url string) (*pgxpool.Pool, error) {
+func openDatabase(ctx context.Context, flagValue string) (*pgxpool.Pool, error) {
+	url, err := databaseURL(flagValue)
+	if err != nil {
+		return nil, err
+	}
 	if url == "" {
 		return nil, usageError("a database URL is required")
 	}
@@ -128,6 +149,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	clientSecretFile := fs.String("oidc-client-secret-file", "", "")
 	publicOrigin := fs.String("public-origin", "", "")
 	webRoot := fs.String("web-root", "", "")
+	tokenURL := fs.String("oidc-token-url", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return usageError("invalid serve arguments")
 	}
@@ -138,8 +160,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		(browserSet[0] && *oidcIssuer == "") {
 		return usageError("-oidc-client-id, -oidc-client-secret-file and -public-origin go together, with the -oidc-* verifier flags")
 	}
-	if *webRoot != "" && *clientID == "" {
-		return usageError("-web-root needs browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
+	if (*webRoot != "" || *tokenURL != "") && *clientID == "" {
+		return usageError("-web-root and -oidc-token-url need browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
 	}
 	for _, required := range []string{*issuerChain, *issuerKey, *tlsCert, *tlsKey, *clientCA} {
 		if required == "" {
@@ -182,7 +204,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 			return err
 		}
 		if *clientID != "" {
-			if browser, err = newBrowserLogin(*oidcIssuer, *clientID, *clientSecretFile, *publicOrigin, client); err != nil {
+			if browser, err = newBrowserLogin(*oidcIssuer, *clientID, *clientSecretFile, *publicOrigin, *tokenURL, client); err != nil {
 				return err
 			}
 			if *webRoot != "" {
@@ -195,7 +217,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	pool, err := openDatabase(ctx, databaseURL(*dbURL))
+	pool, err := openDatabase(ctx, *dbURL)
 	if err != nil {
 		return err
 	}
@@ -264,7 +286,7 @@ func oidcHTTPClient(caFile string) (*http.Client, error) {
 // maxClientSecretBytes bounds the client secret file.
 const maxClientSecretBytes = 512
 
-func newBrowserLogin(issuer, clientID, secretFile, origin string, client *http.Client) (*httpapi.BrowserLogin, error) {
+func newBrowserLogin(issuer, clientID, secretFile, origin, tokenURL string, client *http.Client) (*httpapi.BrowserLogin, error) {
 	info, err := os.Stat(secretFile)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("cannot read OIDC client secret file")
@@ -285,7 +307,7 @@ func newBrowserLogin(issuer, clientID, secretFile, origin string, client *http.C
 		return nil, usageError("-public-origin must be an https origin such as https://host:10443")
 	}
 	flow, err := oidc.NewLogin(oidc.LoginConfig{Issuer: issuer, ClientID: clientID, ClientSecret: secret,
-		RedirectURL: origin + "/auth/callback", HTTPClient: client})
+		RedirectURL: origin + "/auth/callback", TokenURL: tokenURL, HTTPClient: client})
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +386,7 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 		return usageError("invalid admin arguments")
 	}
-	pool, err := openDatabase(ctx, databaseURL(*dbURL))
+	pool, err := openDatabase(ctx, *dbURL)
 	if err != nil {
 		return err
 	}

@@ -12,14 +12,16 @@ flowchart LR
   PR --> S2[2 · Test]
   PR --> S3[3 · Security]
   PR --> S5[5 · Build]
+  PR --> S6[6 · End to end]
   S1 --> ALL[✅ All required checks]
   S2 --> ALL
   S3 --> ALL
   S5 --> ALL
+  S6 --> ALL
   CRON[Every day] --> W[Daily vulnerability watch] --> ISSUE[Opens or updates one issue]
 ```
 
-The stages run in parallel. Stage numbers leave room for stages still to come (4, code quality; 6, end to end; 7, nightly; 8, release). Branch protection needs only **✅ All required checks**, which passes when every stage passed. Renaming or adding a job therefore never blocks merging.
+The stages run in parallel. Stage numbers leave room for stages still to come (4, code quality; 7, nightly; 8, release; a version tag runs `release.yml`). Branch protection needs only **✅ All required checks**, which passes when every stage passed. Renaming or adding a job therefore never blocks merging.
 
 ## Checks
 
@@ -36,9 +38,10 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 | 3 · Security · Secrets and configuration | Trivy over the repository: misconfigurations in Dockerfiles and Compose files, committed secrets | No credentials in git; safe container settings | `docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 fs --scanners misconfig,secret /src` |
 | 5 · Build · Binaries | `server`, `worker`, `collector` and `scanner` for linux amd64 and arm64, trimmed, with checksums in the job summary | Every commit can be released | `make build` |
 | 5 · Build · Scanner image | Builds the scanner image from digest-pinned bases, runs the Compose acceptance fixture, Trivy-scans the image (fails on a fixable HIGH or CRITICAL) | The offline scanner works and its image has no fixable serious vulnerability | `docker compose --profile source build scanner` |
+| 6 · End to end · Quickstart | `docker compose up` from a clean checkout; signs in as the first administrator through Keycloak, verifying TLS, and reads the demo findings; checks a second start changes nothing; installs the collector on the runner with `deploy/collector/install.sh` under systemd and checks its first scan arrives; Trivy-scans the server image | The one-command setup, sign-in and collector install keep working | `docker compose up -d && docker compose logs -f seed` |
 | ✅ All required checks | Passes when every job above passed | The single required check for branch protection | — |
 
-**Daily vulnerability watch** runs stage 3 and the image scan on `main` every day, plus OSV-Scanner over the pinned tools. Advisories are published without any code change, so this watch never turns `main` red. A failure opens an issue labelled `vulnerability-watch`, or comments on the open one. A clean run closes it.
+**Daily vulnerability watch** runs stage 3 and the image scans on `main` every day, plus OSV-Scanner over the pinned tools. Advisories are published without any code change, so this watch never turns `main` red. A failure opens an issue labelled `vulnerability-watch`, or comments on the open one. A clean run closes it.
 
 ## Tools
 

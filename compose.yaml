@@ -1,5 +1,169 @@
+# QuantumRadar quickstart, for local evaluation only:
+#
+#   docker compose up -d && docker compose logs -f seed
+#
+# runs PostgreSQL, the server with the console, a worker, Keycloak and a demo
+# collector that scans its own /etc. The first start generates development
+# certificates and secrets into the qr-config volume, registers a demo host
+# and prints where to sign in. `docker compose down -v` removes everything.
+#
+# Every port is published on 127.0.0.1 only. The certificates come from a
+# development root made for this volume; the console URL and the admin's
+# first password are printed by the seed step. For production, run the
+# server with certificates and a Keycloak that you manage.
+#
+# QR_IMAGE selects a prebuilt image instead of building from source, for
+# example QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:v0.1.0 with
+# `docker compose up -d --no-build`.
+
+x-quantumradar: &quantumradar
+  image: ${QR_IMAGE:-quantumradar-server:local}
+  build:
+    context: .
+    target: server
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=64m
+
 services:
+  # One-shot: writes the development configuration and hands each service
+  # its own files. It does nothing once the volume is initialized.
+  init:
+    <<: *quantumradar
+    user: '0:0'
+    cap_add: [CHOWN]
+    entrypoint: [/usr/share/quantumradar/quickstart/init.sh]
+    environment:
+      QR_EXTRA_HOSTS: ${QR_EXTRA_HOSTS:-}
+    volumes:
+      - qr-config:/config
+    network_mode: none
+
+  postgres:
+    image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    environment:
+      POSTGRES_USER: quantumradar
+      POSTGRES_DB: quantumradar
+      POSTGRES_PASSWORD_FILE: /config/postgres/password
+    volumes:
+      - qr-config:/config:ro
+      - qr-database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, quantumradar, -d, quantumradar]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  keycloak:
+    image: docker.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    # start-dev is for development only. The realm is imported on the first
+    # start; later starts keep the realm and its users as they are.
+    entrypoint: [/bin/sh, -c, 'mkdir -p /opt/keycloak/data/import && cp /config/keycloak/quantumradar-realm.json /opt/keycloak/data/import/ && exec /opt/keycloak/bin/kc.sh start-dev --import-realm']
+    environment:
+      KC_HOSTNAME: https://localhost:8843
+      KC_HTTPS_PORT: '8843'
+      KC_HTTP_ENABLED: 'false'
+      KC_HTTPS_CERTIFICATE_FILE: /config/keycloak/tls.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /config/keycloak/tls.key
+    ports:
+      - 127.0.0.1:8843:8843
+    volumes:
+      - qr-config:/config:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  server:
+    <<: *quantumradar
+    command:
+      - serve
+      - -issuer-chain=/config/server/issuer.pem
+      - -issuer-key=/config/server/issuer.key
+      - -tls-cert=/config/server/tls.pem
+      - -tls-key=/config/server/tls.key
+      - -client-ca=/config/server/client-ca.pem
+      - -oidc-issuer=https://localhost:8843/realms/quantumradar
+      - -oidc-audience=quantumradar-api
+      # The server reaches Keycloak by its service name; browsers and the
+      # tokens' issuer use localhost.
+      - -oidc-jwks-url=https://keycloak:8843/realms/quantumradar/protocol/openid-connect/certs
+      - -oidc-token-url=https://keycloak:8843/realms/quantumradar/protocol/openid-connect/token
+      - -oidc-ca=/config/public/ca.pem
+      - -oidc-client-id=quantumradar-web
+      - -oidc-client-secret-file=/config/server/web-client-secret
+      - -public-origin=https://localhost:10443
+      - -web-root=/usr/share/quantumradar/web
+    environment:
+      QR_DATABASE_URL_FILE: /config/server/database-url
+    ports:
+      - 127.0.0.1:8443:8443
+      - 127.0.0.1:9443:9443
+      - 127.0.0.1:10443:10443
+    volumes:
+      - qr-config:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    restart: unless-stopped
+
+  worker:
+    <<: *quantumradar
+    entrypoint: [/usr/local/bin/worker]
+    environment:
+      QR_DATABASE_URL_FILE: /config/server/database-url
+    volumes:
+      - qr-config:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # One-shot: registers the demo host and its scope, issues the demo
+  # collector's enrollment and prints where to sign in.
+  seed:
+    <<: *quantumradar
+    entrypoint: [/usr/share/quantumradar/quickstart/seed.sh]
+    volumes:
+      - qr-config:/config:ro
+      - qr-enroll:/enroll
+      - qr-demo-collector:/demo-state:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  demo-collector:
+    <<: *quantumradar
+    entrypoint: [/usr/share/quantumradar/quickstart/demo-collector.sh]
+    volumes:
+      - qr-config:/config:ro
+      - qr-enroll:/enroll
+      - qr-demo-collector:/var/lib/quantumradar
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      server:
+        condition: service_started
+    restart: on-failure
+
+  # The offline source scanner, built and run on its own:
+  #   docker compose --profile source run --rm scanner
   scanner:
+    profiles: [source]
     image: quantumradar-scanner:local
     build:
       context: .
@@ -15,32 +179,8 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
 
-  # Development identity provider for the operator API, started with
-  #   docker compose --profile identity up keycloak
-  # Before the first start, place a TLS certificate and key for "localhost"
-  # in deploy/keycloak/tls/ (tls.pem, tls.key) and write
-  # KC_BOOTSTRAP_ADMIN_PASSWORD=<random> to deploy/keycloak/admin.env. Both
-  # are git-ignored. Without admin.env no administrator is bootstrapped.
-  # start-dev is for development only; production uses an operator-managed
-  # Keycloak in production mode.
-  keycloak:
-    profiles: [identity]
-    image: docker.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
-    command: [start-dev, --import-realm]
-    env_file:
-      - path: deploy/keycloak/admin.env
-        required: false
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_HOSTNAME: https://localhost:8843
-      KC_HTTPS_PORT: '8843'
-      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/tls/tls.pem
-      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/tls/tls.key
-    ports:
-      - 127.0.0.1:8843:8843
-    volumes:
-      - ./deploy/keycloak/quantumradar-realm.json:/opt/keycloak/data/import/quantumradar-realm.json:ro
-      - ./deploy/keycloak/tls:/opt/keycloak/conf/tls:ro
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
+volumes:
+  qr-config:
+  qr-database:
+  qr-enroll:
+  qr-demo-collector:

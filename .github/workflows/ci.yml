@@ -39,11 +39,16 @@ jobs:
     uses: ./.github/workflows/stage-5-build.yml
     permissions:
       contents: read
+  e2e:
+    name: Stage 6
+    uses: ./.github/workflows/stage-6-e2e.yml
+    permissions:
+      contents: read
 
   all-required:
     name: ✅ All required checks
     if: always()
-    needs: [checks, test, security, build]
+    needs: [checks, test, security, build, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

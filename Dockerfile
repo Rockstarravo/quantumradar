@@ -10,10 +10,21 @@ RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.13/ensurepip \
 
 FROM eclipse-temurin:21-jdk-jammy@sha256:d8f38a1b0dd10ea48bfdd161614157d29ef6154ca86371446dcd54cadcda8faf AS java
 
+FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS web
+WORKDIR /web
+# Install from the lockfile only, without package scripts, then typecheck
+# and build the console.
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/src ./src
+RUN npm run build
+
 FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
 WORKDIR /src
 RUN --mount=type=bind,target=/src \
-    CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/scanner ./cmd/scanner \
+    CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/ \
+        ./cmd/scanner ./cmd/server ./cmd/worker ./cmd/collector \
     && rm -rf /tmp/build-cache
 
 # Only git is installed: the scanner reads committed snapshots with it.
@@ -33,3 +44,22 @@ ENV HOME=/tmp JAVA_HOME=/opt/java/openjdk
 ENV PATH="/opt/java/openjdk/bin:${PATH}"
 USER 65532:65532
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/scanner-entrypoint"]
+
+# Server, worker and collector in one image, with the built console and the
+# quickstart scripts. compose.yaml runs every QuantumRadar service from it.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build --chmod=0555 /out/server /out/worker /out/collector /usr/local/bin/
+COPY --from=web /web/dist /usr/share/quantumradar/web
+COPY deploy/keycloak/quantumradar-realm.json /usr/share/quantumradar/keycloak/
+COPY --chmod=0555 deploy/quickstart/*.sh /usr/share/quantumradar/quickstart/
+COPY --chmod=0444 deploy/quickstart/demo-policy.json /usr/share/quantumradar/quickstart/
+# Mount points: volumes created over them take this ownership and mode, so
+# the collector's state directory starts private to its user.
+RUN install -d -m 0755 /config \
+    && install -d -m 0700 -o 65532 -g 65532 /var/lib/quantumradar /enroll /demo-state
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/server"]
