@@ -778,3 +778,38 @@ Work is on `m3-console-fleet`. It is the first of two parts of fleet management 
   - Skipping the early return for an empty page: the two child queries then find nothing.
   - The checks found three gaps, now fixed: a retired asset was not tested; the test held too few rows for the database-side cut to matter; and nothing checked that the kept entries are the lowest IDs.
 - **Next**: the console part. Forms for registering assets, revising scopes, issuing and revoking enrollments, assigning collectors and changing collector status. Each will send the CSRF token the server already requires.
+
+## M3 console fleet management
+
+Work is on `m3-console-fleet-ui`. It is the second part of fleet management in the console, built on `GET /v1/assets`.
+
+- **Fleet section** (operators and higher): lists assets with their scopes and assigned collectors, and says when a list was cut off. Each asset can be managed in a panel:
+  - register an asset;
+  - add a scope, or revise one with the next revision prefilled;
+  - assign a collector with an optional end, or end an assignment;
+  - issue an enrollment, then hide it or revoke it.
+- **Collectors section**: change a collector's status, with a reason code for the audit log. Revoking is final, since the server refuses later changes and revokes the certificates, so it needs a ticked confirmation. A revoked collector offers no change.
+- **Safety in the page**:
+  - Every write goes through one helper that sends the CSRF token; the browser adds the origin the server checks.
+  - A write in flight blocks a second one, so a double click or a repeated Enter sends one request.
+  - Registering an asset or adding a scope keeps one ID until it succeeds, so sending again after a lost answer is a replay, not a duplicate.
+  - The page checks token syntax, list sizes, ranges, collector IDs and future end times before sending. The server checks everything again.
+  - An enrollment authorization lives only in memory: it is not stored, and it disappears when hidden, revoked or closed. Server responses are `no-store`.
+  - A refused write shows its code and request ID, and a CSRF failure says to reload or sign in again.
+- **Accessibility**: each field has a real label, and hints are linked with `aria-describedby`.
+- **Tests**: 18 console tests in all, covering:
+  - the role gate;
+  - validation before sending;
+  - exact methods, paths, bodies and headers (no `Content-Type` on bodiless writes);
+  - one request per double submission;
+  - stable and fresh IDs;
+  - the next-revision prefill and the panel refresh;
+  - lowercased collector IDs and future-only ends;
+  - showing, hiding and revoking an authorization;
+  - the revoke confirmation, which is reset when the choice changes;
+  - error messages.
+- **Mutation checks**: 18 changes to the write helper, validation, guards and forms. All are caught, after four gaps they found were fixed: the double-submit guard, a fresh ID after success, the panel refresh, and empty handles.
+- **Go 1.26.12**: on this PR's first CI run, `govulncheck` reported three new advisories in the Go 1.26.11 standard library's `net/http`: GO-2026-7049, GO-2026-7051 and GO-2026-7052. Each is reachable through the collector's HTTP client or the OIDC code exchange, and each is fixed in Go 1.26.12. The advisories are newer than main's last run, so main would fail the same check. `go.mod` now requires 1.26.12, and the Dockerfile's build image is `golang:1.26.12-alpine`, pinned by the digest Docker Hub's registry API returns. The registry lookup gave back the old pin's digest for 1.26.11, which confirms the method. The full race suite, vet, staticcheck and the coverage gate (85.4%) pass on 1.26.12.
+- **Browser check**: the production build was driven in Chromium under the server's exact policy, against a mock API. Both new screens worked with no policy violations or errors. The page still holds no inline script, inline style or `data:` URLs.
+
+Remaining M3 work: confirming the load gate on the reference hardware.

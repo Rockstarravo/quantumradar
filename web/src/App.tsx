@@ -6,6 +6,7 @@ import { CoverageView } from "./views/CoverageView";
 import { FindingsView } from "./views/FindingsView";
 import { ScanView } from "./views/ScanView";
 import { CollectorsView } from "./views/CollectorsView";
+import { FleetView } from "./views/FleetView";
 
 interface Route {
   path: string;
@@ -17,6 +18,7 @@ const routes: Route[] = [
   { path: "coverage", label: "Coverage", minRole: "viewer" },
   { path: "findings", label: "Findings", minRole: "viewer" },
   { path: "scan", label: "Scan status", minRole: "viewer" },
+  { path: "fleet", label: "Fleet", minRole: "operator" },
   { path: "collectors", label: "Collectors", minRole: "operator" },
 ];
 
@@ -104,6 +106,7 @@ export function App() {
         {active?.path === "coverage" && <CoverageView />}
         {active?.path === "findings" && <FindingsView />}
         {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
+        {active?.path === "fleet" && <FleetView />}
         {active?.path === "collectors" && <CollectorsView />}
       </main>
     </>
