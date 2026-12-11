@@ -1003,7 +1003,7 @@ Work is on `ci-restructure`.
     - the scope form's automatic revision, kept unknown detectors and stale-revision reload;
     - the collector list's filtering;
     - the folder rules and the policy's exact form, as the install script writes it.
-  - Mutation checks: 35 changes; all are caught. Five survived at first. Three needed new tests: duplicate names, a longer folder name listed first, and the Copy label resetting. Two were checks no input can reach, and they were removed. A sixth gap was a test that looked before the list had loaded; it now waits.
+  - Mutation checks: 29 changes were applied, and 27 are now caught. Six survived at first. Three needed new tests: duplicate names, a longer folder name listed first, and the Copy label resetting. One was a test that looked before the list had loaded; it now waits. The last two were checks no input can reach (no folders at all, and `/` itself, which the path pattern already refuses), so they were removed rather than tested.
   - Writing the tests found a labelling bug: the schedule's hint was inside its `<label>`, so screen readers read it as part of the name. It is now linked with `aria-describedby`.
   - Chromium, under the console's real Content-Security-Policy:
     - the whole wizard was driven at desktop width (light) and at 390 px (dark), with no console errors or policy violations;
