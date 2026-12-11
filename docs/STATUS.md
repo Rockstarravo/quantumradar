@@ -761,3 +761,20 @@ Owner direction on 2026-12-08: continue with the remaining M3 work. Work is on `
 - **Not yet done**: fleet management from the console. The operator write endpoints exist.
 
 Remaining M3 work: fleet management in the console; and confirming the load gate on the reference hardware.
+
+## M3 asset list
+
+Work is on `m3-console-fleet`. It is the first of two parts of fleet management in the console.
+
+- **Gap**: operators could register assets, revise scopes and assign collectors, but nothing listed assets or scopes. The console had nothing to show or edit.
+- **Endpoint**: `GET /v1/assets`, for `quantumradar-operator` and higher, paged by asset ID like `GET /v1/collectors`. A denied call is audited as `asset.list`, like the other operator reads. Each asset carries:
+  - its fields as registered, status, and when it was created and retired;
+  - its active scope revisions, in scope ID order;
+  - the collectors whose assignment is in force (no end, or an end in the future), in collector ID order. Ended and expired assignments are left out.
+- **Bound**: at most 100 scopes and 100 collectors per asset. `scopesTruncated` and `collectorsTruncated` say when more exist, so nothing is dropped silently. One page is read in a single read-only, repeatable-read transaction, so the assets and their lists agree.
+- **Tests**: the store test covers paging, the active revision only, ended and expired assignments, the bound with its flags, bad cursors and limits, and an empty last page. The API test covers the role check, the audited denial, the response and bad paging arguments.
+- **Mutation checks**: 17 changes to the query, the bounds, the flags and the role check. 15 are caught. The two survivors are equivalent:
+  - Reading a few more rows from the database than the bound: the Go loop still cuts the list at 100.
+  - Skipping the early return for an empty page: the two child queries then find nothing.
+  - The checks found three gaps, now fixed: a retired asset was not tested; the test held too few rows for the database-side cut to matter; and nothing checked that the kept entries are the lowest IDs.
+- **Next**: the console part. Forms for registering assets, revising scopes, issuing and revoking enrollments, assigning collectors and changing collector status. Each will send the CSRF token the server already requires.

@@ -24,6 +24,7 @@ type OperatorService interface {
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
 	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
+	ListAssets(ctx context.Context, cursor string, limit int) (inventory.AssetPage, error)
 	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
 
 	RegisterAsset(ctx context.Context, p inventory.Principal, id string, in inventory.AssetInput) (bool, error)
@@ -73,6 +74,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
+	routes.Handle("GET /v1/assets", a.require(oidc.RoleOperator, "asset.list", a.listAssets))
 	routes.Handle("GET /v1/audit", a.require(oidc.RoleAdministrator, "audit.list", a.listAudit))
 	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
 	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
@@ -473,6 +475,19 @@ func (a *operatorAPI) listCollectors(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	out, err := a.svc.ListCollectors(r.Context(), cursor, limit)
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *operatorAPI) listAssets(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	cursor, limit, ok := page(w, r, id)
+	if !ok {
+		return
+	}
+	out, err := a.svc.ListAssets(r.Context(), cursor, limit)
 	if err != nil {
 		a.fail(w, r, id, err)
 		return

@@ -272,3 +272,137 @@ func TestRecordAuditStandalone(t *testing.T) {
 		t.Fatal("invalid outcome accepted")
 	}
 }
+
+func TestListAssetsWithScopesAndAssignments(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c1, _ := f.enroll(t, hostAsset)
+	c2, _ := f.enroll(t, hostAsset)
+	// A new revision replaces the active one; only it is listed.
+	must(t, f.store.PutScope(ctx, operator, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"etc", "opt"}, Detectors: []string{"x509", "dpkg"}, FreshnessHours: 12, Origin: "api"}))
+	expires := f.clock.now().Add(time.Hour)
+	_, err := f.store.AssignCollector(ctx, operator, c1, repoAsset, &expires)
+	must(t, err)
+	_, err = f.store.AssignCollector(ctx, operator, c2, repoAsset, nil)
+	must(t, err)
+	_, err = f.store.UnassignCollector(ctx, operator, c2, repoAsset)
+	must(t, err)
+
+	var listed []inventory.Asset
+	cursor := ""
+	for {
+		page, err := f.store.ListAssets(ctx, cursor, 1)
+		must(t, err)
+		if len(page.Items) != 1 {
+			t.Fatalf("page of %d", len(page.Items))
+		}
+		listed = append(listed, page.Items...)
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	if len(listed) != 2 || listed[0].ID != hostAsset || listed[1].ID != repoAsset {
+		t.Fatalf("assets: %+v", listed)
+	}
+	host, repo := listed[0], listed[1]
+	if host.Kind != "host" || host.Namespace != "site" || host.ExternalIdentity != "host-1" || host.DisplayHandle != "host-1" ||
+		host.Status != "expected" || host.CreatedAt == "" || host.RetiredAt != nil || host.ScopesTruncated || host.CollectorsTruncated {
+		t.Fatalf("host: %+v", host)
+	}
+	if len(host.Scopes) != 1 || host.Scopes[0].ScopeID != scopeID || host.Scopes[0].Revision != 2 ||
+		!slices.Equal(host.Scopes[0].SelectorHandles, []string{"etc", "opt"}) || !slices.Equal(host.Scopes[0].Detectors, []string{"x509", "dpkg"}) ||
+		host.Scopes[0].FreshnessHours != 12 || host.Scopes[0].Origin != "api" {
+		t.Fatalf("host scopes: %+v", host.Scopes)
+	}
+	// Enrolling assigns each collector to its asset with no end.
+	hostCollectors := []string{c1, c2}
+	slices.Sort(hostCollectors)
+	if len(host.Collectors) != 2 || host.Collectors[0].CollectorID != hostCollectors[0] || host.Collectors[1].CollectorID != hostCollectors[1] ||
+		host.Collectors[0].ExpiresAt != nil {
+		t.Fatalf("host collectors: %+v", host.Collectors)
+	}
+	// An ended assignment is not listed; one with an end in the future is.
+	if len(repo.Collectors) != 1 || repo.Collectors[0].CollectorID != c1 || repo.Collectors[0].ExpiresAt == nil ||
+		*repo.Collectors[0].ExpiresAt != expires.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano) {
+		t.Fatalf("repo collectors: %+v", repo.Collectors)
+	}
+	f.clock.advance(2 * time.Hour)
+	page, err := f.store.ListAssets(ctx, "", 10)
+	must(t, err)
+	if len(page.Items[1].Collectors) != 0 {
+		t.Fatalf("expired assignment listed: %+v", page.Items[1].Collectors)
+	}
+
+	// Past the bound, an asset's scopes and assignments are cut off and
+	// flagged, never silently dropped.
+	_, err = f.pool.Exec(ctx, `INSERT INTO expected_scope (asset_id, scope_id, revision, selector_handles, detectors, freshness_hours, origin, active, created_at)
+		SELECT $1, gen_random_uuid(), 1, '{root}', '{x509}', 24, 'manual', true, now() FROM generate_series(1, $2)`, repoAsset, inventory.MaxAssetChildren+5)
+	must(t, err)
+	_, err = f.pool.Exec(ctx, `WITH c AS (INSERT INTO collector (id, status, version, created_at)
+		SELECT gen_random_uuid(), 'active', '0.1.0', now() FROM generate_series(1, $2) RETURNING id)
+		INSERT INTO collector_assignment (collector_id, asset_id, valid_from) SELECT id, $1, now() FROM c`, repoAsset, inventory.MaxAssetChildren+5)
+	must(t, err)
+	page, err = f.store.ListAssets(ctx, "", 10)
+	must(t, err)
+	repo, host = page.Items[1], page.Items[0]
+	if len(repo.Scopes) != inventory.MaxAssetChildren || !repo.ScopesTruncated || len(repo.Collectors) != inventory.MaxAssetChildren || !repo.CollectorsTruncated ||
+		host.ScopesTruncated || host.CollectorsTruncated || len(host.Collectors) != 2 {
+		t.Fatalf("bounded: %d scopes (%v), %d collectors (%v)", len(repo.Scopes), repo.ScopesTruncated, len(repo.Collectors), repo.CollectorsTruncated)
+	}
+	// The listed scopes are the first ones by ID, in order.
+	var firstScopes []string
+	rows, err := f.pool.Query(ctx, `SELECT scope_id::text FROM expected_scope WHERE asset_id = $1 AND active ORDER BY scope_id LIMIT $2`, repoAsset, inventory.MaxAssetChildren)
+	must(t, err)
+	for rows.Next() {
+		var id string
+		must(t, rows.Scan(&id))
+		firstScopes = append(firstScopes, id)
+	}
+	must(t, rows.Err())
+	for i, sc := range repo.Scopes {
+		if sc.ScopeID != firstScopes[i] {
+			t.Fatalf("scope %d is %s, want %s", i, sc.ScopeID, firstScopes[i])
+		}
+	}
+
+	var firstCollectors []string
+	rows, err = f.pool.Query(ctx, `SELECT collector_id::text FROM collector_assignment WHERE asset_id = $1 AND (valid_until IS NULL OR valid_until > $3)
+		ORDER BY collector_id LIMIT $2`, repoAsset, inventory.MaxAssetChildren, f.clock.now())
+	must(t, err)
+	for rows.Next() {
+		var id string
+		must(t, rows.Scan(&id))
+		firstCollectors = append(firstCollectors, id)
+	}
+	must(t, rows.Err())
+	for i, c := range repo.Collectors {
+		if c.CollectorID != firstCollectors[i] {
+			t.Fatalf("collector %d is %s, want %s", i, c.CollectorID, firstCollectors[i])
+		}
+	}
+
+	// A retired asset is still listed, with when it was retired.
+	retired := f.clock.now().Add(-time.Minute).Truncate(time.Microsecond)
+	_, err = f.pool.Exec(ctx, `UPDATE asset SET status = 'retired', retired_at = $2 WHERE id = $1`, hostAsset, retired)
+	must(t, err)
+	page, err = f.store.ListAssets(ctx, "", 10)
+	must(t, err)
+	if h := page.Items[0]; h.Status != "retired" || h.RetiredAt == nil || *h.RetiredAt != retired.UTC().Format(time.RFC3339Nano) {
+		t.Fatalf("retired asset: %+v", h)
+	}
+
+	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 15))} {
+		_, err := f.store.ListAssets(ctx, bad, 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+	}
+	for _, bad := range []int{0, inventory.MaxPageSize + 1} {
+		_, err := f.store.ListAssets(ctx, "", bad)
+		wantCode(t, err, inventory.KindInvalid, "invalid_limit")
+	}
+	// Past the last asset, the page is empty.
+	last := base64.RawURLEncoding.EncodeToString([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
+	if page, err := f.store.ListAssets(ctx, last, 10); err != nil || len(page.Items) != 0 || page.NextCursor != nil {
+		t.Fatalf("past the end: %+v %v", page, err)
+	}
+}
