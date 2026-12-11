@@ -163,3 +163,27 @@ func TestNewLoginValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestExchangeAtTokenURL sends the code to the configured token URL, while
+// the issuer, and so the authorization endpoint, keep the public name.
+func TestExchangeAtTokenURL(t *testing.T) {
+	e := newTokenEndpoint(t)
+	client := e.srv.Client()
+	l, err := NewLogin(LoginConfig{Issuer: "https://login.example:8843/realms/qr", ClientID: "quantumradar-web", ClientSecret: "s",
+		RedirectURL: "https://qr.example:10443/auth/callback", TokenURL: e.srv.URL + "/realms/qr/protocol/openid-connect/token", HTTPClient: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(l.AuthorizationURL("s", "v"), "https://login.example:8843/realms/qr/protocol/openid-connect/auth?") {
+		t.Fatalf("authorization URL %s", l.AuthorizationURL("s", "v"))
+	}
+	if token, err := l.Exchange(context.Background(), "the-code", "the-verifier"); err != nil || token != "at" || e.calls.Load() != 1 {
+		t.Fatalf("exchange: %q, %v, %d calls", token, err, e.calls.Load())
+	}
+	for _, bad := range []string{"http://kc/token", "https://u:p@kc/token", "https://kc/token?x=1", "https://kc/token#f", "https:///token"} {
+		if _, err := NewLogin(LoginConfig{Issuer: "https://kc/realms/qr", ClientID: "c", ClientSecret: "s", RedirectURL: "https://qr/auth/callback",
+			TokenURL: bad, HTTPClient: http.DefaultClient}); err == nil {
+			t.Fatalf("token URL %q accepted", bad)
+		}
+	}
+}

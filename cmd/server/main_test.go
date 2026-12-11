@@ -56,11 +56,20 @@ func TestUsageErrors(t *testing.T) {
 		{"serve", "-oidc-client-id", "quantumradar-web"},
 		{"serve", "-oidc-client-id", "w", "-oidc-client-secret-file", "f", "-public-origin", "https://qr.test"}, // without the verifier flags
 		{"serve", "-web-root", "/srv/console"},                                                                  // without browser login
+		{"serve", "-oidc-token-url", "https://keycloak:8843/token"},                                             // without browser login
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(context.Background(), args, &out, &errOut); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}
+	}
+}
+
+func TestTokenURLNeedsBrowserLogin(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"serve", "-oidc-token-url", "https://keycloak:8843/token"}, &out, &errOut); code != 2 ||
+		!strings.Contains(errOut.String(), "-oidc-token-url need browser login") {
+		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 }
 
@@ -78,7 +87,7 @@ func TestBrowserLoginConfiguration(t *testing.T) {
 	}
 	good := write("good", "s3cret\n", 0o600)
 	const issuer, origin = "https://idp.test/realms/qr", "https://qr.test:10443"
-	b, err := newBrowserLogin(issuer, "quantumradar-web", good, origin, http.DefaultClient)
+	b, err := newBrowserLogin(issuer, "quantumradar-web", good, origin, "", http.DefaultClient)
 	if err != nil || b.Origin != origin {
 		t.Fatalf("valid configuration: %v", err)
 	}
@@ -91,12 +100,18 @@ func TestBrowserLoginConfiguration(t *testing.T) {
 		"missing":        filepath.Join(dir, "missing"),
 		"directory":      dir,
 	} {
-		if _, err := newBrowserLogin(issuer, "quantumradar-web", secretFile, origin, http.DefaultClient); err == nil {
+		if _, err := newBrowserLogin(issuer, "quantumradar-web", secretFile, origin, "", http.DefaultClient); err == nil {
 			t.Errorf("%s secret file accepted", name)
 		}
 	}
+	if _, err := newBrowserLogin(issuer, "quantumradar-web", good, origin, "http://idp.internal/token", http.DefaultClient); err == nil {
+		t.Error("a plain-http token URL was accepted")
+	}
+	if _, err := newBrowserLogin(issuer, "quantumradar-web", good, origin, "https://keycloak:8843/realms/qr/protocol/openid-connect/token", http.DefaultClient); err != nil {
+		t.Errorf("token URL: %v", err)
+	}
 	for _, o := range []string{"http://qr.test", "https://qr.test/", "https://qr.test/ui", "https://u@qr.test", "qr.test", "https://qr.test?x=1"} {
-		if _, err := newBrowserLogin(issuer, "quantumradar-web", good, o, http.DefaultClient); err == nil {
+		if _, err := newBrowserLogin(issuer, "quantumradar-web", good, o, "", http.DefaultClient); err == nil {
 			t.Errorf("origin %q accepted", o)
 		}
 	}
