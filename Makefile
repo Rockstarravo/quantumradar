@@ -10,7 +10,7 @@ LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 COMMANDS := server worker collector scanner
 ARCHES := amd64 arm64
 
-.PHONY: help tools lint web-lint test cover security build web ci clean
+.PHONY: help tools lint web-lint test cover fuzz security sbom build web ci clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
@@ -18,7 +18,10 @@ help:
 	@echo "make web-lint  console: oxlint and Prettier"
 	@echo "make test      Go tests with the race detector, shuffled"
 	@echo "make cover     coverage across packages against .github/coverage-floor"
-	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses"
+	@echo "make fuzz      every fuzz target for FUZZ_SECONDS each (default 20)"
+	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses,"
+	@echo "               Semgrep with the project rules"
+	@echo "make sbom      CycloneDX SBOM into .bin/sbom.cdx.json (needs Docker, or TRIVY=path)"
 	@echo "make build     release binaries for linux amd64 and arm64 into .bin/dist"
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
 	@echo "make ci        all of the above"
@@ -63,10 +66,19 @@ cover:
 	go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=$(BIN)/cover.out ./...
 	scripts/ci/coverage-gate.sh $(BIN)/cover.out
 
+FUZZ_SECONDS ?= 20
+fuzz:
+	scripts/ci/fuzz.sh $(FUZZ_SECONDS)
+
 security: tools $(BIN)/osv-scanner
 	$(BIN)/govulncheck ./...
 	scripts/ci/osv.sh $(BIN)
 	scripts/ci/licenses.sh $(BIN)
+	scripts/ci/semgrep.sh $(BIN)
+
+sbom:
+	@mkdir -p $(BIN)
+	scripts/ci/sbom.sh $(BIN)/sbom.cdx.json
 
 build:
 	@mkdir -p $(BIN)/dist
@@ -80,7 +92,7 @@ web:
 	cd web && npm ci --ignore-scripts && npm run typecheck && npm test && npm run build
 	scripts/ci/console-csp.sh web/dist
 
-ci: lint test cover security build web
+ci: lint test cover fuzz security build web
 
 clean:
 	rm -rf .bin

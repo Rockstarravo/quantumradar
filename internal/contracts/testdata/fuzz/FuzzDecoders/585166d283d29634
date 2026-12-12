@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"revision\":0,\"selectorHandles\":[],\"detectors\":[],\"freshnessHours\":0}")

@@ -183,6 +183,13 @@ func TestFindingSortsPageInOrder(t *testing.T) {
 		_, err = f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 1, Sort: other, Cursor: *page.NextCursor})
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
+	// The same cursor with a line break inside is refused, though Go's base64
+	// decoder would skip it: each position has exactly one cursor.
+	next := *page.NextCursor
+	_, err = f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 1, Sort: inventory.SortRecent, Cursor: next})
+	must(t, err)
+	_, err = f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 1, Sort: inventory.SortRecent, Cursor: next[:10] + "\n" + next[10:]})
+	wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 }
 
 func TestFindingQueryValidation(t *testing.T) {

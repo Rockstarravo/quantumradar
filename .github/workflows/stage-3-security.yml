@@ -1,7 +1,9 @@
 name: 3 · Security
 
 # Known vulnerabilities in Go code and every shipped dependency, licenses,
-# and the repository's configuration and secrets. Locally: make security
+# the repository's configuration and secrets, the project's own Semgrep
+# rules, and a software bill of materials. Locally: make security
+# (CodeQL runs in codeql.yml, which alone may upload results.)
 on:
   workflow_call:
     inputs:
@@ -70,3 +72,35 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" \
             "$TRIVY_IMAGE" fs --quiet --scanners misconfig,secret \
             --severity HIGH,CRITICAL --exit-code 1 /src
+
+  semgrep:
+    name: 3 · Security · Semgrep (project rules)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test the rules on their examples, then scan (offline, see tools/semgrep)
+        run: scripts/ci/semgrep.sh
+
+  sbom:
+    name: 3 · Security · Software bill of materials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: CycloneDX SBOM of what ships (Go modules, the console's production packages)
+        run: scripts/ci/sbom.sh "$RUNNER_TEMP/sbom.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,10 @@
+# CodeQL configuration for codeql.yml.
+name: QuantumRadar
+queries:
+  - uses: security-extended
+paths-ignore:
+  # Detector fixtures are deliberately weak keys and odd files.
+  - testdata
+  # Semgrep rule examples are deliberately bad code.
+  - tools/semgrep/rules
+  - web/dist

@@ -117,9 +117,14 @@ func TestListScansValidation(t *testing.T) {
 		{inventory.ScanQuery{Limit: 1, Cursor: "AAAA"}, "invalid_cursor"},
 		// The right length with the top bit of the time set.
 		{inventory.ScanQuery{Limit: 1, Cursor: "gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}, "invalid_cursor"},
+		// A well-formed cursor (accepted below) with a line break inside.
+		{inventory.ScanQuery{Limit: 1, Cursor: "AAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAA"}, "invalid_cursor"},
 	} {
 		_, err := f.store.ListScans(ctx, tc.q)
 		wantCode(t, err, inventory.KindInvalid, tc.code)
+	}
+	if _, err := f.store.ListScans(ctx, inventory.ScanQuery{Limit: 1, Cursor: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}); err != nil {
+		t.Fatalf("well-formed cursor: %v", err)
 	}
 	if p, err := f.store.ListScans(ctx, inventory.ScanQuery{Limit: inventory.MaxPageSize}); err != nil || p.Items == nil || len(p.Items) != 0 {
 		t.Fatalf("empty: %+v %v", p, err)

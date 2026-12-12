@@ -213,7 +213,7 @@ func (s *Store) ListCollectors(ctx context.Context, cursor string, limit int) (C
 	query := cols + ` ORDER BY id LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		b, err := cursorBytes(cursor)
 		if err != nil || len(b) != 16 {
 			return CollectorPage{}, fail(KindInvalid, "invalid_cursor")
 		}
@@ -356,7 +356,7 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 	query := cols + ` ORDER BY id LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		b, err := cursorBytes(cursor)
 		if err != nil || len(b) != 16 {
 			return AssetPage{}, fail(KindInvalid, "invalid_cursor")
 		}

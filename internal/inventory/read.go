@@ -178,9 +178,19 @@ func encodeCursor(sort string, p findingPosition) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// cursorBytes decodes a page cursor. Go's base64 decoder skips line breaks
+// even in strict mode, so they are refused first: a cursor has exactly one
+// spelling, and one position has exactly one cursor.
+func cursorBytes(c string) ([]byte, error) {
+	if strings.ContainsAny(c, "\r\n") {
+		return nil, errors.New("line break in cursor")
+	}
+	return base64.RawURLEncoding.Strict().DecodeString(c)
+}
+
 func decodeCursor(sort, c string) (findingPosition, error) {
 	bad := fail(KindInvalid, "invalid_cursor")
-	b, err := base64.RawURLEncoding.Strict().DecodeString(c)
+	b, err := cursorBytes(c)
 	if err != nil || len(b) < 1+cursorIdentityLen || b[0] != sortCodes[sort] {
 		return findingPosition{}, bad
 	}
@@ -604,7 +614,7 @@ func (s *Store) ListScans(ctx context.Context, q ScanQuery) (ScanPage, error) {
 		where = append(where, "s.state = "+arg(q.State))
 	}
 	if q.Cursor != "" {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
+		b, err := cursorBytes(q.Cursor)
 		if err != nil || len(b) != scanCursorLen || b[0]&0x80 != 0 {
 			return ScanPage{}, fail(KindInvalid, "invalid_cursor")
 		}
@@ -669,7 +679,7 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) (AuditP
 	query := cols + ` ORDER BY at DESC, id DESC LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		b, err := cursorBytes(cursor)
 		if err != nil || len(b) != auditCursorLen || b[0]&0x80 != 0 {
 			return AuditPage{}, fail(KindInvalid, "invalid_cursor")
 		}

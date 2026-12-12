@@ -1,0 +1,48 @@
+# Project rules for Go: things this code base never does. Run by
+# scripts/ci/semgrep.sh; each rule has examples in go.go beside it (semgrep --test).
+rules:
+  - id: tls-verification-disabled
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Certificate verification must stay on. Trust a specific CA with
+      RootCAs instead of turning verification off.
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+
+  - id: math-rand-outside-loadgen
+    languages: [go]
+    severity: ERROR
+    message: >-
+      math/rand is predictable. Use crypto/rand for anything that must not be
+      guessed; only the load generator may use math/rand for timing jitter.
+    patterns:
+      - pattern-either:
+          - pattern: import "math/rand"
+          - pattern: import "math/rand/v2"
+    paths:
+      exclude:
+        - internal/loadgen/
+        - '*_test.go'
+
+  - id: sql-built-with-sprintf
+    languages: [go]
+    severity: ERROR
+    message: >-
+      SQL is never built with fmt.Sprintf. Pass values as $n parameters, and
+      build only fixed fragments into the statement.
+    pattern-either:
+      - pattern: $DB.Exec($CTX, fmt.Sprintf(...), ...)
+      - pattern: $DB.Query($CTX, fmt.Sprintf(...), ...)
+      - pattern: $DB.QueryRow($CTX, fmt.Sprintf(...), ...)
+
+  - id: command-through-a-shell
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Commands run directly, never through a shell, so no argument is ever
+      parsed as shell syntax.
+    pattern-either:
+      - pattern: exec.Command("sh", "-c", ...)
+      - pattern: exec.Command("bash", "-c", ...)
+      - pattern: exec.CommandContext($CTX, "sh", "-c", ...)
+      - pattern: exec.CommandContext($CTX, "bash", "-c", ...)

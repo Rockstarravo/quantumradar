@@ -1,8 +1,8 @@
 name: 2 · Test
 
 # Go tests against PostgreSQL 16 on amd64 and arm64, the coverage floor, the
-# collector's resource profile and the console. Locally: make test, make cover,
-# make web
+# collector's resource profile, a short run of every fuzz target and the
+# console. Locally: make test, make cover, make fuzz, make web
 on:
   workflow_call:
 
@@ -102,6 +102,23 @@ jobs:
           sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=4G -- \
             /usr/bin/python3 "$GITHUB_WORKSPACE/testdata/host/resource_benchmark.py" \
             "$RUNNER_TEMP/collector" --cpu "$cpu"
+
+  fuzz:
+    name: 2 · Test · Fuzz (every target, 20 s each)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      # A failing input is printed in the log; Go also writes it under the
+      # package's testdata/fuzz/, which is lost with the runner, so copy it
+      # from the log into a seed file with the fix.
+      - name: Fuzz the request decoders, the cursor and the host parsers
+        run: scripts/ci/fuzz.sh 20
 
   console:
     name: 2 · Test · Console

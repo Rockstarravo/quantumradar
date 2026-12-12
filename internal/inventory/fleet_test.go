@@ -256,6 +256,21 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 		_, err = f.store.ListCollectors(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
+	// A well-formed cursor with a line break inside is refused, though Go's
+	// base64 decoder would skip it: each position has one cursor.
+	audit, collector := base64.RawURLEncoding.EncodeToString(make([]byte, 24)), base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	if _, err := f.store.ListAudit(ctx, audit, 10); err != nil {
+		t.Fatalf("well-formed audit cursor: %v", err)
+	}
+	if _, err := f.store.ListCollectors(ctx, collector, 10); err != nil {
+		t.Fatalf("well-formed collector cursor: %v", err)
+	}
+	for _, br := range []string{"\n", "\r"} {
+		_, err := f.store.ListAudit(ctx, audit[:8]+br+audit[8:], 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+		_, err = f.store.ListCollectors(ctx, collector[:8]+br+collector[8:], 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+	}
 	// A time past the int64 range is refused rather than wrapped negative.
 	negative := make([]byte, 24)
 	negative[0] = 0x80
@@ -397,7 +412,11 @@ func TestListAssetsWithScopesAndAssignments(t *testing.T) {
 		t.Fatalf("retired asset: %+v", h)
 	}
 
-	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 15))} {
+	zero := base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	if _, err := f.store.ListAssets(ctx, zero, 10); err != nil {
+		t.Fatalf("well-formed asset cursor: %v", err)
+	}
+	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 15)), zero[:4] + "\n" + zero[4:]} {
 		_, err := f.store.ListAssets(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}

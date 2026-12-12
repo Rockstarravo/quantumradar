@@ -1356,3 +1356,37 @@ Work is on `ci-restructure`.
     - Two phone bugs found in screenshots and fixed: the Fleet card's actions split across columns, and the scan table's caption squeezed into a narrow column.
   - **Other checks**: gofmt, vet, staticcheck, golangci-lint, the race tests, actionlint and gitleaks are clean. Coverage is 85.8% against the 83.0% floor.
 - **Noted for the pipeline (P4)**: no CI step lints `docs/api/openapi.yaml`. It is checked by hand today (it parses, and each new path lists its responses).
+
+## Pipeline step P4: fuzzing, API drift, Semgrep, SBOM and CodeQL
+
+- **Fuzzing** (Stage 2, new job "Fuzz"; `make fuzz`; `scripts/ci/fuzz.sh`):
+  - The script finds every `Fuzz` target in the module and runs each for 20 seconds. It fails if it finds none, so a rename cannot switch fuzzing off without anyone noticing.
+  - Four new targets, six in total:
+    - `FuzzParse`: canonical JSON is idempotent, and parsing never panics;
+    - `FuzzDecoders`: every wire decoder either refuses the input or returns a value inside the schema's bounds;
+    - `FuzzValidDisplayName`: accepted names have no control or format characters and no edge or double spaces;
+    - `FuzzDecodeCursor`: page cursors round-trip.
+  - **Bug found and fixed**: Go's base64 decoder silently skips `\r` and `\n`, so a cursor with a line break inside it was accepted as a different spelling of the same cursor. One helper, `cursorBytes`, now refuses them at all five places cursors are read: collectors, assets, findings, scans and audit. Each place has a regression test, and a mutation of each was caught. The fuzzer's input is kept in `testdata/fuzz` so it runs on every test.
+  - **Question for Ravi**: the fuzzer showed that a scope may have revision 0, zero hours of freshness, or an empty detector list. The schema allows all three, so the test follows the schema. Should a scope with no detectors, or with 0-hour freshness, be refused? This needs a decision, not a code fix.
+- **API drift check**: `TestOpenAPIMatchesServedRoutes` compares the routes the server registers with the paths, methods and minimum roles in `docs/api/openapi.yaml`, in both directions.
+  - Nine documented operations are not served yet: observations (2), the knowledge list and import, release activation, policy updates, exports (2) and the job list. They are listed by name in the test, so a new one fails until someone decides about it.
+  - Mutations: 5, all caught.
+  - This closes the gap noted under UX items 11 and 12.
+- **Semgrep** (Stage 3; also in `make security`):
+  - Pinned with hashes in `tools/semgrep/requirements.txt` (68 packages). Semgrep is LGPL; it is a CI tool and is never shipped, so the license allowlist does not apply to it.
+  - Project rules:
+    - Go: TLS verification turned off; `math/rand` outside the load generator and tests; SQL built with `fmt.Sprintf`; commands run through a shell.
+    - Console: HTML from strings, inline styles (the CSP forbids them), and persistent browser storage outside tests.
+  - Each rule has examples that `semgrep --test` checks (7 of 7 pass). The repository scan is clean, and planted violations were caught. Metrics and the version check are off.
+- **SBOM** (Stage 3, uploaded as an artifact; `make sbom`): `scripts/ci/sbom.sh` writes a CycloneDX file with Trivy, using the same pinned image as the image scan. It fails if the file lists no Go or npm packages. A local run listed 13 shipped packages (10 Go, 3 npm).
+- **CodeQL** (`.github/workflows/codeql.yml`, separate from CI because uploading needs `security-events: write`):
+  - Covers Go, TypeScript and the workflows, with the `security-extended` queries.
+  - Runs on pull requests, on pushes to main and weekly.
+  - Fixtures, rule examples and the built console are excluded.
+- **Coverage on pull requests**: the coverage job already writes the total and the floor to the run summary. A comment on the pull request waits on the Codecov decision.
+- **Owner settings**: CodeQL results show under Security → Code scanning, but they block nothing until a ruleset requires code scanning results. That is a repository setting for Ravi.
+- **Checks run**:
+  - gofmt, vet, staticcheck (also on the tools module) and golangci-lint are clean, and the race tests pass. Coverage is 85.9% against the 83.0% floor.
+  - Fuzzing ran without failures: Parse for 30 s, Decoders for 60 s, display names for 30 s and cursors for 45 s, then the script across all six targets.
+  - Semgrep, the SBOM, shellcheck, actionlint, zizmor and gitleaks are clean.
+  - The console's 71 tests, typecheck, lint, format and CSP checks pass.
