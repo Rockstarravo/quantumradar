@@ -256,6 +256,11 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 		_, err = f.store.ListCollectors(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
+	// A time past the int64 range is refused rather than wrapped negative.
+	negative := make([]byte, 24)
+	negative[0] = 0x80
+	_, err := f.store.ListAudit(ctx, base64.RawURLEncoding.EncodeToString(negative), 10)
+	wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 }
 
 func TestRecordAuditStandalone(t *testing.T) {

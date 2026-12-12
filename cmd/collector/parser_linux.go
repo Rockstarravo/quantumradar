@@ -72,16 +72,16 @@ func parseCandidate(kind string, input io.Reader, output io.Writer) int {
 	default:
 		return parserUnavailable
 	}
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		if json.NewEncoder(output).Encode(facts) != nil {
 			return parserUnavailable
 		}
 		return parserOK
-	case host.ErrCertificateFormat, host.ErrPublicKeyFormat, host.ErrELFFormat, host.ErrProcessMapsFormat:
+	case isAny(err, host.ErrCertificateFormat, host.ErrPublicKeyFormat, host.ErrELFFormat, host.ErrProcessMapsFormat):
 		return parserMalformed
-	case host.ErrCertificateSize, host.ErrPublicKeySize, host.ErrELFSize,
-		host.ErrConfigurationSize, host.ErrPackageDatabaseSize, host.ErrProcessMapsSize:
+	case isAny(err, host.ErrCertificateSize, host.ErrPublicKeySize, host.ErrELFSize,
+		host.ErrConfigurationSize, host.ErrPackageDatabaseSize, host.ErrProcessMapsSize):
 		return parserOversize
 	default:
 		return parserReadFailed
@@ -129,7 +129,7 @@ func invokeParserBytes(ctx context.Context, executable, kind string, data []byte
 }
 
 func invokeParserProcess(ctx context.Context, executable, kind string, data []byte) ([]byte, int) {
-	command := exec.CommandContext(ctx, executable, "--internal-parser", kind)
+	command := exec.CommandContext(ctx, executable, "--internal-parser", kind) //nolint:gosec // re-executes this collector binary; kind is a fixed name.
 	command.Env = []string{"GOMAXPROCS=2", "GOMEMLIMIT=32MiB"}
 	command.Stdin = bytes.NewReader(data)
 	var output parserReply
@@ -297,6 +297,16 @@ func validKeyFields(algorithm string, bits *int, curve *string) bool {
 		}
 	case "Ed25519", "DSA", "0":
 		return bits == nil && curve == nil
+	}
+	return false
+}
+
+// isAny reports whether err is, or wraps, one of targets.
+func isAny(err error, targets ...error) bool {
+	for _, target := range targets {
+		if errors.Is(err, target) {
+			return true
+		}
 	}
 	return false
 }

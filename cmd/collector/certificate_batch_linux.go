@@ -42,8 +42,8 @@ func serveCertificateBatch(input io.Reader, output io.Writer) int {
 			return parserUnavailable
 		}
 		var header [5]byte
-		header[0] = byte(code)
-		binary.BigEndian.PutUint32(header[1:], uint32(reply.buffer.Len()))
+		header[0] = byte(code)                                             //nolint:gosec // parser codes are small constants.
+		binary.BigEndian.PutUint32(header[1:], uint32(reply.buffer.Len())) //nolint:gosec // replies are bounded by MaxCertificateInput.
 		if _, err := output.Write(header[:]); err != nil {
 			return parserUnavailable
 		}
@@ -74,7 +74,7 @@ func (b *certificateBatch) start() error {
 		return err
 	}
 	defer out.Close()
-	cmd := exec.Command(b.executable, "--internal-certificate-batch")
+	cmd := exec.Command(b.executable, "--internal-certificate-batch") //nolint:gosec,noctx // re-executes this collector binary, no shell; close() ends it.
 	cmd.Env = []string{"GOMAXPROCS=2", "GOMEMLIMIT=32MiB"}
 	cmd.Stdin, cmd.Stdout = in, out
 	if err := cmd.Start(); err != nil {
@@ -136,7 +136,7 @@ func (b *certificateBatch) parseOnce(ctx context.Context, data []byte, facts *[]
 
 func (b *certificateBatch) exchange(data []byte, facts *[]host.CertificateMetadata) int {
 	var request [4]byte
-	binary.BigEndian.PutUint32(request[:], uint32(len(data)))
+	binary.BigEndian.PutUint32(request[:], uint32(len(data))) //nolint:gosec // callers pass at most MaxCertificateInput bytes.
 	if _, err := b.requests.Write(request[:]); err != nil {
 		return parserUnavailable
 	}

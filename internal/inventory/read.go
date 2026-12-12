@@ -309,10 +309,10 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) (AuditP
 	args := []any{limit + 1}
 	if cursor != "" {
 		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
-		if err != nil || len(b) != auditCursorLen {
+		if err != nil || len(b) != auditCursorLen || b[0]&0x80 != 0 {
 			return AuditPage{}, fail(KindInvalid, "invalid_cursor")
 		}
-		at := time.UnixMicro(int64(binary.BigEndian.Uint64(b[:8]))).UTC()
+		at := time.UnixMicro(int64(binary.BigEndian.Uint64(b[:8]))).UTC() //nolint:gosec // the top bit is checked above.
 		query = cols + ` WHERE (at, id) < ($2, $3::uuid) ORDER BY at DESC, id DESC LIMIT $1`
 		args = append(args, at, uuidString(b[8:]))
 	}

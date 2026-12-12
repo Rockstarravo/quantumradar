@@ -1,0 +1,55 @@
+# Optional pre-commit hooks: the stage 1 checks that are fast enough to run
+# on every commit. Every hook is local and runs the tools `make tools` pins
+# in .bin/, so nothing is downloaded from a hook repository. Set up once:
+#   make tools && (cd web && npm ci --ignore-scripts)
+#   pre-commit install
+# CI runs the full set either way (make lint).
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: .bin/gitleaks git --pre-commit --staged --redact --no-banner --exit-code 1
+        language: system
+        pass_filenames: false
+      - id: gofmt
+        name: gofmt
+        entry: >-
+          sh -c 'out="$(gofmt -l "$@")"; [ -z "$out" ] || { echo "gofmt needed on: $out"; exit 1; }' --
+        language: system
+        types: [go]
+      - id: golangci-lint
+        name: golangci-lint (changed packages)
+        entry: .bin/golangci-lint run --new-from-rev HEAD
+        language: system
+        types: [go]
+        pass_filenames: false
+      - id: oxlint
+        name: oxlint
+        entry: sh -c 'cd web && npm run --silent lint'
+        language: system
+        files: ^web/
+        pass_filenames: false
+      - id: prettier
+        name: Prettier
+        entry: sh -c 'cd web && npm run --silent format:check'
+        language: system
+        files: ^web/
+        pass_filenames: false
+      - id: actionlint
+        name: actionlint
+        entry: .bin/actionlint
+        language: system
+        files: ^\.github/
+        pass_filenames: false
+      - id: zizmor
+        name: zizmor
+        entry: scripts/ci/zizmor.sh
+        language: system
+        files: ^(\.github/|tools/zizmor/)
+        pass_filenames: false
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]

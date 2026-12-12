@@ -42,17 +42,23 @@ export function FleetView({ add = false }: { add?: boolean }) {
       ) : (
         // An empty list offers the same button in its empty state.
         !(load.state === "ok" && load.value.items.length === 0 && pager.page === 1) && (
-        <p className="actions">
-          <button type="button" className="primary" onClick={() => setAdding(true)}>
-            Add a host
-          </button>
-        </p>
+          <p className="actions">
+            <button type="button" className="primary" onClick={() => setAdding(true)}>
+              Add a host
+            </button>
+          </p>
         )
       )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          !adding && <NextStep message="No hosts are registered yet. Add the first one to start the inventory." action="Add a host" onClick={() => setAdding(true)} />
+          !adding && (
+            <NextStep
+              message="No hosts are registered yet. Add the first one to start the inventory."
+              action="Add a host"
+              onClick={() => setAdding(true)}
+            />
+          )
         ) : (
           <>
             <table>
@@ -134,7 +140,14 @@ function CollectorList({ asset }: { asset: Asset }) {
     <ul className="plain">
       {asset.collectors.map((c) => (
         <li key={c.collectorId}>
-          <Id value={c.collectorId} /> {c.expiresAt ? <>until <Time value={c.expiresAt} /></> : "with no end"}
+          <Id value={c.collectorId} />{" "}
+          {c.expiresAt ? (
+            <>
+              until <Time value={c.expiresAt} />
+            </>
+          ) : (
+            "with no end"
+          )}
         </li>
       ))}
       {asset.collectorsTruncated && <li className="muted">and more not shown</li>}
@@ -177,9 +190,25 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
             <option value="repository">repository</option>
           </select>
         </label>
-        <Field label="Namespace" value={form.namespace} onChange={(v) => setForm({ ...form, namespace: v })} invalid={tried && bad.namespace} hint={tokenHint} />
-        <Field label="External identity" value={form.externalIdentity} onChange={(v) => setForm({ ...form, externalIdentity: v })} invalid={tried && bad.externalIdentity} />
-        <Field label="Display handle" value={form.displayHandle} onChange={(v) => setForm({ ...form, displayHandle: v })} invalid={tried && bad.displayHandle} />
+        <Field
+          label="Namespace"
+          value={form.namespace}
+          onChange={(v) => setForm({ ...form, namespace: v })}
+          invalid={tried && bad.namespace}
+          hint={tokenHint}
+        />
+        <Field
+          label="External identity"
+          value={form.externalIdentity}
+          onChange={(v) => setForm({ ...form, externalIdentity: v })}
+          invalid={tried && bad.externalIdentity}
+        />
+        <Field
+          label="Display handle"
+          value={form.displayHandle}
+          onChange={(v) => setForm({ ...form, displayHandle: v })}
+          invalid={tried && bad.displayHandle}
+        />
         <div>
           <button type="submit" disabled={outcome.busy}>
             Register
@@ -249,7 +278,9 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   // Detectors this console does not describe stay listed, so a revision
   // never drops them silently.
   const extra = chosen.filter((id) => !hostDetectors.some((x) => x.id === id));
-  const choices = freshnessChoices.some((c) => c.hours === freshness) ? freshnessChoices : [...freshnessChoices, { hours: freshness, label: `Every ${freshness} hours` }];
+  const choices = freshnessChoices.some((c) => c.hours === freshness)
+    ? freshnessChoices
+    : [...freshnessChoices, { hours: freshness, label: `Every ${freshness} hours` }];
   const toggle = (id: string, on: boolean) => setChosen((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)));
 
   const submit = async (e: FormEvent) => {
@@ -258,7 +289,9 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     if (bad.handles || bad.detectors) return;
     const scopeId = current ? current.scopeId : newID;
     const revision = current ? current.revision + 1 : 1;
-    const ok = await run(async () => saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, freshnessHours: freshness })));
+    const ok = await run(async () =>
+      saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, freshnessHours: freshness })),
+    );
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
     if (ok && !current) {
@@ -379,7 +412,14 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
         <ul className="plain">
           {asset.collectors.map((c) => (
             <li key={c.collectorId}>
-              <Id value={c.collectorId} /> {c.expiresAt ? <>until <Time value={c.expiresAt} /></> : "with no end"}{" "}
+              <Id value={c.collectorId} />{" "}
+              {c.expiresAt ? (
+                <>
+                  until <Time value={c.expiresAt} />
+                </>
+              ) : (
+                "with no end"
+              )}{" "}
               <button type="button" disabled={outcome.busy} onClick={() => unassign(c.collectorId)} aria-label={`End assignment of ${c.collectorId}`}>
                 End assignment
               </button>
@@ -403,7 +443,14 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
               ))}
             </select>
           </label>
-          <Field label="Until (optional)" type="datetime-local" value={until} onChange={setUntil} invalid={tried && bad.until} hint="Leave empty for no end; otherwise a time in the future." />
+          <Field
+            label="Until (optional)"
+            type="datetime-local"
+            value={until}
+            onChange={setUntil}
+            invalid={tried && bad.until}
+            hint="Leave empty for no end; otherwise a time in the future."
+          />
           <div>
             <button type="submit" disabled={outcome.busy}>
               Assign

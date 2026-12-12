@@ -194,11 +194,7 @@ async function errorFrom(resp: Response): Promise<ApiError> {
 // open still signs out after the idle limit.
 export const backgroundHeader = "QR-Background";
 
-export async function getJSON<T>(
-  path: string,
-  query?: Record<string, string | undefined>,
-  opts: { background?: boolean } = {},
-): Promise<T> {
+export async function getJSON<T>(path: string, query?: Record<string, string | undefined>, opts: { background?: boolean } = {}): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v !== undefined) params.set(k, v);

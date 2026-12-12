@@ -8,7 +8,12 @@
   --accent: #1f5fbf;
   --danger: #b42318;
   --ok: #1a7f37;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   line-height: 1.5;
   color: var(--fg);
   background: var(--bg);

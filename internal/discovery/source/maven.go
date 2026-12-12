@@ -28,7 +28,7 @@ func InspectMavenManifest(data []byte) ([]Evidence, error) {
 	for {
 		line, _ := decoder.InputPos()
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			if !seenProject || len(stack) != 0 {
 				return nil, ErrMavenManifest
 			}

@@ -177,7 +177,7 @@ The quickstart runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumra
 ## Quality gates
 
 Every pull request, and every push to `main`, runs the CI workflow once. Its stages are:
-- **Checks**: formatting, module hygiene, `go vet`, `staticcheck`, and lint for workflows and shell scripts.
+- **Checks**: formatting, module hygiene, `go vet`, `staticcheck`, `golangci-lint`, console lint and formatting, `gitleaks` over the history, and lint for workflows (`actionlint`, `zizmor`), shell scripts and the Dockerfile.
 - **Tests**: the Go suite against PostgreSQL 16 on amd64 and arm64, the coverage floor, the collector's resource profile, and the console.
 - **Security**: `govulncheck`, OSV-Scanner with the license allowlist, `go-licenses`, and Trivy for secrets and configuration.
 - **Build**: binaries for both architectures, and the scanner image with its Trivy scan.

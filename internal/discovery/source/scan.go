@@ -134,7 +134,7 @@ func ScanSnapshot(ctx context.Context, root, commit string, opts Options) (repor
 	report.Commit = snapshot.Commit
 	remaining := int64(maxScanBytes)
 	for i, blob := range snapshot.Blobs {
-		detector := ""
+		var detector string
 		name := path.Base(blob.Path)
 		dialect := sourceConfigDialect(name)
 		switch {

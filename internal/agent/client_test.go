@@ -428,7 +428,7 @@ func TestBatchesRespectCountAndSize(t *testing.T) {
 }
 
 func TestRetryAfterParsing(t *testing.T) {
-	for in, want := range map[string]time.Duration{"0": 0, "7": 7 * time.Second, " 3 ": 3 * time.Second, "100000": maxRetryAfter} {
+	for in, want := range map[string]time.Duration{"0": 0, "7": 7 * time.Second, " 3 ": 3 * time.Second, "100000": maxRetryAfter} { //nolint:gocritic // the spaces are the case under test.
 		if got, ok := retryAfter(in); !ok || got != want {
 			t.Fatalf("%q: %v %v", in, got, ok)
 		}

@@ -1,7 +1,15 @@
 import { useId } from "react";
 
 // Field is a labelled text input with an optional hint and invalid state.
-export function Field({ label, value, onChange, invalid, hint, type = "text", disabled = false }: {
+export function Field({
+  label,
+  value,
+  onChange,
+  invalid,
+  hint,
+  type = "text",
+  disabled = false,
+}: {
   label: string;
   value: string;
   onChange: (v: string) => void;

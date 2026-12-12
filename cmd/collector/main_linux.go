@@ -89,11 +89,11 @@ func main() {
 		os.Exit(parseInWorker(os.Args[2], os.Stdin, os.Stdout))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	batch := certificateBatch{executable: "/proc/self/exe"}
 	parsers := workerParsers(batch.executable)
 	parsers.Certificates = cachedCertificateParser(batch.parse)
 	code := runWithParsers(ctx, os.Args[1:], os.Stdout, os.Stderr, parsers)
 	batch.close()
+	stop()
 	os.Exit(code)
 }

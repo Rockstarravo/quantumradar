@@ -38,7 +38,12 @@ export function saved(ack: Ack): string {
 }
 
 export function OutcomeLine({ outcome }: { outcome: Outcome }) {
-  if (outcome.busy) return <p className="muted" role="status">Saving…</p>;
+  if (outcome.busy)
+    return (
+      <p className="muted" role="status">
+        Saving…
+      </p>
+    );
   if (outcome.error)
     return (
       <p className="error" role="alert">

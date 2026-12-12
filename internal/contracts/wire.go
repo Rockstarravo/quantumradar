@@ -41,9 +41,10 @@ func validTime(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
-func inRange(n, low, high int64) bool { return n >= low && n <= high }
+// upTo reports whether n is between 0 and high, inclusive.
+func upTo(n, high int64) bool { return n >= 0 && n <= high }
 
-func optionalRange(n *int64, high int64) bool { return n == nil || inRange(*n, 0, high) }
+func optionalRange(n *int64, high int64) bool { return n == nil || upTo(*n, high) }
 
 func oneOf(s string, allowed ...string) bool { return slices.Contains(allowed, s) }
 
@@ -174,7 +175,7 @@ func DecodeHeartbeat(data []byte) (Heartbeat, Decoded, error) {
 	if err != nil {
 		return v, d, err
 	}
-	if !validToken(v.Version) || v.Capabilities == nil || len(v.Capabilities) > 100 || !inRange(v.SpoolBytes, 0, 2147483648) {
+	if !validToken(v.Version) || v.Capabilities == nil || len(v.Capabilities) > 100 || !upTo(v.SpoolBytes, 2147483648) {
 		return v, d, invalid("heartbeat fields out of bounds")
 	}
 	for _, c := range v.Capabilities {
@@ -197,7 +198,7 @@ func DecodeScanStart(data []byte) (ScanStart, Decoded, error) {
 	}
 	_, timeOK := validTime(v.StartedAt)
 	switch {
-	case !ValidUUID(v.AssetID) || !ValidUUID(v.ScopeID) || !inRange(v.Revision, 0, maxCount):
+	case !ValidUUID(v.AssetID) || !ValidUUID(v.ScopeID) || !upTo(v.Revision, maxCount):
 		return v, d, invalid("scan scope out of bounds")
 	case v.ContractVersion != 1:
 		return v, d, invalid("unsupported contract version")
@@ -277,7 +278,7 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 	}
 	_, timeOK := validTime(v.FinishedAt)
 	units, _ := d.tree.(map[string]any)["coverage"].([]any)
-	if !inRange(v.BatchCount, 0, MaxBatchSequence+1) || !oneOf(v.Outcome, "complete", "partial", "failed") || !timeOK ||
+	if !upTo(v.BatchCount, MaxBatchSequence+1) || !oneOf(v.Outcome, "complete", "partial", "failed") || !timeOK ||
 		v.Coverage == nil || len(v.Coverage) > 100 || len(units) != len(v.Coverage) || v.Omissions == nil || len(v.Omissions) > 30 {
 		return v, d, invalid("finalization fields out of bounds")
 	}
@@ -291,7 +292,7 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 		}
 		seen[unit.Detector] = true
 		for _, n := range []int64{unit.Visited, unit.Skipped, unit.Inaccessible, unit.Unsupported, unit.BudgetExceeded} {
-			if !inRange(n, 0, maxCount) {
+			if !upTo(n, maxCount) {
 				return v, d, invalid("coverage count out of bounds")
 			}
 		}
@@ -343,7 +344,7 @@ type Plan struct {
 // ValidPlan checks one plan's fields.
 func ValidPlan(p Plan) bool {
 	_, timeOK := validTime(p.NotBefore)
-	return ValidUUID(p.PlanID) && ValidUUID(p.AssetID) && ValidUUID(p.ScopeID) && inRange(p.Revision, 0, maxCount) &&
+	return ValidUUID(p.PlanID) && ValidUUID(p.AssetID) && ValidUUID(p.ScopeID) && upTo(p.Revision, maxCount) &&
 		oneOf(p.Mode, "full", "incremental") && validTokens(p.SelectorHandles) && len(p.SelectorHandles) > 0 &&
 		validTokens(p.Detectors) && len(p.Detectors) > 0 && timeOK
 }

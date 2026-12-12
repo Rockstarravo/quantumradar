@@ -1,7 +1,8 @@
 name: 1 · Checks
 
-# Fast checks that need no database: formatting, module hygiene, vet,
-# staticcheck, workflow and shell lint. Locally: make lint
+# Fast checks that need no database: Go formatting, module hygiene, vet,
+# staticcheck and golangci-lint; console lint and formatting; secrets in the
+# history; workflow, shell and Dockerfile lint. Locally: make lint
 on:
   workflow_call:
 
@@ -19,6 +20,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
+        with:
+          golangci-lint: 'true'
       - name: Formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -30,14 +33,64 @@ jobs:
         run: |
           go mod tidy -diff
           go mod verify
-          (cd tools && go mod tidy -diff)
+          for dir in tools tools/lint tools/gitleaks; do
+            (cd "$dir" && go mod tidy -diff)
+          done
+          # OSV-Scanner's module needs a newer Go, downloaded on demand.
+          (cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff)
       - name: go vet
         run: go vet ./...
       - name: staticcheck (all checks, including style)
         run: .bin/staticcheck -checks all ./...
+      - name: golangci-lint (security, error handling, resources; see .golangci.yml)
+        run: .bin/golangci-lint run ./...
+
+  console:
+    name: 1 · Lint · Console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The lockfile pins every package; install scripts never run.
+      - name: Install from the lockfile
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: oxlint (correctness, suspicious, React hooks, accessibility)
+        working-directory: web
+        run: npm run lint
+      - name: Prettier
+        working-directory: web
+        run: npm run format:check
+
+  secrets:
+    name: 1 · Lint · Secrets in history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The whole history, so a secret added and then removed still fails.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-go
+        with:
+          gitleaks: 'true'
+      - name: gitleaks (findings are redacted in the log)
+        run: .bin/gitleaks git --redact --no-banner --exit-code 1 .
 
   workflows:
-    name: 1 · Lint · Workflows and scripts
+    name: 1 · Lint · Workflows, scripts and Dockerfile
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -49,5 +102,9 @@ jobs:
       - uses: ./.github/actions/setup-go
       - name: actionlint (runs shellcheck on every run step)
         run: .bin/actionlint
+      - name: zizmor (workflow security audit, offline)
+        run: scripts/ci/zizmor.sh
       - name: shellcheck on the repository's scripts
         run: find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+      - name: hadolint
+        run: scripts/ci/hadolint.sh

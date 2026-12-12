@@ -48,7 +48,7 @@ func DecodeScope(data []byte) (ScopeRequest, error) {
 	if _, err := decode(data, []string{"revision", "selectorHandles", "detectors", "freshnessHours"}, &v); err != nil {
 		return v, err
 	}
-	if !inRange(v.Revision, 0, 100000000) || !validTokens(v.SelectorHandles) || !validTokens(v.Detectors) || !inRange(v.FreshnessHours, 0, 8760) {
+	if !upTo(v.Revision, 100000000) || !validTokens(v.SelectorHandles) || !validTokens(v.Detectors) || !upTo(v.FreshnessHours, 8760) {
 		return v, invalid("scope fields out of bounds")
 	}
 	return v, nil

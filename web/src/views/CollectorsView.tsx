@@ -16,7 +16,11 @@ export function CollectorsView() {
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <NextStep message="No collectors are enrolled yet. Issue an enrollment for a host, then run the install command on it." href="#/fleet" action="Go to Fleet" />
+          <NextStep
+            message="No collectors are enrolled yet. Issue an enrollment for a host, then run the install command on it."
+            href="#/fleet"
+            action="Go to Fleet"
+          />
         ) : (
           <>
             <table>
@@ -46,7 +50,13 @@ export function CollectorsView() {
                     <td>
                       <Time value={c.heartbeat} />
                     </td>
-                    <td>{c.lastScanId ? <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`}>{c.lastScanId.slice(0, 8)}…</a> : <span className="muted">none</span>}</td>
+                    <td>
+                      {c.lastScanId ? (
+                        <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`}>{c.lastScanId.slice(0, 8)}…</a>
+                      ) : (
+                        <span className="muted">none</span>
+                      )}
+                    </td>
                     <td>{c.capabilities.length ? c.capabilities.join(", ") : <span className="muted">none reported</span>}</td>
                     <td>
                       {c.status !== "revoked" && (
@@ -105,10 +115,13 @@ function StatusForm({ collector, onChanged, onClose }: { collector: Collector; o
       <form className="grid" onSubmit={submit} noValidate>
         <label>
           <span>New status</span>
-          <select value={status} onChange={(e) => {
+          <select
+            value={status}
+            onChange={(e) => {
               setStatus(e.target.value as CollectorState);
               setConfirmed(false);
-            }}>
+            }}
+          >
             {choices.map((s) => (
               <option key={s} value={s}>
                 {s}

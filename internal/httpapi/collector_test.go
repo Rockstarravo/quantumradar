@@ -210,7 +210,7 @@ func TestEndToEndEnrollAndIngestOverMutualTLS(t *testing.T) {
 
 func TestCollectorListenerRejectsUntrustedClients(t *testing.T) {
 	e := newEnv(t)
-	req, _ := http.NewRequest("POST", e.collector.URL+"/v1/collector/heartbeat", strings.NewReader("{}"))
+	req, _ := http.NewRequest(http.MethodPost, e.collector.URL+"/v1/collector/heartbeat", strings.NewReader("{}"))
 	if _, err := e.client().Do(req); err == nil {
 		t.Fatal("collector listener accepted a connection without a client certificate")
 	}
@@ -227,7 +227,7 @@ func TestCollectorListenerRejectsUntrustedClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := e.client(identitytest.ClientCertificate(t, key, issued.Chain))
-	req, _ = http.NewRequest("POST", e.collector.URL+"/v1/collector/heartbeat", strings.NewReader("{}"))
+	req, _ = http.NewRequest(http.MethodPost, e.collector.URL+"/v1/collector/heartbeat", strings.NewReader("{}"))
 	if _, err := foreign.Do(req); err == nil {
 		t.Fatal("collector listener accepted a certificate from an untrusted CA")
 	}

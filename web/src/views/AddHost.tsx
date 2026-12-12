@@ -45,7 +45,11 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   }, [step]);
 
   const problems = [
-    !isToken(name) ? "Enter the host's name: letters, digits and _ . : - only." : !isToken(group) ? "The group uses letters, digits and _ . : - only." : "",
+    !isToken(name)
+      ? "Enter the host's name: letters, digits and _ . : - only."
+      : !isToken(group)
+        ? "The group uses letters, digits and _ . : - only."
+        : "",
     detectors.size === 0 ? "Choose at least one thing to look for." : "",
     foldersProblem(folders),
     "",
@@ -108,8 +112,22 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
 
       {step === 0 && (
         <form className="grid" onSubmit={next} noValidate>
-          <Field label="Host name" value={name} onChange={setName} invalid={tried && !isToken(name)} hint="How the host appears in QuantumRadar, such as web-1." disabled={registered} />
-          <Field label="Group" value={group} onChange={setGroup} invalid={tried && !isToken(group)} hint="Hosts with the same name must be in different groups." disabled={registered} />
+          <Field
+            label="Host name"
+            value={name}
+            onChange={setName}
+            invalid={tried && !isToken(name)}
+            hint="How the host appears in QuantumRadar, such as web-1."
+            disabled={registered}
+          />
+          <Field
+            label="Group"
+            value={group}
+            onChange={setGroup}
+            invalid={tried && !isToken(group)}
+            hint="Hosts with the same name must be in different groups."
+            disabled={registered}
+          />
           <StepButtons tried={tried} problem={problems[0]!} />
         </form>
       )}
@@ -148,8 +166,8 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
       {step === 2 && (
         <form className="grid" onSubmit={next} noValidate>
           <p>
-            The collector reads only the folders the host itself allows, in its <code>policy.json</code>. QuantumRadar sees each folder's name,
-            never its path.
+            The collector reads only the folders the host itself allows, in its <code>policy.json</code>. QuantumRadar sees each folder's name, never
+            its path.
           </p>
           <FolderRows folders={folders} onChange={setFolders} tried={tried} />
           <Suggestions folders={folders} detectors={detectors} onAdd={(f) => setFolders((cur) => [...cur, f])} />
@@ -166,7 +184,12 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
               {name} <span className="muted">in group {group}</span>
             </dd>
             <dt>Looks for</dt>
-            <dd>{hostDetectors.filter((d) => detectors.has(d.id)).map((d) => d.label).join(", ")}</dd>
+            <dd>
+              {hostDetectors
+                .filter((d) => detectors.has(d.id))
+                .map((d) => d.label)
+                .join(", ")}
+            </dd>
             <dt>Scans</dt>
             <dd>{freshnessChoices.find((c) => c.hours === freshness)?.label.toLowerCase()}</dd>
             <dt>Folders</dt>
@@ -236,6 +259,8 @@ function FolderRows({ folders, onChange, tried }: { folders: Folder[]; onChange:
     <fieldset className="folders">
       <legend>Folders</legend>
       {folders.map((f, i) => (
+        // Rows hold no state of their own: every field is controlled from folders.
+        // oxlint-disable-next-line react/no-array-index-key
         <div key={i} className="folder-row">
           <Field
             label="Name"
@@ -243,8 +268,18 @@ function FolderRows({ folders, onChange, tried }: { folders: Folder[]; onChange:
             onChange={(v) => set(i, { ...f, handle: v })}
             invalid={tried && (!isToken(f.handle) || folders.findIndex((x) => x.handle === f.handle) !== i)}
           />
-          <Field label="Folder on the host" value={f.root} onChange={(v) => set(i, { ...f, root: v })} invalid={tried && folderProblem({ handle: "x", root: f.root }) !== ""} />
-          <button type="button" onClick={() => onChange(folders.filter((_, j) => j !== i))} aria-label={`Remove folder ${f.handle || i + 1}`} disabled={folders.length === 1}>
+          <Field
+            label="Folder on the host"
+            value={f.root}
+            onChange={(v) => set(i, { ...f, root: v })}
+            invalid={tried && folderProblem({ handle: "x", root: f.root }) !== ""}
+          />
+          <button
+            type="button"
+            onClick={() => onChange(folders.filter((_, j) => j !== i))}
+            aria-label={`Remove folder ${f.handle || i + 1}`}
+            disabled={folders.length === 1}
+          >
             Remove
           </button>
         </div>

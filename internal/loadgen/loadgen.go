@@ -100,7 +100,7 @@ type cert struct {
 }
 
 func newHost(index, size int, seed uint64) *host {
-	h := &host{index: index, asset: AssetID(index), r: rand.New(rand.NewPCG(seed, uint64(index)))}
+	h := &host{index: index, asset: AssetID(index), r: rand.New(rand.NewPCG(seed, uint64(index)))} //nolint:gosec // reproducible synthetic data, not secrets.
 	for range size {
 		h.certs = append(h.certs, h.newCert())
 	}
