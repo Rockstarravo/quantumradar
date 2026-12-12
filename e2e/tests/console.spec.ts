@@ -49,7 +49,11 @@ test("System health shows the server's own checks", async ({ page }) => {
   for (const area of ["Collector issuer", "TLS certificate", "Database", "Worker", "Collectors"]) {
     await expect(table.getByRole("rowheader", { name: area })).toBeVisible();
   }
-  await expect(table.getByRole("row", { name: /^Database OK connected, schema version \d+/ })).toBeVisible();
+  // On a phone each cell also shows its column's name, so match the row by
+  // its header and check its text rather than its whole accessible name.
+  const database = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Database" }) });
+  await expect(database).toContainText("OK");
+  await expect(database).toContainText(/connected, schema version \d+/);
 });
 
 test("a host added with the wizard gets an enrollment to install with", async ({ page }) => {
