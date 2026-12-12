@@ -118,3 +118,23 @@ func MigrateTo(ctx context.Context, pool *pgxpool.Pool, target int) (int, error)
 	}
 	return current, nil
 }
+
+// SchemaVersions reports the database's schema version and the latest this
+// binary knows, without changing anything: a database never migrated reads
+// as version 0.
+func SchemaVersions(ctx context.Context, pool *pgxpool.Pool) (current, latest int, err error) {
+	migrations, err := loadMigrations()
+	if err != nil {
+		return 0, 0, err
+	}
+	var exists bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('schema_migration') IS NOT NULL").Scan(&exists); err != nil {
+		return 0, len(migrations), err
+	}
+	if exists {
+		if err := pool.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM schema_migration").Scan(&current); err != nil {
+			return 0, len(migrations), err
+		}
+	}
+	return current, len(migrations), nil
+}

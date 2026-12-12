@@ -1418,3 +1418,43 @@ Work is on `ci-restructure`.
   - actionlint, zizmor, shellcheck, Semgrep and gitleaks are clean.
   - OSV could not reach its database from this sandbox, which blocks that host. It did parse both new lockfiles, and CI does the lookup.
 - **Sandbox note**: in this sandbox, images were built from a scratch copy of the Dockerfile that trusts the sandbox's network proxy and skips `apt-get`, which cannot reach Debian's mirrors here. The repository's Dockerfile is unchanged, and CI builds with it.
+
+## Pipeline step P7: checks, upgrades and removal
+
+This is the terminal side of UX item 13, apart from `setup` and the production mode (see "Not done yet" below).
+
+- **`collector check`** (the collector's "Test connection" step) tests an installed collector without scanning, uploading, renewing or changing anything:
+  - its enrollment, and its certificate's expiry;
+  - the CA bundle;
+  - `policy.json` and each folder in it;
+  - an authenticated request for its plans;
+  - each assigned scope against the policy, whether or not it is due.
+  - Each line starts with `ok`, `warn` or `FAIL` and says what to do. Folders are named by handle, never by path, like every other collector message.
+  - Exit status: 0 means ready to scan (warnings allowed), 1 means problems to fix, and 3 means the server refused this collector. Each request is tried twice, and the whole check stops after 30 seconds.
+- **`install.sh`**:
+  - **Install** now runs the check before starting the timer. A refused collector stops the install. Any other problem leaves the collector installed, and the script exits 1 with the next step.
+  - **`--check`** runs the check as the collector's account, with the server address the service uses.
+  - **`--upgrade`** replaces the binary through a rename, after verifying it exactly as a new install does. It keeps the enrollment, settings and spool, then runs the check. A binary that fails its checksum leaves the old one in place.
+  - **`--uninstall`** removes the service, timer, binary and settings. It keeps the enrollment and spool, so installing again needs no new enrollment.
+  - **`--uninstall --purge`** also deletes the enrollment, the spool and the account. It reminds you to revoke the collector in the console as well.
+  - These modes refuse any option that would change a setting, rather than ignoring it.
+- **`server doctor`** takes the flags `serve` takes and changes nothing; the database is read, never migrated. Beside a server running as process 1, as in a container, it needs no flags: `docker compose exec server server doctor`. It checks:
+  - the issuer, TLS and client CA files: whether they load and belong together, when they expire (a warning 30 days before, a failure once expired or not yet valid), and keys that group or others can read;
+  - whether the client CA trusts the collector issuer, through any middle certificates. Without that, no collector could connect;
+  - the database: whether it connects, and whether its schema version is behind this server (serve applies the rest) or newer (a failure);
+  - jobs that have waited more than 5 minutes (is the worker running?), and scans whose findings could not be updated;
+  - active collectors not heard from in a day;
+  - Keycloak's key set, and the client secret file's permissions.
+  - The quickstart's start message now names the command.
+- **Supporting changes**:
+  - `postgres.SchemaVersions` reads the version without creating the migration table.
+  - `serve`'s 23 flags moved into one shared definition, so `doctor` accepts exactly the same flags.
+- **Checks run**:
+  - **Go tests**: the collector check has 7 tests (ready, each kind of problem, not enrolled, expiry, unassigned, unreachable, revoked, and that nothing changes). The doctor has 6, including an issuer behind a middle certificate and borrowing the running server's flags. Schema versions have 1.
+  - **Mutations**: 18 on the check, and 28 on the doctor and its flag borrowing. All were caught after adding tests for the overdue-job threshold and for a chain with a middle certificate. A test that would have needed root was rewritten so it never skips.
+  - **The installer, for real here as root, against the running quickstart**: it installed, enrolled and checked; then `--check`, `--upgrade`, an upgrade with a bad checksum (refused, old binary kept), every option guard, `--uninstall`, and `--uninstall --purge`. A revoked collector made `--check` exit 3 and a re-install stop. This sandbox has no running systemd, so `systemctl` was a stub that logged its calls. CI now runs check, upgrade and both uninstalls under real systemd.
+  - **The doctor in the real quickstart container**: it reported every check `ok` and exited 0. CI now runs it after the quickstart starts.
+  - **Other checks**: gofmt, vet, staticcheck, golangci-lint (it caught a slice-aliasing risk in the new tests, now fixed), the race tests, shellcheck, actionlint, zizmor, gitleaks and Semgrep are clean. Coverage is 86.1% against the 83.0% floor.
+- **Not done yet, waiting on decisions**:
+  - **`setup` (a guided production install) and a production mode**: these wait on open decision 6, whether these commands belong in a new `quantumradar` command. They also need the release artifacts from P5. `check` and `doctor` live in the existing binaries for now and could move without changing how they behave.
+  - **A System health page in the console**: this would show the doctor's checks that need no file access. It is left for after that decision.

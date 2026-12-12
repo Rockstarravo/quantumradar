@@ -5,10 +5,11 @@ name: 6 · End to end
 # first administrator's sign-in, the demo findings, the Add a host wizard,
 # a deep-link sign-in, and axe's WCAG 2.2 AA checks on every page, failing
 # on any CSP violation. Then installs the collector on the runner with
-# deploy/collector/install.sh under real systemd, and checks that its first
-# run reaches the server. The server image is scanned with Trivy. A second
-# job runs a one-minute load smoke against the server and worker. Locally:
-# see e2e/README.md and scripts/ci/load-smoke.sh.
+# deploy/collector/install.sh under real systemd, checks that its first
+# run reaches the server, then checks, upgrades and removes it. The server
+# image is scanned with Trivy. A second job runs a one-minute load smoke
+# against the server and worker. Locally: see e2e/README.md and
+# scripts/ci/load-smoke.sh.
 on:
   workflow_call:
 
@@ -37,6 +38,8 @@ jobs:
           for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
             timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
           done
+      - name: server doctor reports the quickstart healthy
+        run: docker compose exec -T server server doctor
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -90,6 +93,19 @@ jobs:
           grep -q '"delivered":\["' "$RUNNER_TEMP/collector.log"
           sudo systemctl enable --now quantumradar-collector.timer
           systemctl is-active quantumradar-collector.timer
+      - name: Check, upgrade and remove the collector
+        run: |
+          sudo sh deploy/collector/install.sh --check | tee "$RUNNER_TEMP/check.txt"
+          grep -q '^ok    server: reached; 1 scope assigned' "$RUNNER_TEMP/check.txt"
+          sudo sh deploy/collector/install.sh --upgrade \
+            --binary "$RUNNER_TEMP/collector" --sha256 "$(sha256sum "$RUNNER_TEMP/collector" | cut -d' ' -f1)"
+          sudo sh deploy/collector/install.sh --uninstall
+          if systemctl is-active quantumradar-collector.timer; then exit 1; fi
+          test ! -e /usr/local/bin/quantumradar-collector && test ! -e /etc/quantumradar
+          sudo test -s /var/lib/quantumradar/credentials.pem
+          sudo sh deploy/collector/install.sh --uninstall --purge
+          sudo test ! -e /var/lib/quantumradar
+          if id quantumradar-collector; then exit 1; fi
       - name: Logs
         if: failure()
         run: docker compose logs --no-color | grep -v 'Sign in:' | tail -300
