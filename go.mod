@@ -2,7 +2,7 @@ module github.com/Rockstarravo/quantumradar
 
 go 1.26.12
 
-require golang.org/x/sys v0.50.0
+require golang.org/x/sys v0.51.0
 
 require (
 	github.com/go-jose/go-jose/v4 v4.1.9
