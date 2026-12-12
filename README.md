@@ -22,7 +22,7 @@ The first start runs `server init`. It generates the following into a Docker vol
 - the CA that issues collector certificates;
 - the database password, the console's client secret and the admin's first password.
 
-The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
+The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; for real use, see [Production](#production).
 
 To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker`, `collector` and `quantumradar` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
@@ -69,6 +69,51 @@ To check a server, run `quantumradar doctor` with the flags `server serve` is gi
 Each line starts with `ok`, `warn` or `FAIL`, and the command exits 1 if any check failed.
 
 By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
+
+## Production
+
+In production, QuantumRadar runs the server and the worker from the signed release image with Docker Compose. You bring:
+- a DNS name for the server, with a TLS certificate, its key and the CA that signed it;
+- a CA for collector certificates: the issuing intermediate's chain and key, and the root;
+- PostgreSQL 16, and a file holding its URL;
+- a Keycloak realm made from `deploy/keycloak/quantumradar-realm.json`, and the `quantumradar-web` client's secret in a file.
+
+Download `quantumradar` for your machine from the release and check it, as in [Releases](#releases). Then run, as the user who will run the service:
+
+```sh
+quantumradar setup -dir quantumradar
+```
+
+It asks for each of these, one at a time, and checks each answer before the next question:
+- the certificate covers the name, is current and chains to the CA;
+- the key matches the certificate;
+- the collector issuer chains to the root;
+- the database URL does not point at the container itself;
+- Keycloak's discovery document names exactly that realm.
+
+A wrong answer is explained and asked again. Every answer can also be a flag; `quantumradar setup -h` lists them, and `-no-input` never asks. Setup then writes the folder, which must be new or empty, so that only you can read it. It holds `compose.yaml`, `.env`, and the server's and the worker's own files. It checks that folder with `quantumradar doctor` and prints the last steps:
+
+```sh
+cd quantumradar
+docker compose up -d
+docker compose exec server quantumradar doctor
+```
+
+In Keycloak, add `https://NAME:10443/auth/callback` to the `quantumradar-web` client's redirect URIs. Then sign in at `https://NAME:10443/`. A database or Keycloak on the same machine is reachable from the containers as `host.docker.internal`.
+
+The containers run as the user who ran setup, read-only, with no Linux capabilities. Each mounts only its own folder. The Compose project is `quantumradar-production`, so it never mixes with the quickstart. To upgrade:
+1. Set `QR_VERSION` in `.env`.
+2. Run `docker compose pull && docker compose up -d`.
+
+The server applies database migrations when it starts. To check the image before you run it:
+
+```sh
+cosign verify ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z \
+  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`scripts/ci/production-check.sh` installs this way end to end in CI: setup, `docker compose up`, then doctor inside the server.
 
 ## Standalone Linux collector (M1 development)
 

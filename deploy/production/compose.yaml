@@ -10,7 +10,8 @@
 # database, Keycloak and the certificates are yours; setup checked each of
 # them. The containers run as the user who ran setup, read-only, with no
 # capabilities, and see only their own files.
-name: quantumradar
+# Its own project name, so it never mixes with the quickstart on one machine.
+name: quantumradar-production
 
 x-quantumradar: &quantumradar
   image: ghcr.io/rockstarravo/quantumradar-server:${QR_VERSION:?set QR_VERSION in .env}

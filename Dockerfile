@@ -51,7 +51,7 @@ ENTRYPOINT ["/bin/sh", "/usr/local/bin/scanner-entrypoint"]
 
 # Server, worker, collector and the quantumradar admin tool in one image,
 # with the built console and the quickstart scripts. compose.yaml and
-# compose.production.yaml run every QuantumRadar service from it.
+# deploy/production/compose.yaml run every QuantumRadar service from it.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \

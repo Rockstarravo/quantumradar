@@ -7,7 +7,8 @@ name: 6 · End to end
 # on any CSP violation. Then installs the collector on the runner with
 # deploy/collector/install.sh under real systemd, checks that its first
 # run reaches the server, then checks, upgrades and removes it. The server
-# image is scanned with Trivy. A second job runs a one-minute load smoke
+# image is scanned with Trivy, then installed in production mode
+# (scripts/ci/production-check.sh). A second job runs a one-minute load smoke
 # against the server and worker. Locally: see e2e/README.md and
 # scripts/ci/load-smoke.sh.
 on:
@@ -138,6 +139,12 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+      - name: Production mode (quantumradar setup, docker compose, doctor)
+        # The same image, installed the way the README's Production section
+        # says, against a database and Keycloak of the operator's own.
+        run: |
+          echo '127.0.0.1 host.docker.internal' | sudo tee -a /etc/hosts > /dev/null
+          scripts/ci/production-check.sh quantumradar-server:local
 
   load-smoke:
     name: 6 · End to end · Load smoke (10 collectors, 1 min)
