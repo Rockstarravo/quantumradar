@@ -130,6 +130,8 @@ export interface Collector {
   version: string;
   capabilities: string[];
   lastScanId: string | null;
+  assets: { assetId: string; name: string; expiresAt: string | null }[];
+  assetsTruncated: boolean;
 }
 
 export interface Asset {
@@ -269,6 +271,21 @@ export function isToken(s: string): boolean {
   return tokenPattern.test(s);
 }
 
+// The server's rule for display names: letters, marks, digits, punctuation
+// and symbols, single spaces between words, at most 96 bytes. No control
+// or formatting characters, so a name always reads as what it is.
+const displayNamePattern = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]+(?: [\p{L}\p{M}\p{N}\p{P}\p{S}]+)*$/u;
+
+export function isDisplayName(s: string): boolean {
+  return displayNamePattern.test(s) && new TextEncoder().encode(s).length <= 96;
+}
+
+// tidyName drops spaces at either end and runs of spaces, which a name
+// may not hold, so what someone types is sent as they meant it.
+export function tidyName(s: string): string {
+  return s.trim().replace(/ {2,}/g, " ");
+}
+
 // send makes a write with the session's CSRF token. The browser adds the
 // Origin header the server also checks. A body, when there is one, is JSON.
 export async function send<T>(method: "PUT" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
@@ -344,24 +361,58 @@ export const api = {
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/status`, { status, reasonCode }),
 };
 
-// describe turns an error into a sentence for the page. Server codes are
-// shown as they are, with the request ID an administrator can look up.
+// sentences say in plain words what each refusal an operator can meet
+// means and what to do. Codes a newer server adds fall back to a general
+// sentence; the code itself is always kept for an administrator.
+export const sentences: Record<string, string> = {
+  invalid_request: "Some of what was sent is not in a form the server accepts. Check the fields and try again.",
+  invalid_query: "The page asked for something the server does not understand. Reload the page.",
+  invalid_limit: "The page asked for too many or too few items. Reload the page.",
+  invalid_cursor: "That page of results is out of date. Go back to the first page.",
+  invalid_filter: "A filter has a value the server does not know. Clear the filters and try again.",
+  invalid_sort: "That sort order is not known. Choose another.",
+  not_found: "That could not be found. It may have been removed.",
+  asset_not_found: "That host or repository is not registered.",
+  asset_retired: "That host or repository is retired, so it cannot be changed.",
+  asset_identity_conflict: "Another asset already has this namespace and identifier, or this one was registered with other details.",
+  scope_not_found: "That scope does not exist.",
+  scope_revision_conflict: "Someone else saved this scope at the same time. Reload, check it, and save again.",
+  scope_revision_stale: "This scope has changed since the page loaded. Reload and save again.",
+  scope_revision_inactive: "That revision of the scope is no longer in force.",
+  scan_not_found: "That scan does not exist.",
+  enrollment_not_found: "That enrollment does not exist.",
+  enrollment_consumed: "A collector already used this enrollment, so it cannot be revoked. Change the collector's status instead.",
+  collector_not_found: "That collector does not exist.",
+  collector_inactive: "That collector is suspended or revoked.",
+  collector_revoked: "That collector is revoked for good and cannot be changed.",
+  assignment_target_not_found: "The collector or the host does not exist.",
+  assignment_not_found: "That collector is not assigned to this host.",
+  assignment_expiry_past: "The end of an assignment must be in the future.",
+  operation_identity_reused: "This request's ID was already used for something else. Reload the page and try again.",
+  payload_too_large: "What was sent is too large.",
+};
+
+// describe turns an error into a sentence for the page. The server's code
+// and request ID follow in brackets, for an administrator to look up.
 export function describe(err: unknown): string {
   if (!(err instanceof ApiError)) return "Something went wrong.";
-  const ref = err.requestId ? ` (request ${err.requestId})` : "";
+  const ref = (code: boolean) => {
+    const parts = [code ? err.code : "", err.requestId ? `request ${err.requestId}` : ""].filter(Boolean);
+    return parts.length ? ` (${parts.join(", ")})` : "";
+  };
   switch (err.status) {
     case 0:
-      return "The server could not be reached.";
+      return "The server could not be reached. Check the connection and try again.";
     case 401:
       return "Your session has ended. Sign in again.";
     case 403:
-      if (err.code === "csrf_failed") return `The session's write check failed; reload the page or sign in again${ref}.`;
-      return `Your role does not allow this${ref}.`;
-    case 404:
-      return `Not found${ref}.`;
+      if (err.code === "csrf_failed") return `The page's security check failed. Reload the page, or sign in again${ref(false)}.`;
+      return `Your role does not allow this. Ask an administrator if you need it${ref(false)}.`;
     case 429:
-      return `Too many requests; wait a moment and try again${ref}.`;
-    default:
-      return err.status >= 500 ? `The server is unavailable; try again shortly${ref}.` : `The request was refused: ${err.code}${ref}.`;
+      return `Too many requests at once. Wait a moment and try again${ref(false)}.`;
   }
+  if (err.status >= 500) return `The server is unavailable. Try again shortly${ref(false)}.`;
+  const sentence =
+    sentences[err.code] ?? (err.status === 404 ? "That could not be found. It may have been removed." : "The server refused this request.");
+  return `${sentence.replace(/\.$/, "")}${ref(true)}.`;
 }

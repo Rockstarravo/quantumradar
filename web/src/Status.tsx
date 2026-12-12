@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { describe } from "./api";
+import { CopyButton } from "./CopyButton";
 import type { Load } from "./useLoad";
 
 // Status renders the loading and error states of a Load, or nothing once
@@ -72,12 +73,22 @@ export function Ago({ value, never = "never" }: { value: string | null; never?: 
   );
 }
 
-// Id shows the start of an identifier, with the whole value on hover and
-// for copying.
-export function Id({ value }: { value: string }) {
+// Id shows the start of an identifier, with the whole value on hover. With
+// copy set, a button beside it copies the whole value.
+export function Id({ value, copy = false }: { value: string; copy?: boolean }) {
+  const short = value.length > 13 ? `${value.slice(0, 8)}…` : value;
+  if (!copy)
+    return (
+      <code title={value} className="id">
+        {short}
+      </code>
+    );
   return (
-    <code title={value} className="id">
-      {value.length > 13 ? `${value.slice(0, 8)}…` : value}
-    </code>
+    <span className="id-copy">
+      <code title={value} className="id">
+        {short}
+      </code>
+      <CopyButton text={value} label="Copy" ariaLabel={`Copy the ID ${value}`} small />
+    </span>
   );
 }

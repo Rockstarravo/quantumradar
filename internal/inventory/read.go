@@ -187,7 +187,7 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 	p := findingPosition{assetID: uuidString(b[1:17]), scopeID: uuidString(b[17:33]), fingerprint: b[33:65]}
 	rest := b[65:]
 	if sort == SortAsset {
-		if !contracts.ValidToken(string(rest)) {
+		if !contracts.ValidDisplayName(string(rest)) {
 			return findingPosition{}, bad
 		}
 		p.name = string(rest)

@@ -1256,3 +1256,40 @@ Work is on `ci-restructure`.
   - **Two bugs found in screenshots and fixed**:
     - the placeholders never became visible, because the shared fade-in animation had no end state;
     - in dark mode the drawer had no visible edge against the dimmed page.
+
+## UX review, items 9 and 10: Plain language, names and copy buttons
+
+- **Display names may contain spaces**: a host can now be called "Web server 1". **Decision**: a display name (`displayHandle`) is at most 96 bytes of valid UTF-8 and may contain:
+  - letters, marks, numbers, punctuation and symbols;
+  - single ASCII spaces between words, but no leading, trailing or doubled spaces.
+  - Tabs, line breaks, other kinds of space (no-break, ideographic), zero-width characters and text-direction overrides are refused, so a name cannot look like another one or hide text.
+  - The rule lives in one place, `contracts.ValidDisplayName`. The asset request decoder, the store and the findings cursor all use it, and OpenAPI states the same pattern for requests and responses. The other identifiers (namespace, external identity) keep the stricter token rule.
+  - The console checks the same rule before sending and trims spaces at both ends and collapses repeated ones.
+- **Add a host** has an optional "Display name" field. Without one, the host is shown by its identifier, as before. The review step reads, for example, "Web server 9 (web-9, in group default)".
+- **Errors are sentences**: each error code the API can return now has a plain-English sentence, followed by the code and the request ID in brackets for support. Codes without a sentence fall back to "The server refused this request." (or, for 404, "That could not be found. It may have been removed."). A 403 says to ask an administrator; a failed CSRF check says to reload the page.
+- **Collectors name their hosts**: `GET /v1/collectors` now returns, for each collector, the hosts it is assigned to now: `assets` (ID, display name and end of the assignment) and `assetsTruncated`.
+  - The list is bounded like a host's scopes and collectors, ordered by name then ID so the bound always picks the same hosts.
+  - Assignments that have ended or been revoked are left out.
+  - The console shows them in an "Assigned to" column, each linking to that host's scans, with "assignment ends in …" for assignments that end and "and more not shown" when the list was cut. A collector with no assignment shows "no host".
+- **Plain labels**:
+  - Fleet's registration form now says "Namespace", "Identifier" and "Display name".
+  - Collector statuses and detectors are shown as words ("Active", "Certificates"). An unknown detector is shown as reported, and the raw value stays in the tooltip.
+  - Each collector row links to its latest scan.
+- **Copy buttons** sit next to collector, host and scan IDs. Each has an accessible name ("Copy the ID …") and says "Copied" once done.
+- **On phones**, the collectors table becomes one card per collector, with a label on each line, like the scan coverage table.
+- **Verified**:
+  - **Go**:
+    - display-name rules, accepted and refused, at the decoder and the store;
+    - a findings cursor carrying a spaced name;
+    - collectors naming their hosts, including bound, order, ended and revoked assignments, and a collector with none.
+    - Mutations: 6 in the collector-hosts query, 7 in the name rule, plus the cursor and store checks. All were caught, after an unassigned-collector test was added.
+    - staticcheck first caught invisible characters written raw into a test file; they are now escape sequences.
+  - **Console tests** (62 pass):
+    - error sentences;
+    - the display-name check;
+    - the wizard sending the display name;
+    - the collectors column, the wording and the copy button.
+    - Mutations: 16 applied, all caught after two assertions were added (the wizard's request body and the "Copied" name).
+  - **Real browser** (Chromium, light, dark and phone, under the production CSP): no horizontal overflow and no console or CSP errors. One wording fix came from the screenshots ("until in 20 days" now reads "assignment ends in 20 days").
+  - **Other checks**: golangci-lint, staticcheck, race tests and gitleaks are clean; coverage is 85.8% against the 83.0% floor.
+  - **Noted for item 12**: on a phone, the header's links stack in a tall column. Item 12 covers this.

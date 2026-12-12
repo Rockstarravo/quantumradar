@@ -12,7 +12,7 @@ import (
 const alphaAsset = "aaaaaaaa-0000-4000-8000-000000000003"
 
 // queryFixture has the same six findings on two hosts, host-1 and
-// alpha-host, with distinct first- and last-seen times.
+// alpha host, with distinct first- and last-seen times.
 func queryFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := setup(t)
@@ -23,8 +23,8 @@ func queryFixture(t *testing.T) *fixture {
 	}})
 	f.drain(t)
 	ctx := context.Background()
-	must(t, f.store.PutAsset(ctx, admin, alphaAsset, inventory.AssetInput{Kind: "host", Namespace: "site", ExternalIdentity: "alpha", DisplayHandle: "alpha-host"}))
-	// Copy host-1's artifacts and findings to alpha-host.
+	must(t, f.store.PutAsset(ctx, admin, alphaAsset, inventory.AssetInput{Kind: "host", Namespace: "site", ExternalIdentity: "alpha", DisplayHandle: "alpha host"}))
+	// Copy host-1's artifacts and findings to alpha host.
 	_, err := f.pool.Exec(ctx, `INSERT INTO artifact (id, asset_id, kind, stable_locator, created_at)
 		SELECT gen_random_uuid(), $2, kind, stable_locator, created_at FROM artifact WHERE asset_id = $1`, hostAsset, alphaAsset)
 	must(t, err)
@@ -85,15 +85,15 @@ func TestFindingFiltersAndConcerns(t *testing.T) {
 		want []string
 	}{
 		"weak keys": {inventory.FindingQuery{Concern: inventory.ConcernWeakKey},
-			[]string{"alpha-host/EC", "alpha-host/RSA", "host-1/EC", "host-1/RSA"}},
+			[]string{"alpha host/EC", "alpha host/RSA", "host-1/EC", "host-1/RSA"}},
 		"legacy algorithms": {inventory.FindingQuery{Concern: inventory.ConcernLegacyAlgorithm},
-			[]string{"alpha-host/SHA-1", "host-1/SHA-1"}},
+			[]string{"alpha host/SHA-1", "host-1/SHA-1"}},
 		"algorithm, any case": {inventory.FindingQuery{Algorithm: "rsa"},
-			[]string{"alpha-host/RSA", "alpha-host/RSA", "host-1/RSA", "host-1/RSA"}},
+			[]string{"alpha host/RSA", "alpha host/RSA", "host-1/RSA", "host-1/RSA"}},
 		"one host": {inventory.FindingQuery{AssetID: alphaAsset, Concern: inventory.ConcernWeakKey},
-			[]string{"alpha-host/EC", "alpha-host/RSA"}},
-		"search host name":        {inventory.FindingQuery{Search: "ALPHA", Algorithm: "Ed25519"}, []string{"alpha-host/Ed25519"}},
-		"search algorithm":        {inventory.FindingQuery{Search: "ec"}, []string{"alpha-host/EC", "alpha-host/ECDSA", "host-1/EC", "host-1/ECDSA"}},
+			[]string{"alpha host/EC", "alpha host/RSA"}},
+		"search host name":        {inventory.FindingQuery{Search: "ALPHA", Algorithm: "Ed25519"}, []string{"alpha host/Ed25519"}},
+		"search algorithm":        {inventory.FindingQuery{Search: "ec"}, []string{"alpha host/EC", "alpha host/ECDSA", "host-1/EC", "host-1/ECDSA"}},
 		"search is not a pattern": {inventory.FindingQuery{Search: "%"}, []string{}},
 		"current":                 {inventory.FindingQuery{State: "current", AssetID: hostAsset, Algorithm: "SHA-1"}, []string{"host-1/SHA-1"}},
 		"stale, none yet":         {inventory.FindingQuery{State: "stale"}, []string{}},
@@ -125,7 +125,7 @@ func TestFindingFiltersAndConcerns(t *testing.T) {
 	_, err := f.pool.Exec(ctx, `UPDATE finding f SET status = 'stale' FROM observation o
 		WHERE o.id = f.last_observation_id AND f.asset_id = $1 AND o.algorithm = 'SHA-1'`, hostAsset)
 	must(t, err)
-	if got := algorithms(listAll(t, f, inventory.FindingQuery{State: "current", Algorithm: "SHA-1"})); !slices.Equal(got, []string{"alpha-host/SHA-1"}) {
+	if got := algorithms(listAll(t, f, inventory.FindingQuery{State: "current", Algorithm: "SHA-1"})); !slices.Equal(got, []string{"alpha host/SHA-1"}) {
 		t.Errorf("current after stale: %v", got)
 	}
 	_, err = f.pool.Exec(ctx, `UPDATE finding SET last_observation_id = NULL WHERE asset_id = $1`, alphaAsset)
@@ -171,7 +171,7 @@ func TestFindingSortsPageInOrder(t *testing.T) {
 			}
 		}
 	}
-	if every[0].AssetName != "alpha-host" {
+	if every[0].AssetName != "alpha host" {
 		t.Fatalf("host-name order starts with %q", every[0].AssetName)
 	}
 
@@ -229,7 +229,7 @@ func TestSummarizeFindings(t *testing.T) {
 	if !slices.Equal(s.ByAlgorithm, wantAlg) {
 		t.Fatalf("by algorithm: %+v", s.ByAlgorithm)
 	}
-	wantAsset := []inventory.Count{{Key: alphaAsset, Name: "alpha-host", Count: 6}, {Key: hostAsset, Name: "host-1", Count: 5}}
+	wantAsset := []inventory.Count{{Key: alphaAsset, Name: "alpha host", Count: 6}, {Key: hostAsset, Name: "host-1", Count: 5}}
 	if !slices.Equal(s.ByAsset, wantAsset) {
 		t.Fatalf("by asset: %+v", s.ByAsset)
 	}

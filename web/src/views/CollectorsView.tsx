@@ -7,6 +7,7 @@ import { usePoll } from "../usePoll";
 import { refreshMs } from "./ScanView";
 import { OutcomeLine, saved, useAction } from "../useAction";
 import { NextStep } from "./HomeView";
+import { detectorLabel } from "../labels";
 import { Drawer } from "../Drawer";
 
 // onlineWithinMs is how recent a heartbeat must be for a collector to count
@@ -20,6 +21,14 @@ export function connection(heartbeat: string | null, now: number): "online" | "o
   if (!heartbeat) return "never";
   // An unreadable time compares false, so it reads as offline.
   return now - new Date(heartbeat).getTime() <= onlineWithinMs ? "online" : "offline";
+}
+
+const statusText: Record<string, string> = { active: "Active", suspended: "Suspended", revoked: "Revoked" };
+
+// capabilityLabel names a reported detector, such as x509-certificate:1,
+// in words; the exact report stays on hover.
+export function capabilityLabel(capability: string): string {
+  return detectorLabel(capability.split(":")[0] ?? capability);
 }
 
 const connectionText = { online: "Online", offline: "Offline", never: "Never connected" };
@@ -47,10 +56,11 @@ export function CollectorsView() {
           />
         ) : (
           <>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th scope="col">Collector</th>
+                  <th scope="col">Assigned to</th>
                   <th scope="col">Connection</th>
                   <th scope="col">Status</th>
                   <th scope="col">Version</th>
@@ -65,29 +75,36 @@ export function CollectorsView() {
               <tbody>
                 {load.value.items.map((c) => (
                   <tr key={c.id}>
-                    <td>
-                      <Id value={c.id} />
+                    <td data-label="Collector">
+                      <Id value={c.id} copy />
                     </td>
-                    <td>
+                    <td data-label="Assigned to">
+                      <AssetNames collector={c} />
+                    </td>
+                    <td data-label="Connection">
                       <span className={`chip chip-${connectionTone[connection(c.heartbeat, now)]}`}>
                         {connectionText[connection(c.heartbeat, now)]}
                       </span>
                     </td>
-                    <td>
-                      <span className={`state state-${c.status}`}>{c.status}</span>
+                    <td data-label="Status">
+                      <span className={`state state-${c.status}`}>{statusText[c.status] ?? c.status}</span>
                     </td>
-                    <td>{c.version || <span className="muted">unknown</span>}</td>
-                    <td>
+                    <td data-label="Version">{c.version || <span className="muted">unknown</span>}</td>
+                    <td data-label="Last heard from">
                       <Ago value={c.heartbeat} />
                     </td>
-                    <td>
+                    <td data-label="Last scan">
                       {c.lastScanId ? (
-                        <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`}>{c.lastScanId.slice(0, 8)}…</a>
+                        <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`} aria-label={`Latest scan by collector ${c.id.slice(0, 8)}`}>
+                          Latest scan
+                        </a>
                       ) : (
                         <span className="muted">none</span>
                       )}
                     </td>
-                    <td>{c.capabilities.length ? c.capabilities.join(", ") : <span className="muted">none reported</span>}</td>
+                    <td data-label="Detectors" title={c.capabilities.join(", ")}>
+                      {c.capabilities.length ? c.capabilities.map(capabilityLabel).join(", ") : <span className="muted">none reported</span>}
+                    </td>
                     <td>
                       {c.status !== "revoked" && (
                         <button type="button" onClick={() => setSelected(c)} aria-label={`Change status of ${c.id}`}>
@@ -112,6 +129,28 @@ export function CollectorsView() {
         ))}
       {selected && <StatusForm key={selected.id} collector={selected} onChanged={refresh} onClose={() => setSelected(null)} />}
     </section>
+  );
+}
+
+// AssetNames lists the hosts a collector is assigned to, each linked to
+// its scans, and says when an assignment ends.
+function AssetNames({ collector: c }: { collector: Collector }) {
+  if (c.assets.length === 0) return <span className="muted">no host</span>;
+  return (
+    <ul className="plain">
+      {c.assets.map((a) => (
+        <li key={a.assetId}>
+          <a href={`#/scan?assetId=${encodeURIComponent(a.assetId)}`}>{a.name}</a>
+          {a.expiresAt && (
+            <span className="muted">
+              {" "}
+              · assignment ends <Ago value={a.expiresAt} />
+            </span>
+          )}
+        </li>
+      ))}
+      {c.assetsTruncated && <li className="muted">and more not shown</li>}
+    </ul>
   );
 }
 

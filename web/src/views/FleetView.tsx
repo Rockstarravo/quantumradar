@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, isToken, type Asset, type AssetInput, type Collector } from "../api";
+import { api, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector } from "../api";
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
@@ -80,7 +80,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
                 {load.value.items.map((a) => (
                   <tr key={a.id}>
                     <td>
-                      {a.displayHandle} <Id value={a.id} />
+                      {a.displayHandle} <Id value={a.id} copy />
                     </td>
                     <td>{a.kind}</td>
                     <td>
@@ -162,6 +162,7 @@ function CollectorList({ asset }: { asset: Asset }) {
 }
 
 const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
+export const nameHint = "How it appears in QuantumRadar. Spaces are fine, such as Web server 1.";
 
 // RegisterAsset registers any kind of asset by its raw fields, for
 // repositories and for hosts the wizard does not fit.
@@ -172,12 +173,16 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
   const [form, setForm] = useState<AssetInput>({ kind: "host", namespace: "", externalIdentity: "", displayHandle: "" });
   const [tried, setTried] = useState(false);
   const [outcome, run] = useAction();
-  const bad = { namespace: !isToken(form.namespace), externalIdentity: !isToken(form.externalIdentity), displayHandle: !isToken(form.displayHandle) };
+  const bad = {
+    namespace: !isToken(form.namespace),
+    externalIdentity: !isToken(form.externalIdentity),
+    displayHandle: !isDisplayName(tidyName(form.displayHandle)),
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (bad.namespace || bad.externalIdentity || bad.displayHandle) return;
-    const ok = await run(async () => saved(await api.registerAsset(id, form)));
+    const ok = await run(async () => saved(await api.registerAsset(id, { ...form, displayHandle: tidyName(form.displayHandle) })));
     if (ok) {
       onSaved();
       setId(crypto.randomUUID());
@@ -204,16 +209,18 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
           hint={tokenHint}
         />
         <Field
-          label="External identity"
+          label="Identifier"
           value={form.externalIdentity}
           onChange={(v) => setForm({ ...form, externalIdentity: v })}
           invalid={tried && bad.externalIdentity}
+          hint={`Unique within the namespace, such as the repository's path. ${tokenHint}`}
         />
         <Field
-          label="Display handle"
+          label="Display name"
           value={form.displayHandle}
           onChange={(v) => setForm({ ...form, displayHandle: v })}
           invalid={tried && bad.displayHandle}
+          hint={nameHint}
         />
         <div>
           <button type="submit" disabled={outcome.busy}>
@@ -223,7 +230,9 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
       </form>
       {tried && (bad.namespace || bad.externalIdentity || bad.displayHandle) && (
         <p className="error" role="alert">
-          Fix the marked fields. {tokenHint}
+          {bad.namespace || bad.externalIdentity
+            ? `The namespace and identifier use letters, digits and _ . : - only, up to 96 characters.`
+            : "The display name has a character it may not hold, or is too long."}
         </p>
       )}
       <OutcomeLine outcome={outcome} />

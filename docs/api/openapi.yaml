@@ -1765,7 +1765,12 @@ components:
           - repository
         namespace: *id002
         externalIdentity: *id002
-        displayHandle: *id002
+        displayHandle: &displayName
+          description: A name for people. Letters, marks, digits, punctuation and symbols, with single spaces between words and none at either end; no control or formatting characters.
+          type: string
+          minLength: 1
+          maxLength: 96
+          pattern: ^\S+( \S+)*$
     Scope:
       type: object
       additionalProperties: false
@@ -1854,6 +1859,8 @@ components:
       - version
       - capabilities
       - lastScanId
+      - assets
+      - assetsTruncated
       properties:
         id: *id001
         status:
@@ -1875,6 +1882,23 @@ components:
           oneOf:
           - *id001
           - type: 'null'
+        assets:
+          description: The assets the collector is assigned to now, in name order, at most 100.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [assetId, name, expiresAt]
+            properties:
+              assetId: *id001
+              name: *displayName
+              expiresAt:
+                oneOf:
+                - *id003
+                - type: 'null'
+        assetsTruncated:
+          type: boolean
     Finding:
       type: object
       additionalProperties: false
@@ -1978,10 +2002,7 @@ components:
           type: string
           maxLength: 96
           pattern: ^[A-Za-z0-9_.:-]+$
-        displayHandle:
-          type: string
-          maxLength: 96
-          pattern: ^[A-Za-z0-9_.:-]+$
+        displayHandle: *displayName
         status:
           type: string
           enum: [expected, retired]

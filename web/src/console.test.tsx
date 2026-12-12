@@ -4,14 +4,14 @@ import { App } from "./App";
 import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
-import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
+import { ApiError, csrfToken, describe, getJSON, isDisplayName, isToken, sentences, tidyName } from "./api";
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { words } from "./useAction";
 import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
-import { connection, onlineWithinMs } from "./views/CollectorsView";
+import { capabilityLabel, connection, onlineWithinMs } from "./views/CollectorsView";
 import { Status, relativeTime } from "./Status";
 import { ToastProvider, toastMs, useToast } from "./Toast";
 import type { ScanStatus } from "./api";
@@ -69,17 +69,27 @@ group("api", () => {
     replies["/v1/x"] = json(403, { code: "forbidden", requestId: "req-9", extra: "ignored" });
     const err = await getJSON("/v1/x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
-    expect(describe(err)).toBe("Your role does not allow this (request req-9).");
+    expect(describe(err)).toBe("Your role does not allow this. Ask an administrator if you need it (request req-9).");
   });
 
   it("describes each kind of failure", () => {
     expect(describe(new ApiError(0, "network_error", ""))).toMatch(/could not be reached/);
     expect(describe(new ApiError(429, "rate_limited", "r"))).toMatch(/Too many requests/);
     expect(describe(new ApiError(503, "unavailable", "r"))).toMatch(/unavailable/);
-    expect(describe(new ApiError(400, "invalid_cursor", "r"))).toBe("The request was refused: invalid_cursor (request r).");
+    // Known refusals read as sentences, with the code kept for an administrator.
+    expect(describe(new ApiError(400, "invalid_cursor", "r"))).toBe(
+      "That page of results is out of date. Go back to the first page (invalid_cursor, request r).",
+    );
+    expect(describe(new ApiError(409, "scope_revision_stale", ""))).toBe(
+      "This scope has changed since the page loaded. Reload and save again (scope_revision_stale).",
+    );
+    // A code a newer server adds still gets a sentence, and keeps its code.
+    expect(describe(new ApiError(409, "brand_new_code", "r"))).toBe("The server refused this request (brand_new_code, request r).");
+    expect(describe(new ApiError(404, "thing_gone", "r"))).toBe("That could not be found. It may have been removed (thing_gone, request r).");
+    // Every sentence is a full sentence: a capital first and a full stop last.
+    for (const s of Object.values(sentences)) expect(s).toMatch(/^[A-Z].*\.$/);
     expect(describe(new Error("x"))).toBe("Something went wrong.");
-    expect(describe(new ApiError(403, "csrf_failed", "r"))).toMatch(/write check failed.*request r/);
-    expect(describe(new ApiError(409, "scope_revision_stale", "r"))).toBe("The request was refused: scope_revision_stale (request r).");
+    expect(describe(new ApiError(403, "csrf_failed", "r"))).toMatch(/security check failed.*request r/);
   });
 
   it("marks background reads so they do not count as activity", async () => {
@@ -187,13 +197,17 @@ group("console", () => {
           version: "0.3.0",
           capabilities: ["x509-certificate:1"],
           lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
         },
       ],
       nextCursor: null,
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    expect(await screen.findByText("x509-certificate:1")).toBeTruthy();
+    // Detectors and statuses in words; the exact report stays on hover.
+    expect((await screen.findByText("Certificates")).getAttribute("title")).toBe("x509-certificate:1");
+    expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByText("never")).toBeTruthy();
   });
 
@@ -470,6 +484,24 @@ group("console", () => {
     expect(summarize({ ...base, keyBits: 0 })).toBe("0-bit · medium confidence");
   });
 
+  it("checks display names as the server does, and tidies spaces", () => {
+    for (const ok of ["web-01", "Web server 1", "Café (Paris) #2", "数据库 主", "x".repeat(96)]) expect(isDisplayName(ok)).toBe(true);
+    for (const bad of [
+      "",
+      " lead",
+      "trail ",
+      "two  spaces",
+      "x".repeat(97),
+      "ü".repeat(49),
+      "tab\there",
+      "bidi\u202eevil",
+      "zero\u200bwidth",
+      "nbsp\u00a0x",
+    ])
+      expect(isDisplayName(bad)).toBe(false);
+    expect(tidyName("  Web   server  1 ")).toBe("Web server 1");
+  });
+
   it("checks tokens and splits lists as the server reads them", () => {
     expect(isToken("site:a-1_b.c")).toBe(true);
     expect(isToken("")).toBe(false);
@@ -544,15 +576,21 @@ group("fleet", () => {
     expect(screen.getByText("and more not shown")).toBeTruthy();
     fireEvent.click(screen.getByText("Register a repository or another asset"));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/Fix the marked fields/);
+    expect(screen.getByRole("alert").textContent).toMatch(/namespace and identifier use letters/);
     expect(writes()).toEqual([]);
 
+    // Identifiers may not hold spaces; names may, and are sent tidied.
     fireEvent.change(screen.getByLabelText("Namespace"), { target: { value: "site" } });
-    fireEvent.change(screen.getByLabelText("External identity"), { target: { value: "host-2" } });
-    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web 2" } });
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "host 2" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "  Web   server 2 " } });
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(writes()).toEqual([]);
-    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web-2" } });
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "host-2" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Web\u202eserver" } });
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect(screen.getByRole("alert").textContent).toBe("The display name has a character it may not hold, or is too long.");
+    expect(writes()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "  Web   server 2 " } });
 
     const path = "/v1/assets/dddddddd-0000-4000-8000-000000000001";
     replies[path] = json(503, { code: "unavailable", requestId: "req-7" });
@@ -573,16 +611,16 @@ group("fleet", () => {
       expect(w).toMatchObject({
         method: "PUT",
         url: path,
-        body: { kind: "host", namespace: "site", externalIdentity: "host-2", displayHandle: "web-2" },
+        body: { kind: "host", namespace: "site", externalIdentity: "host-2", displayHandle: "Web server 2" },
       });
       expect(w.headers["X-CSRF-Token"]).toBe(csrf);
       expect(w.headers["Content-Type"]).toBe("application/json");
     }
     await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/assets?")).length).toBe(listed + 1));
     // The next asset gets a new ID.
-    expect((screen.getByLabelText("External identity") as HTMLInputElement).value).toBe("");
-    fireEvent.change(screen.getByLabelText("External identity"), { target: { value: "host-3" } });
-    fireEvent.change(screen.getByLabelText("Display handle"), { target: { value: "web-3" } });
+    expect((screen.getByLabelText("Identifier") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "host-3" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "web-3" } });
     for (let i = 2; i <= 9; i++) replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}`] = ack("x");
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     await waitFor(() => expect(writes().length).toBe(3));
@@ -595,9 +633,36 @@ group("fleet", () => {
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     replies["/v1/collectors"] = json(200, {
       items: [
-        { id: collectorC, status: "active", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
-        { id: "eeeeeeee-0000-4000-8000-000000000001", status: "active", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
-        { id: "eeeeeeee-0000-4000-8000-000000000002", status: "revoked", heartbeat: null, version: "0.4.0", capabilities: [], lastScanId: null },
+        {
+          id: collectorC,
+          status: "active",
+          heartbeat: null,
+          version: "0.4.0",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
+        {
+          id: "eeeeeeee-0000-4000-8000-000000000001",
+          status: "active",
+          heartbeat: null,
+          version: "0.4.0",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
+        {
+          id: "eeeeeeee-0000-4000-8000-000000000002",
+          status: "revoked",
+          heartbeat: null,
+          version: "0.4.0",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
       ],
       nextCursor: null,
     });
@@ -719,8 +784,17 @@ group("fleet", () => {
     const revoked = "cccccccc-0000-4000-8000-000000000002";
     replies["/v1/collectors"] = json(200, {
       items: [
-        { id: collectorC, status: "active", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null },
-        { id: revoked, status: "revoked", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null },
+        {
+          id: collectorC,
+          status: "active",
+          heartbeat: null,
+          version: "0.3.0",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
+        { id: revoked, status: "revoked", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null, assets: [], assetsTruncated: false },
       ],
       nextCursor: null,
     });
@@ -757,6 +831,35 @@ group("fleet", () => {
     fireEvent.change(select, { target: { value: "suspended" } });
     fireEvent.change(select, { target: { value: "revoked" } });
     expect((screen.getByLabelText(/can never upload again/) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("gives a new host an optional display name with spaces", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a host" }));
+    const wiz = () => within(screen.getByRole("region", { name: "Add a host" }));
+    const step = () => screen.getByRole("listitem", { current: "step" }).textContent;
+    fireEvent.change(screen.getByLabelText("Host name"), { target: { value: "web-9" } });
+    fireEvent.change(screen.getByLabelText("Display name (optional)"), { target: { value: "Web\tserver" } });
+    fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toBe("The display name has a character it may not hold, or is too long.");
+    expect(step()).toBe("Name the host");
+    fireEvent.change(screen.getByLabelText("Display name (optional)"), { target: { value: "  Web   server 9 " } });
+    for (let k = 0; k < 3; k++) fireEvent.click(wiz().getByRole("button", { name: "Next" }));
+    expect(step()).toBe("Review");
+    expect(wiz().getByText("Web server 9", { exact: false }).textContent).toBe("Web server 9 (web-9, in group default)");
+    fireEvent.click(wiz().getByRole("button", { name: "Add the host" }));
+    await waitFor(() => expect(requests.some((r) => r.init?.method === "PUT")).toBe(true));
+    const put = requests.find((r) => r.init?.method === "PUT")!;
+    expect(JSON.parse(String(put.init?.body))).toEqual({
+      kind: "host",
+      namespace: "default",
+      externalIdentity: "web-9",
+      displayHandle: "Web server 9",
+    });
   });
 
   it("adds a host step by step, with replay-safe IDs", async () => {
@@ -905,7 +1008,7 @@ group("fleet", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
     fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/write check failed.*req-3/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/security check failed.*req-3/);
   });
 });
 
@@ -933,6 +1036,8 @@ group("home", () => {
     version: "1",
     capabilities: [],
     lastScanId: null,
+    assets: [],
+    assetsTruncated: false,
   };
   const progress = (p: Partial<Progress>): Progress => ({ coverage: zero, findings: none, assets: none, collectors: none, ...p });
   const doneKeys = (p: Progress) =>
@@ -1540,6 +1645,65 @@ group("live views", () => {
     expect(requests.some((r) => r.url.startsWith("/v1/scans") || r.url.startsWith("/v1/audit"))).toBe(false);
   });
 
+  it("names the hosts each collector serves, and copies its ID", async () => {
+    const clipboard: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async (t: string) => void clipboard.push(t)) } });
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(200, {
+      items: [
+        {
+          id,
+          status: "suspended",
+          heartbeat: null,
+          version: "0.3.0",
+          capabilities: ["public-key:1", "future-detector:2"],
+          lastScanId: scanA,
+          assets: [
+            { assetId: host, name: "Web server 1", expiresAt: null },
+            { assetId: "22222222-2222-4222-8222-222222222222", name: "db-01", expiresAt: "2026-12-12T14:00:00Z" },
+          ],
+          assetsTruncated: true,
+        },
+        {
+          id: "aaaaaaaa-0000-4000-8000-000000000002",
+          status: "active",
+          heartbeat: null,
+          version: "",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    await tick(0);
+    const [first, second] = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(within(first!).getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
+    expect(within(first!).getByText("in 2 hours")).toBeTruthy();
+    expect(within(first!).getByText("in 2 hours").parentElement!.textContent).toBe(" · assignment ends in 2 hours");
+    expect(within(first!).getByText("and more not shown")).toBeTruthy();
+    expect(within(first!).getByText("Suspended")).toBeTruthy();
+    expect(within(first!).getByText("Public keys, future-detector")).toBeTruthy();
+    expect(
+      within(first!)
+        .getByRole("link", { name: /Latest scan/ })
+        .getAttribute("href"),
+    ).toBe(`#/scan/${scanA}`);
+    expect(within(second!).getByText("no host")).toBeTruthy();
+    expect(within(second!).getByText("none")).toBeTruthy();
+    const copy = within(first!).getByRole("button", { name: `Copy the ID ${id}` });
+    await act(async () => fireEvent.click(copy));
+    expect(clipboard).toEqual([id]);
+    expect(copy.textContent).toBe("Copied");
+    // Once copied, a screen reader hears that, not the instruction again.
+    expect(within(first!).getByRole("button", { name: "Copied" })).toBe(copy);
+    expect(capabilityLabel("x509-certificate:1")).toBe("Certificates");
+  });
+
   it("shows collectors online or offline, and refreshes them in the background", async () => {
     const collector = (id: string, heartbeat: string | null) => ({
       id,
@@ -1548,6 +1712,8 @@ group("live views", () => {
       version: "0.3.0",
       capabilities: [],
       lastScanId: null,
+      assets: [],
+      assetsTruncated: false,
     });
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/collectors"] = json(200, {
@@ -1626,7 +1792,18 @@ group("feedback", () => {
   it("changes a collector's status in a drawer that keeps and returns focus", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/collectors"] = json(200, {
-      items: [{ id: "cccccccc-0000-4000-8000-000000000009", status: "active", heartbeat: null, version: "1", capabilities: [], lastScanId: null }],
+      items: [
+        {
+          id: "cccccccc-0000-4000-8000-000000000009",
+          status: "active",
+          heartbeat: null,
+          version: "1",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+        },
+      ],
       nextCursor: null,
     });
     window.location.hash = "#/collectors";

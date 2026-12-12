@@ -184,6 +184,18 @@ type Collector struct {
 	Version      string   `json:"version"`
 	Capabilities []string `json:"capabilities"`
 	LastScanID   *string  `json:"lastScanId"`
+	// Assets are the hosts and repositories the collector is assigned to
+	// now, by name, at most MaxAssetChildren of them.
+	Assets          []CollectorAsset `json:"assets"`
+	AssetsTruncated bool             `json:"assetsTruncated"`
+}
+
+// CollectorAsset is an asset a collector is assigned to, until ExpiresAt or
+// with no end when it is nil.
+type CollectorAsset struct {
+	AssetID   string  `json:"assetId"`
+	Name      string  `json:"name"`
+	ExpiresAt *string `json:"expiresAt"`
 }
 
 // CollectorPage is one keyset page of collectors in ID order.
@@ -232,9 +244,61 @@ func (s *Store) ListCollectors(ctx context.Context, cursor string, limit int) (C
 		if c.Capabilities == nil {
 			c.Capabilities = []string{}
 		}
+		c.Assets = []CollectorAsset{}
 		page.Items = append(page.Items, c)
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return CollectorPage{}, err
+	}
+	rows.Close()
+	if err := s.collectorAssets(ctx, page.Items); err != nil {
+		return CollectorPage{}, err
+	}
+	return page, nil
+}
+
+// collectorAssets adds each collector's assignments in force, by asset
+// name, reading one more than the bound to tell whether any were left out.
+func (s *Store) collectorAssets(ctx context.Context, items []Collector) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, len(items))
+	byID := make(map[string]*Collector, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+		byID[items[i].ID] = &items[i]
+	}
+	// The bound keeps the first assets by name, the order they are shown in.
+	rows, err := s.pool.Query(ctx, `SELECT collector_id::text, asset_id::text, name, valid_until
+		FROM (SELECT c.collector_id, c.asset_id, h.display_handle AS name, c.valid_until,
+		             row_number() OVER (PARTITION BY c.collector_id ORDER BY h.display_handle, c.asset_id) AS n
+		      FROM collector_assignment c JOIN asset h ON h.id = c.asset_id
+		      WHERE c.collector_id = ANY($1::uuid[]) AND (c.valid_until IS NULL OR c.valid_until > $3)) x
+		WHERE n <= $2 ORDER BY collector_id, name, asset_id`, ids, MaxAssetChildren+1, s.now())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var collectorID string
+		var as CollectorAsset
+		var until *time.Time
+		if err := rows.Scan(&collectorID, &as.AssetID, &as.Name, &until); err != nil {
+			return err
+		}
+		c := byID[collectorID]
+		if len(c.Assets) == MaxAssetChildren {
+			c.AssetsTruncated = true
+			continue
+		}
+		if until != nil {
+			u := timestamp(*until)
+			as.ExpiresAt = &u
+		}
+		c.Assets = append(c.Assets, as)
+	}
+	return rows.Err()
 }
 
 // MaxAssetChildren bounds how many active scopes and assignments one listed

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { api, isUUID, type ScanFilters, type ScanState, type ScanStatus } from "../api";
 import { Ago, Id, Status } from "../Status";
 import { detectorLabel } from "../labels";
+import { CopyButton } from "../CopyButton";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { usePoll } from "../usePoll";
@@ -225,11 +226,11 @@ function ScanDetail({ id }: { id: string }) {
             </dd>
             <dt>Collector</dt>
             <dd>
-              <Id value={load.value.collectorId} />
+              <Id value={load.value.collectorId} copy />
             </dd>
             <dt>Scan ID</dt>
             <dd>
-              <code>{load.value.id}</code>
+              <code>{load.value.id}</code> <CopyButton text={load.value.id} ariaLabel="Copy the scan ID" small />
             </dd>
           </dl>
           {load.value.coverage.length > 0 && (
