@@ -1,0 +1,19 @@
+# Every change is reviewed by the maintainer. The paths below are listed
+# separately so they stay owned if more owners are added for the rest.
+*                         @Rockstarravo
+
+# CI, release and supply chain.
+/.github/                 @Rockstarravo
+/tools/                   @Rockstarravo
+/scripts/ci/              @Rockstarravo
+/Dockerfile               @Rockstarravo
+/compose.yaml             @Rockstarravo
+
+# Security-sensitive code: authentication, the certificate authority,
+# collector enrollment and installation, and the sandbox.
+/SECURITY.md              @Rockstarravo
+/internal/oidc/           @Rockstarravo
+/internal/httpapi/        @Rockstarravo
+/internal/identity/       @Rockstarravo
+/internal/discovery/sandbox/ @Rockstarravo
+/deploy/collector/        @Rockstarravo

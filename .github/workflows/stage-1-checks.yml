@@ -2,7 +2,8 @@ name: 1 · Checks
 
 # Fast checks that need no database: Go formatting, module hygiene, vet,
 # staticcheck and golangci-lint; console lint and formatting; secrets in the
-# history; workflow, shell and Dockerfile lint. Locally: make lint
+# history; workflow, shell and Dockerfile lint; the pull request's title.
+# Locally: make lint
 on:
   workflow_call:
 
@@ -108,3 +109,24 @@ jobs:
         run: find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
       - name: hadolint
         run: scripts/ci/hadolint.sh
+
+  pr-title:
+    name: 1 · Lint · Pull request title
+    # Pull requests only; on main there is no title to check.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # Read the title now, not from the event: re-running this job after a
+      # rename then checks the new title.
+      - name: Conventional Commit title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/ci/pr-title.sh "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
