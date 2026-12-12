@@ -908,7 +908,7 @@ On the same day the owner chose to start with the CI restructure. The agreed ord
 13. Stages 4 and 7, and visibility: SonarQube Cloud, Scorecard, Renovate, badges, and one PR summary comment.
 
 **Open decisions for the owner:**
-1. **Dependency Review**: the owner earlier chose OSV-Scanner instead of GitHub's dependency-review action. Item 16 lists the action again. Should it be added beside OSV-Scanner, or should OSV-Scanner stay alone?
+1. **Dependency Review**: the owner earlier chose OSV-Scanner instead of GitHub's dependency-review action. Item 16 lists the action again. Should it be added beside OSV-Scanner, or should OSV-Scanner stay alone? *Settled by the owner: OSV-Scanner alone; see "Decision 6" at the end.*
 2. **Coverage reports**: Codecov, or a self-hosted summary?
 3. **SonarQube Cloud**: if wanted, the owner signs up and adds the token.
 4. **Dependency updates**: Renovate, which needs its GitHub App, or Dependabot?
@@ -1573,6 +1573,9 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Private vulnerability reporting.
 - **Still open**:
   - a token for release-please;
-  - bounds for DecodeScope;
-  - whether Dependency Review joins OSV-Scanner (decision 1).
+  - bounds for DecodeScope.
+- **Decision 1 settled by the owner: OSV-Scanner alone, without GitHub's Dependency Review.**
+  - OSV-Scanner's database includes GitHub's advisories, plus others such as the Go vulnerability database.
+  - It checks the whole lockfile, not only what a pull request changes.
+  - Dependabot alerts watch GitHub's advisories on `main` as well.
   - The first version tag will be the first real release run.
