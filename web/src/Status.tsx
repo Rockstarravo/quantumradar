@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { describe } from "./api";
+import { ApiError, describe } from "./api";
+import { SignInLink } from "./signin";
 import { CopyButton } from "./CopyButton";
 import type { Load } from "./useLoad";
 
@@ -20,10 +21,14 @@ export function Status<T>({ load, retry }: { load: Load<T>; retry?: () => void }
     return (
       <p className="error" role="alert">
         {describe(load.error)}{" "}
-        {retry && (
-          <button type="button" onClick={retry}>
-            Try again
-          </button>
+        {load.error instanceof ApiError && load.error.status === 401 ? (
+          <SignInLink />
+        ) : (
+          retry && (
+            <button type="button" onClick={retry}>
+              Try again
+            </button>
+          )
         )}
       </p>
     );

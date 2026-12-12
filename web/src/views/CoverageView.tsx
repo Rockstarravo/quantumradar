@@ -33,7 +33,7 @@ export function CoverageView() {
             <Ago value={load.value.asOf} />.
           </p>
           <p className="muted">Coverage counts scopes that were scanned. It is not a measure of how much cryptography was found.</p>
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th scope="col">Scopes</th>
@@ -50,17 +50,23 @@ export function CoverageView() {
               {rows.map((r) => (
                 <tr key={r.key}>
                   <th scope="row">{r.label}</th>
-                  <td className="num">{load.value[r.key]}</td>
-                  <td className="num">{percent(load.value[r.key], load.value.expected)}</td>
-                  <td className="muted">{r.help}</td>
+                  <td data-label="Count" className="num">
+                    {load.value[r.key]}
+                  </td>
+                  <td data-label="Of expected" className="num">
+                    {percent(load.value[r.key], load.value.expected)}
+                  </td>
+                  <td data-label="Meaning" className="muted">
+                    <span>{r.help}</span>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
           {load.value.projectionFailed > 0 && (
             <p className="error" role="alert">
-              {load.value.projectionFailed} sealed {load.value.projectionFailed === 1 ? "scan" : "scans"} could not be projected and{" "}
-              {load.value.projectionFailed === 1 ? "waits" : "wait"} for an operator retry.
+              The findings could not be updated from {load.value.projectionFailed} finished {load.value.projectionFailed === 1 ? "scan" : "scans"}. In{" "}
+              <a href="#/scan">Scans</a>, they are marked "Findings not updated"; an operator can update the findings again from each one.
             </p>
           )}
         </>

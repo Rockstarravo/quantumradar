@@ -357,6 +357,7 @@ export const api = {
   assign: (collectorId: string, assetId: string, expiresAt: string | null) =>
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`, { expiresAt }),
   unassign: (collectorId: string, assetId: string) => send<Ack>("DELETE", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`),
+  retryProjection: (scanId: string) => send<Ack>("POST", `/v1/scans/${seg(scanId)}/projection/retry`),
   setCollectorStatus: (collectorId: string, status: CollectorState, reasonCode: string) =>
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/status`, { status, reasonCode }),
 };
@@ -380,6 +381,7 @@ export const sentences: Record<string, string> = {
   scope_revision_stale: "This scope has changed since the page loaded. Reload and save again.",
   scope_revision_inactive: "That revision of the scope is no longer in force.",
   scan_not_found: "That scan does not exist.",
+  projection_not_failed: "This scan is not waiting for a retry. Someone may have retried it already; the page shows its latest state.",
   enrollment_not_found: "That enrollment does not exist.",
   enrollment_consumed: "A collector already used this enrollment, so it cannot be revoked. Change the collector's status instead.",
   collector_not_found: "That collector does not exist.",
@@ -404,7 +406,7 @@ export function describe(err: unknown): string {
     case 0:
       return "The server could not be reached. Check the connection and try again.";
     case 401:
-      return "Your session has ended. Sign in again.";
+      return "Your session has ended.";
     case 403:
       if (err.code === "csrf_failed") return `The page's security check failed. Reload the page, or sign in again${ref(false)}.`;
       return `Your role does not allow this. Ask an administrator if you need it${ref(false)}.`;

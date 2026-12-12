@@ -702,6 +702,53 @@ button.card[aria-pressed="true"] {
     content: attr(data-label);
     color: var(--muted);
   }
+
+  table.stack caption {
+    display: block;
+    text-align: left;
+  }
+
+  /* A row's own heading leads its card. */
+  table.stack th[scope="row"] {
+    display: block;
+    border: 0;
+    padding: 0 0 0.25rem;
+    text-align: left;
+  }
+
+  /* Numbers line up with their label, not the far edge. */
+  table.stack td.num {
+    text-align: left;
+  }
+
+  /* The sections take a row of their own, wrapping if they must, instead
+     of a narrow column between the name and the account. */
+  header {
+    padding: 0.6rem 1rem;
+  }
+
+  header .who {
+    margin-left: auto;
+  }
+
+  header nav {
+    order: 3;
+    flex: 1 0 100%;
+    gap: 0.25rem 1rem;
+  }
+
+  header nav a {
+    white-space: nowrap;
+  }
+
+  /* A row's actions, which have no label, sit side by side. */
+  table.stack td:not([data-label]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding-top: 0.5rem;
+  }
 }
 
 /* State chips: a word with a tone, never a colour alone. */
@@ -874,7 +921,8 @@ body.modal-open {
   .skeleton-line,
   .toast,
   .drawer,
-  .drawer-backdrop {
+  .drawer-backdrop,
+  .confirm {
     animation: none;
   }
 }
@@ -890,4 +938,38 @@ body.modal-open {
 button.small {
   padding: 0.1rem 0.45rem;
   font-size: 0.8rem;
+}
+
+/* An action that cannot be undone asks first, in place. */
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.4rem;
+  animation: fade-in 0.15s ease-out;
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.next-steps {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--warn);
+  background: var(--panel);
+}
+
+.next-steps h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.next-steps p {
+  margin: 0.4rem 0;
 }

@@ -9,6 +9,7 @@ import { ScanView } from "./views/ScanView";
 import { CollectorsView } from "./views/CollectorsView";
 import { FleetView } from "./views/FleetView";
 import { HomeView } from "./views/HomeView";
+import { SignInLink, takePlace } from "./signin";
 
 interface Route {
   path: string;
@@ -41,7 +42,13 @@ function currentRoute(): { path: string; arg: string; query: string } {
 }
 
 function useHashRoute() {
-  const [route, setRoute] = useState(currentRoute);
+  // Back from signing in, start where the user was, before anything
+  // renders or loads. A link opened to a particular page wins.
+  const [route, setRoute] = useState(() => {
+    const back = takePlace();
+    if (back && window.location.hash === "") window.history.replaceState(window.history.state, "", back);
+    return currentRoute();
+  });
   useEffect(() => {
     const onChange = () => setRoute(currentRoute());
     window.addEventListener("hashchange", onChange);
@@ -55,9 +62,7 @@ function SignIn() {
     <main className="signin">
       <h1>QuantumRadar</h1>
       <p>Sign in with your organization's account to see the inventory.</p>
-      <a className="button" href="/auth/login">
-        Sign in
-      </a>
+      <SignInLink className="button" label="Sign in" />
     </main>
   );
 }
@@ -118,7 +123,7 @@ export function App() {
           {active?.path === "home" && <HomeView role={me.role} />}
           {active?.path === "coverage" && <CoverageView />}
           {active?.path === "findings" && <FindingsView query={route.query} />}
-          {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} />}
+          {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
           {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
           {active?.path === "collectors" && <CollectorsView />}
         </main>

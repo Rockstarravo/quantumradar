@@ -385,6 +385,49 @@ paths:
         in: path
         required: true
         schema: *id001
+  /v1/scans/{scanId}/projection/retry:
+    post:
+      operationId: retryProjection
+      summary: retryProjection
+      description: Queues again a scan whose findings update (projection) used its last attempt. The request has no body.
+        If later scans were applied meanwhile, the scan is kept as late input and does not rewrite newer findings.
+        Answers 404 projection_not_failed when the scan is unknown or its findings update has not failed, including
+        after an earlier retry. Audited as projection.retry.
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: *id001
   /v1/assets/{assetId}:
     put:
       operationId: registerAsset

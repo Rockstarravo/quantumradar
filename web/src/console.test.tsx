@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { App } from "./App";
 import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
@@ -9,11 +10,13 @@ import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
-import { words } from "./useAction";
+import { OutcomeLine, useAction, words } from "./useAction";
 import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
 import { capabilityLabel, connection, onlineWithinMs } from "./views/CollectorsView";
 import { Status, relativeTime } from "./Status";
 import { ToastProvider, toastMs, useToast } from "./Toast";
+import { Drawer } from "./Drawer";
+import { rememberPlace, safePlace, takePlace } from "./signin";
 import type { ScanStatus } from "./api";
 
 type Reply = { status: number; body: unknown };
@@ -46,6 +49,23 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+// expectLabelledByColumn checks a stacked table: on a phone each cell shows
+// its column's name, so every labelled cell must carry its own column's
+// heading, and only a row's actions may go unlabelled.
+function expectLabelledByColumn(table: HTMLElement) {
+  const headings = [...table.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
+  const problems: string[] = [];
+  if (!table.classList.contains("stack")) problems.push("the table does not stack");
+  for (const row of table.querySelectorAll("tbody tr")) {
+    [...row.children].forEach((cell, i) => {
+      const label = cell.getAttribute("data-label");
+      const ok = cell.tagName === "TH" ? label === null : label === null ? cell.querySelector("button, a") !== null : label === headings[i];
+      if (!ok) problems.push(`column ${i} ("${headings[i]}") labelled ${JSON.stringify(label)}`);
+    });
+  }
+  expect(problems).toEqual([]);
+}
 
 const coverage = {
   expected: 8,
@@ -171,6 +191,108 @@ group("console", () => {
     expect(link.getAttribute("href")).toBe("/auth/login");
   });
 
+  it("remembers only plain console places for after sign-in", () => {
+    for (const ok of [
+      "#/home",
+      "#/scan/33333333-3333-4333-8333-333333333333",
+      "#/fleet/add",
+      "#/findings?q=web+1&severity=high&sort=-lastSeen",
+      "#/scan?assetId=11111111-1111-4111-8111-111111111111&state=expired",
+      "#/findings?q=%E2%9C%93*",
+    ])
+      expect({ place: ok, safe: safePlace(ok) }).toEqual({ place: ok, safe: true });
+    for (const bad of [
+      "",
+      "#",
+      "#/",
+      "javascript:alert(1)",
+      "https://evil.example/#/home",
+      "#//evil.example",
+      "#/scan/../../auth/logout",
+      "#/Scan",
+      "#/findings?q=<script>",
+      "#/findings?q=a b",
+      "#/scan/a/b",
+      `#/findings?q=${"a".repeat(512)}`,
+    ])
+      expect({ place: bad, safe: safePlace(bad) }).toEqual({ place: bad, safe: false });
+
+    // At most 512 characters.
+    const longest = `#/findings?q=${"a".repeat(512 - "#/findings?q=".length)}`;
+    expect([safePlace(longest), safePlace(`${longest}a`)]).toEqual([true, false]);
+
+    window.location.hash = "#/fleet/add";
+    rememberPlace();
+    expect(takePlace()).toBe("#/fleet/add");
+    expect(takePlace()).toBe("");
+    // A tampered store is never followed, and an unsafe place is not kept.
+    sessionStorage.setItem("qr-return", "javascript:alert(1)");
+    expect(takePlace()).toBe("");
+    sessionStorage.setItem("qr-return", "#/home");
+    window.location.hash = "";
+    rememberPlace();
+    expect(takePlace()).toBe("");
+    // Without storage, sign-in still works: it just lands on Home.
+    const denied = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: denied, setItem: denied, removeItem: denied });
+    window.location.hash = "#/home";
+    expect(() => rememberPlace()).not.toThrow();
+    expect(takePlace()).toBe("");
+  });
+
+  it("comes back to the same page after signing in again", async () => {
+    const noNavigation = (e: Event) => e.preventDefault();
+    document.addEventListener("click", noNavigation, { capture: true });
+    try {
+      const scan = "#/scan/33333333-3333-4333-8333-333333333333";
+      window.location.hash = scan;
+      replies["/auth/session"] = json(401, { code: "unauthenticated", requestId: "r" });
+      const before = render(<App />);
+      fireEvent.click(await screen.findByRole("link", { name: "Sign in" }));
+      before.unmount();
+
+      // The provider sends the browser back to "/", with no fragment.
+      window.location.hash = "";
+      await vi.waitFor(() => expect(window.location.hash).toBe(""));
+      replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+      replies["/v1/scans/33333333-3333-4333-8333-333333333333"] = json(404, { code: "scan_not_found", requestId: "r" });
+      render(<App />);
+      await vi.waitFor(() => expect(window.location.hash).toBe(scan));
+      expect(await screen.findByRole("heading", { name: "Scan" })).toBeTruthy();
+      expect(sessionStorage.getItem("qr-return")).toBeNull();
+      // It starts on the scan: Home never rendered, so its data was never asked for.
+      expect(requests.filter((r) => r.url.startsWith("/v1/")).map((r) => r.url)).toEqual(["/v1/scans/33333333-3333-4333-8333-333333333333"]);
+      cleanup();
+
+      // A link opened to a particular page wins over the remembered place.
+      sessionStorage.setItem("qr-return", scan);
+      window.location.hash = "#/coverage";
+      replies["/v1/coverage"] = json(200, coverage);
+      render(<App />);
+      await screen.findByText("Complete");
+      expect(window.location.hash).toBe("#/coverage");
+      expect(sessionStorage.getItem("qr-return")).toBeNull();
+    } finally {
+      document.removeEventListener("click", noNavigation, { capture: true });
+    }
+  });
+
+  it("offers a way back in, keeping the place, when the session ends on a page or during a save", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(401, { code: "unauthenticated", requestId: "r" });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Your session has ended/);
+    expect(within(alert).getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe("/auth/login");
+    expect(within(alert).queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("link", { name: "Sign in again" }), { cancelable: true });
+    expect(sessionStorage.getItem("qr-return")).toBe("#/collectors");
+    sessionStorage.clear();
+  });
+
   it("shows coverage against the expected scopes, and only the sections a viewer may see", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, { ...coverage, projectionFailed: 2 });
@@ -182,7 +304,10 @@ group("console", () => {
     const complete = screen.getByText("Complete").closest("tr");
     expect(complete?.textContent).toContain("4");
     expect(complete?.textContent).toContain("50%");
-    expect(screen.getByRole("alert").textContent).toMatch(/2 sealed scans could not be projected/);
+    expectLabelledByColumn(screen.getByRole("table"));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/^The findings could not be updated from 2 finished scans\. In Scans, they are marked "Findings not updated"/);
+    expect(within(alert).getByRole("link", { name: "Scans" }).getAttribute("href")).toBe("#/scan");
   });
 
   it("shows collectors to operators", async () => {
@@ -276,6 +401,7 @@ group("console", () => {
     expect(screen.getByText("Source code · RSA")).toBeTruthy();
     expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
     expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
+    expectLabelledByColumn(screen.getByRole("table"));
     // Current findings, by host name, are the default.
     expect(findingsQuery()?.toString()).toBe("limit=50&sort=asset&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -567,6 +693,23 @@ group("fleet", () => {
     expect(requests.some((r) => r.url.startsWith("/v1/assets") || r.url.startsWith("/v1/collectors"))).toBe(false);
   });
 
+  it("lists assets in words, as cards on a phone with each line labelled by its column", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, {
+      items: [asset, { ...asset, id: "aaaaaaaa-0000-4000-8000-0000000000a9", kind: "repository", status: "retired", displayHandle: "repo 9" }],
+      nextCursor: null,
+    });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const [first, second] = within(table).getAllByRole("row").slice(1);
+    expect(within(first!).getByText("Host")).toBeTruthy();
+    expect(within(first!).getByText("Expected")).toBeTruthy();
+    expect(within(second!).getByText("Repository")).toBeTruthy();
+    expect(within(second!).getByText("Retired")).toBeTruthy();
+    expectLabelledByColumn(table);
+  });
+
   it("registers an asset once, with the same ID when sent again", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
@@ -745,7 +888,24 @@ group("fleet", () => {
     expect(writes().at(-1)?.body).toEqual({ expiresAt: new Date(local).toISOString() });
 
     replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(assetA, true);
+    // Ending an assignment asks first. Nothing is sent until confirmed;
+    // focus rests on Cancel, and Escape cancels without closing the drawer.
+    const sent = writes().length;
     fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    const ask = screen.getByRole("group", { name: /^Stop collector cccccccc from scanning web-1\? A scan it is sending now is refused\.$/ });
+    expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
+    // Only Escape answers the question; other keys leave it open.
+    fireEvent.keyDown(document.activeElement!, { key: "Shift" });
+    expect(screen.getByRole("group", { name: /Stop collector/ })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: /Stop collector/ })).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(writes().length).toBe(sent);
+    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
     expect(await screen.findByText("No change: it was already so.", { selector: ".saved" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
 
@@ -764,6 +924,8 @@ group("fleet", () => {
     expect(post?.headers["X-CSRF-Token"]).toBe(csrf);
     replies[`/v1/assets/${assetA}/enrollments/${enrollment}`] = ack(enrollment);
     fireEvent.click(screen.getByRole("button", { name: "Revoke it" }));
+    expect(screen.getByRole("group", { name: /install command stops working/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke enrollment" }));
     expect(await screen.findByText("The enrollment is revoked.")).toBeTruthy();
     expect(screen.queryByText("secret-auth-1")).toBeNull();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/assets/${assetA}/enrollments/${enrollment}` });
@@ -1008,6 +1170,7 @@ group("fleet", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
     fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/security check failed.*req-3/);
   });
 });
@@ -1350,6 +1513,24 @@ group("enrollment", () => {
     expect(onEnrolled).toHaveBeenCalledTimes(1);
   });
 
+  it("says when a check fails, offering sign-in only when the session ended", async () => {
+    await issue();
+    let fail = json(503, { code: "unavailable", requestId: "req-6" });
+    replies[statusPath] = () => fail;
+    await tick(pollMs);
+    const line = () => screen.getByText(/Could not check just now/);
+    expect(line().textContent).toMatch(/Could not check just now: .*req-6/);
+    expect(within(line()).queryByRole("link")).toBeNull();
+    fail = json(401, { code: "unauthenticated", requestId: "req-7" });
+    await tick(pollMs);
+    expect(line().textContent).toBe("Could not check just now: Your session has ended. Sign in again");
+    expect(within(line()).getByRole("link", { name: "Sign in again" })).toBeTruthy();
+    // A good answer clears it.
+    replies[statusPath] = json(200, { enrollmentId: id, state: "waiting", expiresAt: "2026-12-12T00:10:00Z", collectorId: null });
+    await tick(pollMs);
+    expect(screen.queryByText(/Could not check just now/)).toBeNull();
+  });
+
   it("clears the authorization once copied", async () => {
     await issue();
     fireEvent.click(screen.getByRole("button", { name: "Copy authorization" }));
@@ -1402,6 +1583,7 @@ group("enrollment", () => {
     await tick(pollMs);
     state = "enrolled";
     fireEvent.click(screen.getByRole("button", { name: "Revoke it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke enrollment" }));
     await tick(0);
     expect(screen.getByText("The enrollment is revoked.")).toBeTruthy();
     expect(screen.queryByText("secret-auth-9")).toBeNull();
@@ -1555,6 +1737,7 @@ group("live views", () => {
     render(<App />);
     await tick(0);
     const table = screen.getByRole("table");
+    expectLabelledByColumn(table);
     expect(within(table).getByText("web-01")).toBeTruthy();
     expect(within(table).getByText("Running")).toBeTruthy();
     expect(within(table).getByText("2 minutes ago")).toBeTruthy();
@@ -1625,6 +1808,7 @@ group("live views", () => {
     await tick(refreshMs);
     expect(screen.getByText("Certificates")).toBeTruthy();
     expect(screen.getByText("Read 5 of 8")).toBeTruthy();
+    expectLabelledByColumn(screen.getByRole("table"));
     expect(screen.getByText("Updating findings")).toBeTruthy();
     current = { ...current, projection: "projected" };
     await tick(refreshMs);
@@ -1634,6 +1818,81 @@ group("live views", () => {
     expect(seen).toBe(3);
     await tick(refreshMs * 4);
     expect(reads(`/v1/scans/${scanA}`)).toHaveLength(seen);
+  });
+
+  it("says what happens next after a scan that went wrong, and lets an operator update the findings again", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-qr_csrf=${csrf}`);
+    let current = sealed({ id: scanA, assetName: "web-01", outcome: "failed", projection: "failed" });
+    replies["/auth/session"] = json(200, { subject: "operator-1", role: "operator" });
+    replies[`/v1/scans/${scanA}`] = () => json(200, current);
+    replies[`/v1/scans/${scanA}/projection/retry`] = json(202, { resourceId: scanA, replayed: false });
+    window.location.hash = `#/scan/${scanA}`;
+    const view = render(<App />);
+    await tick(0);
+    const next = screen.getByRole("region", { name: "What happens next" });
+    expect(next.textContent).toMatch(/collector reported that this scan failed\. It tries again on its next scheduled run/);
+    expect(next.textContent).toMatch(/findings could not be updated from it/);
+    // A failed findings update does not poll: nothing changes on its own.
+    await tick(refreshMs * 2);
+    expect(reads(`/v1/scans/${scanA}`)).toHaveLength(1);
+
+    current = { ...current, projection: "pending" };
+    fireEvent.click(within(next).getByRole("button", { name: "Update the findings again" }));
+    await tick(0);
+    expect(writes().at(-1)).toMatchObject({ method: "POST", url: `/v1/scans/${scanA}/projection/retry`, body: undefined });
+    expect(writes().at(-1)?.headers["X-CSRF-Token"]).toBe(csrf);
+    expect(screen.getByText("Queued again. The findings will update shortly.", { selector: ".toast *, .toast" })).toBeTruthy();
+    // The page reads the scan again at once, then keeps watching it.
+    expect(requests.filter((r) => r.url === `/v1/scans/${scanA}`)).toHaveLength(2);
+    expect(screen.getByText("Updating findings")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update the findings again" })).toBeNull();
+    expect(screen.getByText(/Updates every 15 seconds/)).toBeTruthy();
+    view.unmount();
+
+    // Someone else got there first: the refusal is explained.
+    current = sealed({ id: scanA, assetName: "web-01", outcome: "complete", projection: "failed" });
+    replies[`/v1/scans/${scanA}/projection/retry`] = json(404, { code: "projection_not_failed", requestId: "req-9" });
+    const again = render(<App />);
+    await tick(0);
+    expect(screen.getByRole("region", { name: "What happens next" }).textContent).not.toMatch(/collector reported/);
+    fireEvent.click(screen.getByRole("button", { name: "Update the findings again" }));
+    await tick(0);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This scan is not waiting for a retry. Someone may have retried it already; the page shows its latest state (projection_not_failed, request req-9).",
+    );
+    // Read again after the refusal too (two reads from the first render).
+    expect(requests.filter((r) => r.url === `/v1/scans/${scanA}`)).toHaveLength(4);
+    again.unmount();
+  });
+
+  it("tells a viewer who can update the findings, and stays quiet when a scan went to plan", async () => {
+    let current = sealed({ id: scanA, assetName: "web-01", outcome: "partial", projection: "failed" });
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies[`/v1/scans/${scanA}`] = () => json(200, current);
+    window.location.hash = `#/scan/${scanA}`;
+    const view = render(<App />);
+    await tick(0);
+    const next = screen.getByRole("region", { name: "What happens next" });
+    expect(next.textContent).toMatch(/a partial scan never marks a finding as removed/);
+    expect(within(next).queryByRole("button")).toBeNull();
+    expect(next.textContent).toMatch(/Ask an operator to update the findings again/);
+    view.unmount();
+
+    current = scan({ id: scanA, state: "expired" });
+    const expired = render(<App />);
+    await tick(0);
+    expect(screen.getByRole("region", { name: "What happens next" }).textContent).toMatch(/stopped sending before this scan finished/);
+    expired.unmount();
+
+    const complete = { id: scanA, outcome: "complete" as const };
+    for (const quiet of [sealed({ ...complete, projection: "projected" }), sealed({ ...complete, projection: "pending" }), scan({ id: scanA })]) {
+      current = quiet;
+      const ok = render(<App />);
+      await tick(0);
+      expect(screen.getByRole("heading", { name: "Scan" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "What happens next" })).toBeNull();
+      ok.unmount();
+    }
   });
 
   it("refuses a link that does not name a scan, without asking the server", async () => {
@@ -1681,6 +1940,7 @@ group("live views", () => {
     window.location.hash = "#/collectors";
     render(<App />);
     await tick(0);
+    expectLabelledByColumn(screen.getByRole("table"));
     const [first, second] = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(within(first!).getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
     expect(within(first!).getByText("in 2 hours")).toBeTruthy();
@@ -1745,6 +2005,73 @@ group("feedback", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("brings focus back into a drawer when the control holding it was removed", () => {
+    function Panel() {
+      const [shown, setShown] = useState(true);
+      return (
+        <Drawer title="Panel" onClose={() => undefined}>
+          {shown && (
+            <button type="button" onClick={() => setShown(false)}>
+              Remove me
+            </button>
+          )}
+          <button type="button">Stay</button>
+        </Drawer>
+      );
+    }
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Panel />
+      </>,
+    );
+    const remove = screen.getByRole("button", { name: "Remove me" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement?.textContent).toBe("Close");
+    document.body.focus();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement?.textContent).toBe("Stay");
+  });
+
+  it("offers sign-in when a save finds the session ended, and only then", async () => {
+    let fail: ApiError = new ApiError(401, "unauthenticated", "req-4");
+    function Saver() {
+      const [outcome, run] = useAction();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              void run(async () => {
+                throw fail;
+              })
+            }
+          >
+            Save
+          </button>
+          <OutcomeLine outcome={outcome} />
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Saver />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Your session has ended. Sign in again");
+    expect(within(alert).getByRole("link", { name: "Sign in again" })).toBeTruthy();
+    fail = new ApiError(403, "forbidden", "req-5");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Your role does not allow this/));
+    expect(within(screen.getByRole("alert")).queryByRole("link")).toBeNull();
   });
 
   it("confirms in a toast that goes after a while, three at most", () => {

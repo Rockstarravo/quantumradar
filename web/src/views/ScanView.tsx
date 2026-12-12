@@ -1,11 +1,12 @@
 import { useCallback } from "react";
-import { api, isUUID, type ScanFilters, type ScanState, type ScanStatus } from "../api";
+import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus } from "../api";
 import { Ago, Id, Status } from "../Status";
 import { detectorLabel } from "../labels";
 import { CopyButton } from "../CopyButton";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { usePoll } from "../usePoll";
+import { OutcomeLine, useAction } from "../useAction";
 
 // refreshMs is how often the scans pages read again while open.
 export const refreshMs = 15_000;
@@ -184,7 +185,60 @@ function ScanList({ query }: { query: string }) {
 
 const sources: Record<string, string> = { host: "Files on the host", git: "A Git repository" };
 
-function ScanDetail({ id }: { id: string }) {
+// nextSteps says, for a scan that did not go to plan, what happens now and
+// what anyone can do. Scans are started by collectors on their own
+// schedule, so the console cannot start one; it can only queue a failed
+// findings update again, and only for an operator.
+function NextSteps({ scan, role, onRetried }: { scan: ScanStatus; role: Role; onRetried: () => void }) {
+  const [outcome, run] = useAction();
+  const lines: string[] = [];
+  if (scan.state === "expired")
+    lines.push("The collector stopped sending before this scan finished, so it was set aside. Its next scheduled run starts a new scan.");
+  else if (scan.outcome === "failed")
+    lines.push(
+      "The collector reported that this scan failed. It tries again on its next scheduled run. If this keeps happening, look at the collector's log on the host.",
+    );
+  else if (scan.outcome === "partial")
+    lines.push(
+      "Some of what this scan should have read was not read (see the table below). What it found is kept, but a partial scan never marks a finding as removed. The next scheduled run tries again.",
+    );
+  const failed = scan.projection === "failed";
+  if (failed) lines.push("The scan finished, but the findings could not be updated from it, even after several tries.");
+  if (!lines.length) return null;
+  const operator = roleRank[role] >= roleRank.operator;
+  const retry = () =>
+    run(async () => {
+      // Read the scan again either way: after a refusal it shows why,
+      // for example that someone else already queued it.
+      try {
+        await api.retryProjection(scan.id);
+      } finally {
+        onRetried();
+      }
+      return "Queued again. The findings will update shortly.";
+    });
+  return (
+    <section className="next-steps" aria-labelledby="next-title">
+      <h2 id="next-title">What happens next</h2>
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+      {failed &&
+        (operator ? (
+          <p>
+            <button type="button" disabled={outcome.busy} onClick={() => void retry()}>
+              Update the findings again
+            </button>
+          </p>
+        ) : (
+          <p className="muted">Ask an operator to update the findings again from this scan.</p>
+        ))}
+      <OutcomeLine outcome={outcome} />
+    </section>
+  );
+}
+
+function ScanDetail({ id, role }: { id: string; role: Role }) {
   const fetcher = useCallback((background: boolean) => api.scan(id, background), [id]);
   const [load, retry, refresh] = useLoad<ScanStatus>(fetcher, `scan:${id}`);
   // A scan changes only while it runs or its findings are being updated.
@@ -233,6 +287,7 @@ function ScanDetail({ id }: { id: string }) {
               <code>{load.value.id}</code> <CopyButton text={load.value.id} ariaLabel="Copy the scan ID" small />
             </dd>
           </dl>
+          <NextSteps scan={load.value} role={role} onRetried={refresh} />
           {load.value.coverage.length > 0 && (
             <table className="stack">
               <caption>What each detector read</caption>
@@ -296,14 +351,14 @@ function ScanDetail({ id }: { id: string }) {
 
 // ScanView lists scans, newest first, or shows one scan when the address
 // names it. Both refresh themselves while something is still changing.
-export function ScanView({ scanId, query = "" }: { scanId: string; query?: string }) {
+export function ScanView({ scanId, query = "", role = "viewer" }: { scanId: string; query?: string; role?: Role }) {
   const id = scanId.toLowerCase();
   return (
     <section aria-labelledby="scan-title">
       <h1 id="scan-title">{scanId ? "Scan" : "Scans"}</h1>
       {scanId ? (
         isUUID(id) ? (
-          <ScanDetail key={id} id={id} />
+          <ScanDetail key={id} id={id} role={role} />
         ) : (
           <p className="error" role="alert">
             This link does not name a scan. <a href="#/scan">See all scans</a>

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { api, describe, type EnrollmentStatus } from "../api";
+import { ApiError, api, describe, type EnrollmentStatus } from "../api";
 import { CopyButton } from "../CopyButton";
 import { Field } from "../Field";
 import { caFile, installCommand, releasePattern, remaining, serverPattern, usableCA, type InstallSettings } from "../install";
 import { OutcomeLine, useAction } from "../useAction";
 import { usePoll } from "../usePoll";
+import { Confirm } from "../Confirm";
+import { SignInLink } from "../signin";
 
 // How long the authorization stays on the page, and how often the page
 // asks whether the collector has enrolled.
@@ -38,7 +40,8 @@ export function Enrollment({
   const [secret, setSecret] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown>("secret");
   const [status, setStatus] = useState<EnrollmentStatus | null>(null);
-  const [checkError, setCheckError] = useState("");
+  // The last background check that failed, kept whole so a lapsed session can offer sign-in.
+  const [checkError, setCheckError] = useState<unknown>(null);
   const [now, setNow] = useState(() => Date.now());
   const [outcome, run] = useAction();
   const waiting = status?.state === "waiting";
@@ -85,7 +88,7 @@ export function Enrollment({
     api.enrollment(assetId, id).then(
       (s) => {
         if (awaited.current !== id) return;
-        setCheckError("");
+        setCheckError(null);
         setStatus(s);
         if (s.state === "waiting") return;
         awaited.current = null;
@@ -94,7 +97,7 @@ export function Enrollment({
         if (s.state === "enrolled") onEnrolled?.();
       },
       (err) => {
-        if (awaited.current === id) setCheckError(describe(err));
+        if (awaited.current === id) setCheckError(err);
       },
     );
   };
@@ -108,7 +111,7 @@ export function Enrollment({
       setSecret(g.authorization);
       setShown("secret");
       setNow(Date.now());
-      setCheckError("");
+      setCheckError(null);
       return "";
     });
   const revoke = (id: string) =>
@@ -206,10 +209,24 @@ export function Enrollment({
             <span role="status">Waiting for the collector to enroll…</span>{" "}
             <span className="muted">{left ? `Expires in ${left}.` : "Expiring now."}</span>
           </p>
-          {checkError && <p className="muted">Could not check just now: {checkError}</p>}
-          <button type="button" disabled={outcome.busy} onClick={() => revoke(status.enrollmentId)}>
-            Revoke it
-          </button>
+          {checkError !== null && (
+            <p className="muted">
+              Could not check just now: {describe(checkError)}
+              {checkError instanceof ApiError && checkError.status === 401 && (
+                <>
+                  {" "}
+                  <SignInLink />
+                </>
+              )}
+            </p>
+          )}
+          <Confirm
+            label="Revoke it"
+            question="Revoke this enrollment? The install command stops working, and you will need a new enrollment to add this host."
+            action="Revoke enrollment"
+            disabled={outcome.busy}
+            onConfirm={() => void revoke(status.enrollmentId)}
+          />
         </div>
       ) : (
         <div className="done-note" role="status">

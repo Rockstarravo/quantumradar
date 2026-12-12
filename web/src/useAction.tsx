@@ -1,11 +1,14 @@
 import { useRef, useState } from "react";
-import { describe, type Ack } from "./api";
+import { ApiError, describe, type Ack } from "./api";
+import { SignInLink } from "./signin";
 import { useToast } from "./Toast";
 
 export interface Outcome {
   busy: boolean;
   message: string;
   error: string;
+  // The session ended: the error offers a way back in.
+  signedOut?: boolean;
 }
 
 const idle: Outcome = { busy: false, message: "", error: "" };
@@ -27,7 +30,7 @@ export function useAction(): [Outcome, (work: () => Promise<string>) => Promise<
       if (message) toast(message);
       return true;
     } catch (err) {
-      setOutcome({ busy: false, message: "", error: describe(err) });
+      setOutcome({ busy: false, message: "", error: describe(err), signedOut: err instanceof ApiError && err.status === 401 });
       return false;
     } finally {
       busy.current = false;
@@ -52,6 +55,12 @@ export function OutcomeLine({ outcome }: { outcome: Outcome }) {
     return (
       <p className="error" role="alert">
         {outcome.error}
+        {outcome.signedOut && (
+          <>
+            {" "}
+            <SignInLink />
+          </>
+        )}
       </p>
     );
   // Announced once, by the toast; kept here for whoever looks back.

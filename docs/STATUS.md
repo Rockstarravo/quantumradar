@@ -1293,3 +1293,66 @@ Work is on `ci-restructure`.
   - **Real browser** (Chromium, light, dark and phone, under the production CSP): no horizontal overflow and no console or CSP errors. One wording fix came from the screenshots ("until in 20 days" now reads "assignment ends in 20 days").
   - **Other checks**: golangci-lint, staticcheck, race tests and gitleaks are clean; coverage is 85.8% against the 83.0% floor.
   - **Noted for item 12**: on a phone, the header's links stack in a tall column. Item 12 covers this.
+
+## UX review, items 11 and 12: Safety, recovery and phones
+
+- **Actions that cannot be undone ask first.** "End assignment" and "Revoke it" (an enrollment) now turn into a question in place, with the action and Cancel. This closes the "confirmation dialogs" item left over from the security baseline (item 14); revoking a collector already needed a ticked box.
+  - The question says what will happen, for example "Stop collector cccccccc from scanning Web server 1? A scan it is sending now is refused."
+  - Focus moves to Cancel, so a second tap or Enter does nothing harmful. Escape or Cancel puts focus back on the original button. Escape answers only the question: it does not close the drawer around it.
+  - The question names its group, so a screen reader reads it when focus lands on Cancel.
+  - **Decision**: an inline question rather than the browser's `confirm()` dialog. It looks the same on every device, can be tested, and stays inside the page's own focus handling.
+- **A failed findings update can be retried from the console.** The audited `RetryProjection` that `server admin retry-projection` already used is now also `POST /v1/scans/{scanId}/projection/retry`:
+  - operators only;
+  - no request body;
+  - audited as `projection.retry`;
+  - answers `202` once the scan is queued again;
+  - answers `404 projection_not_failed` when the scan is unknown or its update has not failed, including after an earlier retry.
+  - Browser sessions need the usual CSRF proof, as for every write. OpenAPI documents the endpoint.
+- **Scans say what happens next.** A scan that did not go to plan has a "What happens next" section:
+  - **Timed out**: the collector stopped sending, and its next scheduled run starts a new scan.
+  - **Failed**: the collector tries again on its next run; if it keeps failing, look at the collector's log on the host.
+  - **Partial**: what it found is kept, but it never marks a finding as removed.
+  - **Findings not updated**: operators get "Update the findings again"; other roles are told to ask an operator.
+  - After a retry, or a refusal, the page reads the scan again at once. It then shows "Updating findings" and keeps watching.
+  - **Decision**: the console cannot start a scan. Collectors start scans on their own schedule, and adding "scan now" would change the collector protocol. The page says so in plain words instead of offering a button that cannot work.
+  - Coverage's alert about such scans now points to Scans instead of "an operator retry".
+- **Signing in again returns to the same page.** The server always sends the browser back to `/` after sign-in, and the place in the console lives in the URL fragment, which the server never sees.
+  - The Sign in link, and a new "Sign in again" link wherever "Your session has ended." appears (page loads, saves, and the enrollment page's background check), saves the fragment in this tab's session storage.
+  - After sign-in, the console starts on that page before anything renders, so Home never loads in between.
+  - **Security**: a place is kept or followed only if it is a plain console route: `#/`, a lowercase section, an optional ID, and URL-encoded filters, at most 512 characters. Anything else, including a tampered store, is ignored. The place is read once and then removed. A link opened to a particular page wins over the remembered place. If storage is unavailable, sign-in still works and lands on Home.
+- **Phones**:
+  - Fleet and Coverage now also become one card per row below 768 px, as the findings, scans, scan coverage and collectors tables already did. A row's actions sit side by side, a row's own heading leads its card, and captions span the card.
+  - The header's sections take a row of their own and wrap, instead of a tall narrow column.
+  - Fleet shows kinds and statuses in words ("Host", "Expected", "Retired").
+- **Drawers**: if the control holding focus disappears (an assignment that was just ended), Tab brings focus back into the drawer instead of reaching the page behind it.
+- **Verified**:
+  - **Go**: an HTTP test runs the retry against PostgreSQL:
+    - viewers and analysts refused and audited as denied;
+    - a body refused;
+    - a finished job and a bad ID answered `404`;
+    - the retry queued with fresh attempts;
+    - a second retry refused;
+    - the audit trail in order.
+    - Mutations: 6, all caught.
+  - **Console tests** (71 pass):
+    - the confirm flow: nothing sent before confirming, focus, Escape and other keys, the drawer staying open;
+    - the next-steps section for each kind of scan and role;
+    - the retry, its refusal and the reads after each;
+    - sign-in links on a page, a save and the enrollment check;
+    - which places are accepted, at the 512-character limit, a tampered store and storage that throws;
+    - the round trip, including that Home's data is never requested;
+    - focus coming back into a drawer;
+    - the plain words.
+    - A check now asserts that every stacked table (all six) labels each cell with its own column's heading.
+  - **Mutations**: 47 applied across the new code. 6 survived at first:
+    - 3 were closed with tests: keys other than Escape, the 512-character limit, and the labels;
+    - 3 were equivalent and the code was simplified: a redundant state check on scans, a redundant "returned" flag, and a check for a bare `#`.
+  - **Real browser** (Chromium, light, dark with reduced motion, and phone, under the production CSP):
+    - the inline confirm with focus on Cancel;
+    - Escape keeping the drawer open;
+    - the retry toast;
+    - the expired-session link remembering `#/collectors`, and the return to it;
+    - no horizontal overflow on any page.
+    - Two phone bugs found in screenshots and fixed: the Fleet card's actions split across columns, and the scan table's caption squeezed into a narrow column.
+  - **Other checks**: gofmt, vet, staticcheck, golangci-lint, the race tests, actionlint and gitleaks are clean. Coverage is 85.8% against the 83.0% floor.
+- **Noted for the pipeline (P4)**: no CI step lints `docs/api/openapi.yaml`. It is checked by hand today (it parses, and each new path lists its responses).

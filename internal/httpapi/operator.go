@@ -37,6 +37,7 @@ type OperatorService interface {
 	ChangeCollectorStatus(ctx context.Context, p inventory.Principal, collectorID, status, reason string) (bool, error)
 	AssignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string, expiresAt *time.Time) (bool, error)
 	UnassignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string) (bool, error)
+	RetryProjection(ctx context.Context, p inventory.Principal, scanID string) error
 	RecordAudit(ctx context.Context, p inventory.Principal, action, target, outcome string) error
 
 	SessionService
@@ -90,6 +91,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("PUT /v1/collectors/{collectorId}/status", a.require(oidc.RoleOperator, "collector.status", a.changeCollectorStatus))
 	routes.Handle("PUT /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.set", a.assignCollector))
 	routes.Handle("DELETE /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.end", a.unassignCollector))
+	routes.Handle("POST /v1/scans/{scanId}/projection/retry", a.require(oidc.RoleOperator, "projection.retry", a.retryProjection))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
 		// The source budget bounds token verification work; the subject
@@ -344,7 +346,7 @@ func principal(p oidc.Principal) inventory.Principal {
 // so the target stays a bounded token.
 func auditTarget(r *http.Request) string {
 	var parts []string
-	for _, name := range []string{"collectorId", "assetId", "scopeId", "enrollmentId"} {
+	for _, name := range []string{"collectorId", "assetId", "scopeId", "enrollmentId", "scanId"} {
 		if v := r.PathValue(name); v != "" {
 			if !contracts.ValidUUID(v) {
 				v = "invalid"
@@ -519,6 +521,19 @@ func (a *operatorAPI) unassignCollector(w http.ResponseWriter, r *http.Request, 
 		assetID := r.PathValue("assetId")
 		replayed, err := a.svc.UnassignCollector(r.Context(), pr, r.PathValue("collectorId"), assetID)
 		return ack(assetID, replayed), err
+	})
+}
+
+// retryProjection queues a scan whose findings update used its last
+// attempt again. Like enrollment, the request has no body.
+func (a *operatorAPI) retryProjection(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, http.StatusBadRequest, "unexpected_body", id)
+		return
+	}
+	a.write(w, r, id, p, "projection.retry", http.StatusAccepted, func(pr inventory.Principal) (any, error) {
+		scanID := r.PathValue("scanId")
+		return ack(scanID, false), a.svc.RetryProjection(r.Context(), pr, scanID)
 	})
 }
 

@@ -29,6 +29,13 @@ export function Drawer({ title, onClose, children }: { title: ReactNode; onClose
       const first = items[0];
       const last = items[items.length - 1];
       if (!first || !last) return;
+      // Focus left the drawer, say because the control holding it was
+      // removed: bring it back rather than let Tab reach the page behind.
+      if (!panel.current.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey && (document.activeElement === first || document.activeElement === heading.current)) {
         e.preventDefault();
         last.focus();

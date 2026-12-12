@@ -10,6 +10,7 @@ import { OutcomeLine, saved, useAction, words } from "../useAction";
 import { AddHost, freshnessChoices } from "./AddHost";
 import { Enrollment } from "./Enrollment";
 import { NextStep } from "./HomeView";
+import { Confirm } from "../Confirm";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
@@ -62,7 +63,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
           )
         ) : (
           <>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th scope="col">Asset</th>
@@ -79,20 +80,24 @@ export function FleetView({ add = false }: { add?: boolean }) {
               <tbody>
                 {load.value.items.map((a) => (
                   <tr key={a.id}>
-                    <td>
-                      {a.displayHandle} <Id value={a.id} copy />
+                    <td data-label="Asset">
+                      <span>
+                        {a.displayHandle} <Id value={a.id} copy />
+                      </span>
                     </td>
-                    <td>{a.kind}</td>
-                    <td>
-                      {a.namespace} / {a.externalIdentity}
+                    <td data-label="Kind">{kindText[a.kind] ?? a.kind}</td>
+                    <td data-label="Identity">
+                      <span>
+                        {a.namespace} / {a.externalIdentity}
+                      </span>
                     </td>
-                    <td>
-                      <span className={`state state-${a.status}`}>{a.status}</span>
+                    <td data-label="Status">
+                      <span className={`state state-${a.status}`}>{assetStatusText[a.status] ?? a.status}</span>
                     </td>
-                    <td>
+                    <td data-label="Scopes">
                       <ScopeList asset={a} />
                     </td>
-                    <td>
+                    <td data-label="Collectors">
                       <CollectorList asset={a} />
                     </td>
                     <td className="row-actions">
@@ -125,6 +130,10 @@ export function FleetView({ add = false }: { add?: boolean }) {
     </section>
   );
 }
+
+const kindText: Record<string, string> = { host: "Host", repository: "Repository" };
+// The schema allows only these two; Coverage counts "expected" assets too.
+const assetStatusText: Record<string, string> = { expected: "Expected", retired: "Retired" };
 
 function ScopeList({ asset }: { asset: Asset }) {
   if (asset.scopes.length === 0) return <span className="muted">none</span>;
@@ -436,9 +445,14 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
               ) : (
                 "with no end"
               )}{" "}
-              <button type="button" disabled={outcome.busy} onClick={() => unassign(c.collectorId)} aria-label={`End assignment of ${c.collectorId}`}>
-                End assignment
-              </button>
+              <Confirm
+                label="End assignment"
+                ariaLabel={`End assignment of ${c.collectorId}`}
+                question={`Stop collector ${c.collectorId.slice(0, 8)} from scanning ${asset.displayHandle}? A scan it is sending now is refused.`}
+                action="End assignment"
+                disabled={outcome.busy}
+                onConfirm={() => void unassign(c.collectorId)}
+              />
             </li>
           ))}
         </ul>

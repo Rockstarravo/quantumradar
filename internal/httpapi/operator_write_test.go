@@ -19,11 +19,13 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type writeEnv struct {
 	store *inventory.Store
 	srv   *httptest.Server
+	pool  *pgxpool.Pool
 }
 
 func newWriteEnv(t *testing.T) *writeEnv {
@@ -45,7 +47,7 @@ func newWriteEnv(t *testing.T) *writeEnv {
 	}
 	srv := httptest.NewServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil), nil))
 	t.Cleanup(srv.Close)
-	return &writeEnv{store: store, srv: srv}
+	return &writeEnv{store: store, srv: srv, pool: pool}
 }
 
 func (e *writeEnv) do(t *testing.T, token, method, path, contentType, body string) reply {
@@ -281,3 +283,49 @@ func TestOperatorEnrollmentAndFleetWrites(t *testing.T) {
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func TestOperatorRetriesFailedProjection(t *testing.T) {
+	e := newWriteEnv(t)
+	const failed, done = "cccccccc-0000-4000-8000-0000000000f1", "cccccccc-0000-4000-8000-0000000000f2"
+	for _, job := range []struct{ key, state string }{{failed, "failed"}, {done, "done"}} {
+		if _, err := e.pool.Exec(context.Background(), `INSERT INTO job (id, kind, dedupe_key, state, attempts, next_attempt_at, created_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, 8, now(), now())`, inventory.ProjectJob, job.key, job.state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := func(scan string) string { return "/v1/scans/" + scan + "/projection/retry" }
+
+	expectError(t, e.do(t, "viewer", http.MethodPost, path(failed), "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "analyst", http.MethodPost, path(failed), "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.json(t, "operator", http.MethodPost, path(failed), "{}"), http.StatusBadRequest, "unexpected_body")
+	expectError(t, e.do(t, "operator", http.MethodPost, path(done), "", ""), http.StatusNotFound, "projection_not_failed")
+	expectError(t, e.do(t, "operator", http.MethodPost, path("not-a-uuid"), "", ""), http.StatusNotFound, "projection_not_failed")
+	expectAck(t, e.do(t, "operator", http.MethodPost, path(failed), "", ""), http.StatusAccepted, failed, false)
+	// A second retry finds nothing failed: the first already queued it.
+	expectError(t, e.do(t, "operator", http.MethodPost, path(failed), "", ""), http.StatusNotFound, "projection_not_failed")
+
+	var state string
+	var attempts int
+	if err := e.pool.QueryRow(context.Background(), `SELECT state, attempts FROM job WHERE dedupe_key = $1`, failed).Scan(&state, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending" || attempts != 0 {
+		t.Fatalf("retried job %s after %d attempts", state, attempts)
+	}
+
+	var got []string
+	for _, ev := range e.auditEvents(t, 10) {
+		got = append(got, ev["principalId"].(string)+" "+ev["action"].(string)+" "+ev["targetId"].(string)+" "+ev["outcome"].(string))
+	}
+	want := []string{
+		"operator:oidc:operator-1 projection.retry " + failed + " failed",
+		"operator:oidc:operator-1 projection.retry " + failed + " allowed",
+		"operator:oidc:operator-1 projection.retry invalid failed",
+		"operator:oidc:operator-1 projection.retry " + done + " failed",
+		"operator:oidc:analyst-1 projection.retry " + failed + " denied",
+		"operator:oidc:viewer-1 projection.retry " + failed + " denied",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("audit events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
