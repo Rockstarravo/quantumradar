@@ -88,7 +88,8 @@ a {
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+pre.code:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

@@ -336,7 +336,8 @@ function PolicyPreview({ folders }: { folders: Folder[] }) {
         </span>
         <CopyButton text={text} />
       </div>
-      <pre className="code" aria-label="policy.json">
+      {/* Focusable, so a keyboard can scroll a line wider than the screen. */}
+      <pre className="code" role="region" aria-label="policy.json" tabIndex={0}>
         {text}
       </pre>
     </div>

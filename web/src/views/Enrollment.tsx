@@ -161,8 +161,9 @@ export function Enrollment({
             <span>Run on the host</span>
             <CopyButton text={command} label="Copy command" disabled={!command} />
           </div>
+          {/* The command is focusable, so a keyboard can scroll a line wider than the screen. */}
           {command ? (
-            <pre className="code" aria-label="Install command">
+            <pre className="code" role="region" aria-label="Install command" tabIndex={0}>
               {command}
             </pre>
           ) : (

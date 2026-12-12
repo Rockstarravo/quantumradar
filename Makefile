@@ -10,12 +10,12 @@ LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 COMMANDS := server worker collector scanner
 ARCHES := amd64 arm64
 
-.PHONY: help tools lint web-lint test cover fuzz security sbom build web ci clean
+.PHONY: help tools lint web-lint test cover fuzz security sbom build web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
 	@echo "               actionlint, zizmor, shellcheck, hadolint (needs Docker), web-lint"
-	@echo "make web-lint  console: oxlint and Prettier"
+	@echo "make web-lint  console: oxlint and Prettier; Prettier on the browser tests"
 	@echo "make test      Go tests with the race detector, shuffled"
 	@echo "make cover     coverage across packages against .github/coverage-floor"
 	@echo "make fuzz      every fuzz target for FUZZ_SECONDS each (default 20)"
@@ -25,6 +25,9 @@ help:
 	@echo "make build     release binaries for linux amd64 and arm64 into .bin/dist"
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
 	@echo "make ci        all of the above"
+	@echo
+	@echo "make e2e        browser tests against a running quickstart (see e2e/README.md)"
+	@echo "make load-smoke one-minute load smoke; needs QR_DATABASE_URL to an empty database"
 
 tools: $(GO_TOOLS) $(LINT_TOOLS)
 
@@ -57,6 +60,7 @@ lint: tools web-lint
 
 web-lint:
 	cd web && npm ci --ignore-scripts && npm run lint && npm run format:check
+	cd e2e && npm ci --ignore-scripts && npm run format:check
 
 test:
 	go test -race -shuffle=on ./...
@@ -69,6 +73,13 @@ cover:
 FUZZ_SECONDS ?= 20
 fuzz:
 	scripts/ci/fuzz.sh $(FUZZ_SECONDS)
+
+e2e:
+	cd e2e && npm ci --ignore-scripts && npx playwright test
+
+load-smoke:
+	rm -rf $(BIN)/load-smoke
+	scripts/ci/load-smoke.sh $(BIN)/load-smoke
 
 security: tools $(BIN)/osv-scanner
 	$(BIN)/govulncheck ./...

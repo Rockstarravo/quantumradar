@@ -1,0 +1,56 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test as base, type Page } from "@playwright/test";
+import { stateDir } from "../state";
+
+export const passwordFile = () => `${stateDir}/admin-password`;
+
+export function savePassword(password: string) {
+  writeFileSync(passwordFile(), password, { mode: 0o600 });
+}
+
+// Signs in on Keycloak's page with the password the setup chose.
+export async function signInAtKeycloak(page: Page) {
+  await expect(page).toHaveURL(/^https:\/\/localhost:8843\//);
+  await page.getByLabel(/username/i).fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill(readFileSync(passwordFile(), "utf8"));
+  await page.getByRole("button", { name: /sign in/i }).click();
+}
+
+// Every test fails on a Content-Security-Policy violation or an uncaught
+// error in the page. Failed requests the test expects (a 401 after the
+// session ends) are not errors here.
+export const test = base.extend<{ problems: string[] }>({
+  problems: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+      page.on("console", (m) => {
+        if (m.type() === "error" && /Content.Security.Policy|Refused to/i.test(m.text())) problems.push(`CSP: ${m.text()}`);
+      });
+      await use(problems);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+export { expect };
+
+// WCAG 2.2 A and AA, the rules axe can check automatically.
+export async function expectAccessible(page: Page, include?: string) {
+  // Colors are measured once transitions (a drawer fading in) have ended or
+  // been cancelled. Endless ones, such as a waiting indicator, are left be.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
+  let axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
+  if (include) axe = axe.include(include);
+  const { violations } = await axe.analyze();
+  const summary = violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  expect(summary).toEqual([]);
+}

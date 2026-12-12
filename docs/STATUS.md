@@ -1390,3 +1390,31 @@ Work is on `ci-restructure`.
   - Fuzzing ran without failures: Parse for 30 s, Decoders for 60 s, display names for 30 s and cursors for 45 s, then the script across all six targets.
   - Semgrep, the SBOM, shellcheck, actionlint, zizmor and gitleaks are clean.
   - The console's 71 tests, typecheck, lint, format and CSP checks pass.
+
+## Pipeline step P6: browser tests, accessibility and a load smoke
+
+- **Browser tests** (`e2e/`, Stage 6; `make e2e`): Playwright drives the console in Chromium against the whole quickstart, with the real server, worker, Keycloak and demo collector. They replace `scripts/ci/quickstart_login.py`, which covered only the sign-in.
+  - The first administrator's first sign-in through Keycloak, including the forced password change.
+  - The demo findings arrive and open in a drawer, which takes focus and returns it on Escape.
+  - The Add a host wizard adds a host and issues an enrollment with an install command; the test then revokes the enrollment through the confirm step.
+  - Signing in from a deep link (`#/collectors`) returns to that page, and signing out works.
+  - Every test fails on a CSP violation or an uncaught page error.
+  - Each test runs on a desktop in light mode and on a phone in dark mode with reduced motion: 19 tests.
+- **Accessibility**: axe checks WCAG 2.2 A and AA on every page, the findings drawer and each wizard step. It runs once animations end, so a drawer fading in is not measured half-transparent.
+  - **Bug found and fixed**: on a phone, the install command and the `policy.json` preview scroll sideways but could not be reached by keyboard, so the end of the command could not be read without a mouse (WCAG 2.1.1). Both are now named regions that take focus and show the focus ring. The lint rule now allows exactly that pattern. A console test checks both, and removing either fix is caught.
+- **Load smoke** (Stage 6, new job; `make load-smoke`; `scripts/ci/load-smoke.sh`): 10 collectors upload 200 observations a second for one minute through the real server and worker, against the same gate as the full M3 run. The result goes to the job summary.
+  - This catches a change that breaks or badly slows the upload path. It is not the capacity test.
+  - A local run here passed: 200 of 200 observations a second, acknowledgement p95 9.6 ms (gate 500 ms), projection lag p95 193 ms (gate 60 s), no failed scans, no duplicates.
+- **Security of the tests**:
+  - **Certificates are verified, not skipped.** Node checks each server's certificate against the quickstart's root. Chromium then accepts only those verified keys. Nothing goes into a system trust store.
+  - **The changed admin password and the signed-in browser state** are written owner-only to a private folder (`RUNNER_TEMP` in CI). The session cookie is read only inside the page, so it never reaches a log.
+  - **Traces, screenshots and videos are off.** Playwright's failure snapshot can include an enrollment authorization, so results stay in that private folder and are never uploaded.
+- **Licenses**: `@axe-core/playwright` and `axe-core` are MPL-2.0. They are test tooling in their own lockfile and are never shipped, so the allowlist for shipped code does not apply to them, as with Semgrep. OSV-Scanner's tools scan now also covers `e2e/package-lock.json` and Semgrep's requirements. The `e2e` files are checked by Prettier in Stage 1.
+- **Checks run**:
+  - The quickstart was built and started from scratch here. All 19 browser tests passed twice: once on a fresh start, and once more against the same quickstart, which signs in with the kept password.
+  - Probes confirmed the safety nets fail when they should: an injected inline script failed on CSP, and an unlabelled input failed on axe.
+  - The load smoke passed. A failing report renders its reasons, and a reused work folder is refused.
+  - The console's 71 tests, typecheck, lint, format, build and CSP check pass.
+  - actionlint, zizmor, shellcheck, Semgrep and gitleaks are clean.
+  - OSV could not reach its database from this sandbox, which blocks that host. It did parse both new lockfiles, and CI does the lookup.
+- **Sandbox note**: in this sandbox, images were built from a scratch copy of the Dockerfile that trusts the sandbox's network proxy and skips `apt-get`, which cannot reach Debian's mirrors here. The repository's Dockerfile is unchanged, and CI builds with it.

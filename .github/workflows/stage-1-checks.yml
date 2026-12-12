@@ -60,17 +60,21 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      # The lockfile pins every package; install scripts never run.
-      - name: Install from the lockfile
-        working-directory: web
-        run: npm ci --ignore-scripts
+          cache-dependency-path: |
+            web/package-lock.json
+            e2e/package-lock.json
+      # The lockfiles pin every package; install scripts never run.
+      - name: Install from the lockfiles
+        run: |
+          npm ci --ignore-scripts --prefix web
+          npm ci --ignore-scripts --prefix e2e
       - name: oxlint (correctness, suspicious, React hooks, accessibility)
         working-directory: web
         run: npm run lint
       - name: Prettier
-        working-directory: web
-        run: npm run format:check
+        run: |
+          npm run format:check --prefix web
+          npm run format:check --prefix e2e
 
   secrets:
     name: 1 · Lint · Secrets in history

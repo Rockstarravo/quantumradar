@@ -1066,6 +1066,7 @@ group("fleet", () => {
     // and the policy the host needs is shown as it changes.
     const policy = () => JSON.parse(screen.getByLabelText("policy.json").textContent ?? "") as unknown;
     expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] } } });
+    expect(screen.getByRole("region", { name: "policy.json" }).tabIndex).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Add /var/lib/dpkg" }));
     expect(screen.queryByRole("button", { name: "Add /var/lib/dpkg" })).toBeNull();
     expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] }, dpkg: { root: "/var/lib/dpkg", exclude: [] } } });
@@ -1143,6 +1144,9 @@ group("fleet", () => {
     // 5. Install: a command with the server's settings and the chosen folders, and an enrollment for this host.
     expect(step()).toBe("Install the collector");
     const command = await screen.findByLabelText("Install command");
+    // A command wider than a phone's screen scrolls; a keyboard can reach it.
+    expect(screen.getByRole("region", { name: "Install command" })).toBe(command);
+    expect(command.tabIndex).toBe(0);
     expect(command.textContent).toContain("cat > quantumradar-ca.pem <<'QUANTUMRADAR_CA_END'\n" + testCA + "QUANTUMRADAR_CA_END\n");
     expect(command.textContent).toMatch(
       /sudo sh collector-install\.sh --server qr\.example --ca quantumradar-ca\.pem --ask-authorization --version v1\.2\.3 --selector etc=\/etc --selector dpkg=\/var\/lib\/dpkg$/,
