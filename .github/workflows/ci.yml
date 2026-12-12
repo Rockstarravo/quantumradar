@@ -24,6 +24,7 @@ jobs:
     uses: ./.github/workflows/stage-1-checks.yml
     permissions:
       contents: read
+      pull-requests: read
   test:
     name: Stage 2
     uses: ./.github/workflows/stage-2-test.yml

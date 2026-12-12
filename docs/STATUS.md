@@ -1143,4 +1143,15 @@ Work is on `ci-restructure`.
     - gitleaks: a GitHub token in a staged file, reported redacted;
     - oxlint: a hook called conditionally, and a label with no text.
   - OSV-Scanner could not reach its advisory and license services from the build sandbox. The new npm packages are all MIT in the lockfile; CI's stage 3 checks them.
-- **Still planned for step 5**: Conventional Commit PR titles, a PR template and CODEOWNERS, in a separate small PR.
+- **Rest of step 5**: Conventional Commit PR titles, a PR template and CODEOWNERS, in the follow-up below.
+
+## Stage 1 fast checks (plan step 5, second part)
+
+- **Pull request title**: a stage 1 job checks the title against Conventional Commits with `scripts/ci/pr-title.sh`.
+  - It reads the title from the API when it runs, not from the event, so re-running the job after a rename checks the new title. Event payloads keep the old one.
+  - It runs on pull requests only and is skipped on `main`; a skipped job does not fail the aggregate check.
+  - The `CI` workflow grants stage 1 `pull-requests: read` for it.
+  - **Decision**: titles are not checked again on each edit. That would need the `edited` event, which would rerun the whole CI whenever the description changes. A rename is fixed by re-running the job.
+- **PR template**: what, why, how it was verified, and a checklist for STATUS, secrets, dependencies and docs.
+- **CODEOWNERS**: the maintainer owns everything. CI, supply-chain and security-sensitive paths are listed on their own.
+- **Verified**: the script accepted and refused 11 titles as expected, including a scope with a hyphen, `!`, exactly 100 and 101 characters, a newline, a capitalised scope, a missing space and trailing space. shellcheck, actionlint and zizmor pass.

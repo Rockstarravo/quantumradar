@@ -31,6 +31,7 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 | 1 · Lint · Console | `oxlint` (correctness, suspicious code, React hooks, accessibility; see `web/.oxlintrc.json`) and Prettier | Console bugs and inconsistent formatting | `make web-lint` |
 | 1 · Lint · Secrets in history | `gitleaks` over the whole git history, with findings redacted in the log | A credential committed and then removed is still in git | `make lint` |
 | 1 · Lint · Workflows, scripts and Dockerfile | `actionlint` on every workflow (with shellcheck on each `run:` step), `zizmor` (workflow security: injection, permissions, pinning, credential persistence), `shellcheck` on `scripts/` and `deploy/`, `hadolint` on the Dockerfile | Broken or unsafe workflow, shell and image code | `make lint` |
+| 1 · Lint · Pull request title | The title follows Conventional Commits, `type(scope): summary`, at most 100 characters; read from the pull request when the job runs, so a re-run checks a renamed title | The title becomes the merge commit's description | `scripts/ci/pr-title.sh "feat(console): …"` |
 | 2 · Test · Go (amd64), (arm64) | The whole Go test suite with the race detector, shuffled, three times, against PostgreSQL 16 and JDK 21, on native runners | Correctness on both supported architectures; the collector's seccomp sandbox differs per architecture | `make test` |
 | 2 · Test · Coverage floor | Statement coverage across all packages against `.github/coverage-floor` | Coverage may only rise; raise the floor when it does | `make cover` |
 | 2 · Test · Collector resource profile (arm64) | Scans a benchmark tree under a 2-CPU, 4 GiB cgroup | The collector's resource budget on a small host | see `testdata/host/resource_benchmark.py` |
@@ -74,3 +75,9 @@ A finding is fixed, or suppressed where it occurs with `//nolint:<linter> // rea
 ## Adding a dependency
 
 Any new Go module or npm package must pass the license allowlist and have no known vulnerability. If a dependency cannot meet that, record the decision in `docs/STATUS.md` before adding it.
+
+## Pull requests
+
+- One slice per pull request. The template asks what changed, why, and how it was verified.
+- Titles follow Conventional Commits: `feat`, `fix`, `docs`, `ci`, `build`, `chore`, `refactor`, `perf`, `test`, `revert`, `style`, `deps` or `security`, an optional lowercase scope, and `!` for a breaking change.
+- `.github/CODEOWNERS` requests the maintainer's review on every change. CI, supply-chain and security-sensitive paths are listed separately.
