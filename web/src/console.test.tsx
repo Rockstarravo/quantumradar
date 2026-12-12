@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
-import { summarize } from "./views/FindingsView";
+import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
@@ -191,53 +191,231 @@ group("console", () => {
     expect(screen.getByText("never")).toBeTruthy();
   });
 
-  it("pages through findings with the server's cursors", async () => {
+  const finding = (n: number, over: Record<string, unknown> = {}) => ({
+    assetId: "11111111-1111-4111-8111-111111111111",
+    scopeId: "22222222-2222-4222-8222-222222222222",
+    fingerprint: `${n}`.repeat(64),
+    state: "confirmed_removed",
+    lastSeen: "2026-12-09T12:00:00Z",
+    observationId: null,
+    detector: "go-stdlib",
+    evidenceType: "static_call",
+    artifactKind: "source",
+    identity: "RSA",
+    firstSeen: "2026-12-01T12:00:00Z",
+    assetName: "web-01",
+    concerns: n === 1 ? ["weak_key"] : [],
+    evidence:
+      n === 1
+        ? {
+            detectorVersion: "1",
+            source: "git",
+            confidence: "high",
+            line: 42,
+            algorithm: "RSA",
+            purpose: null,
+            keyBits: 1024,
+            curve: null,
+            library: "crypto/rsa",
+            libraryVersion: null,
+            observedAt: "2026-12-09T12:00:00Z",
+          }
+        : null,
+    ...over,
+  });
+  const summary = {
+    total: 12,
+    new: 3,
+    changed: 1,
+    stale: 2,
+    weakKeys: 4,
+    legacyAlgorithms: 1,
+    byAlgorithm: [
+      { key: "RSA", count: 7 },
+      { key: "EC", count: 5 },
+    ],
+    byAsset: [{ key: "11111111-1111-4111-8111-111111111111", name: "web-01", count: 12 }],
+    asOf: "2026-12-09T12:00:00Z",
+  };
+  const findingsQuery = () =>
+    requests
+      .filter((r) => r.url.startsWith("/v1/findings?"))
+      .map((r) => new URLSearchParams(r.url.split("?")[1]))
+      .at(-1);
+
+  it("pages through findings with the server's cursors, in plain words", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
-    const finding = (n: number) => ({
-      assetId: "11111111-1111-4111-8111-111111111111",
-      scopeId: "22222222-2222-4222-8222-222222222222",
-      fingerprint: `${n}`.repeat(64),
-      state: "confirmed_removed",
-      lastSeen: "2026-12-09T12:00:00Z",
-      observationId: null,
-      detector: "go-stdlib",
-      evidenceType: "static_call",
-      artifactKind: "source_file",
-      identity: "RSA",
-      firstSeen: "2026-12-01T12:00:00Z",
-      evidence:
-        n === 1
-          ? {
-              detectorVersion: "1",
-              source: "git",
-              confidence: "high",
-              line: 42,
-              algorithm: "RSA",
-              purpose: null,
-              keyBits: 2048,
-              curve: null,
-              library: "crypto/rsa",
-              libraryVersion: null,
-              observedAt: "2026-12-09T12:00:00Z",
-            }
-          : null,
-    });
+    replies["/v1/findings/summary"] = json(200, summary);
     replies["/v1/findings"] = (url: string) =>
       url.includes("cursor=c2") ? json(200, { items: [finding(2)], nextCursor: null }) : json(200, { items: [finding(1)], nextCursor: "c2" });
     window.location.hash = "#/findings";
     render(<App />);
     await screen.findByText("Page 1");
-    expect(screen.getByText("confirmed removed")).toBeTruthy();
-    expect(screen.getByText("RSA · 2048-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
-    expect(screen.getByText(/source_file · go-stdlib · RSA/)).toBeTruthy();
-    expect(document.querySelector('time[datetime="2026-12-01T12:00:00Z"]')).toBeTruthy();
+    expect(within(screen.getByRole("table")).getByText("Removed")).toBeTruthy();
+    expect(screen.getByText("RSA · 1024-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
+    expect(screen.getByText("Source code · RSA")).toBeTruthy();
+    expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
+    // Current findings, by host name, are the default.
+    expect(findingsQuery()?.toString()).toBe("limit=50&sort=asset&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
     expect(screen.getByText("no longer kept")).toBeTruthy();
+    expect(screen.getByText("none")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true));
-    expect(requests.some((r) => r.url === "/v1/findings?cursor=c2&limit=50")).toBe(true);
+    expect(findingsQuery()?.get("cursor")).toBe("c2");
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
     await screen.findByText("Page 1");
+  });
+
+  it("narrows findings from the summary cards, the filters and the address", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: "c2" });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const weak = await screen.findByRole("button", { name: /4\s*Weak keys/ });
+    expect(weak.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(weak);
+    await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("weak_key"));
+    expect(weak.getAttribute("aria-pressed")).toBe("true");
+    expect(window.location.hash).toBe("#/findings?concern=weak_key");
+
+    // Moving to the next page, then changing a filter, starts again at page 1.
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await screen.findByText("Page 2");
+    fireEvent.click(screen.getByRole("button", { name: "EC · 5" }));
+    await screen.findByText("Page 1");
+    await waitFor(() => expect(findingsQuery()?.get("algorithm")).toBe("EC"));
+    expect(findingsQuery()?.has("cursor")).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: summary.byAsset[0]!.key } });
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "recent" } });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "" } });
+    await waitFor(() => expect(findingsQuery()?.get("sort")).toBe("recent"));
+    const q = findingsQuery()!;
+    expect(q.get("assetId")).toBe(summary.byAsset[0]!.key);
+    expect(q.has("state")).toBe(false);
+    expect(window.location.hash).toBe(`#/findings?sort=recent&state=&assetId=${summary.byAsset[0]!.key}&algorithm=EC&concern=weak_key`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=recent"));
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+
+    // A link from elsewhere replaces the filters.
+    act(() => {
+      window.location.hash = "#/findings?concern=legacy_algorithm";
+    });
+    await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("legacy_algorithm"));
+    expect(findingsQuery()?.get("sort")).toBe("asset");
+    expect((screen.getByLabelText("Concern") as HTMLSelectElement).value).toBe("legacy_algorithm");
+  });
+
+  it("searches once typing pauses", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+      replies["/v1/findings/summary"] = json(200, summary);
+      replies["/v1/findings"] = (url: string) =>
+        url.includes("q=") ? json(200, { items: [finding(1)], nextCursor: "c2" }) : json(200, { items: [], nextCursor: null });
+      window.location.hash = "#/findings";
+      render(<App />);
+      const box = await screen.findByLabelText("Search");
+      await screen.findByText(/No findings yet/);
+      const before = requests.length;
+      fireEvent.change(box, { target: { value: "op" } });
+      fireEvent.change(box, { target: { value: "openssl " } });
+      act(() => vi.advanceTimersByTime(searchDelayMs - 1));
+      expect(requests.length).toBe(before);
+      act(() => vi.advanceTimersByTime(1));
+      await waitFor(() => expect(findingsQuery()?.get("q")).toBe("openssl"));
+      expect(requests.filter((r) => r.url.startsWith("/v1/findings?")).length).toBe(2);
+      // What was typed stays as typed, trailing space and all.
+      expect((box as HTMLInputElement).value).toBe("openssl ");
+      // Paging a search is not undone by the search box.
+      fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+      await screen.findByText("Page 2");
+      act(() => vi.advanceTimersByTime(searchDelayMs * 3));
+      expect(screen.getByText("Page 2")).toBeTruthy();
+      // A search that finds nothing says so, rather than pointing to setup.
+      fireEvent.change(box, { target: { value: "nothing-here" } });
+      replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+      act(() => vi.advanceTimersByTime(searchDelayMs));
+      expect(await screen.findByText("No findings match these filters.")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens a link's filters, and ignores what it does not know", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(500, { code: "unavailable", requestId: "r1" });
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    window.location.hash = "#/findings?concern=legacy_algorithm&sort=bogus&x=1&q=" + "a".repeat(150);
+    render(<App />);
+    await screen.findByText("No findings match these filters.");
+    const q = findingsQuery()!;
+    expect(q.get("concern")).toBe("legacy_algorithm");
+    expect(q.get("sort")).toBe("asset");
+    expect(q.has("x")).toBe(false);
+    expect(q.get("q")).toHaveLength(100);
+    // The summary failing leaves the list usable, with a retry.
+    expect(screen.getByRole("alert").textContent).toMatch(/unavailable/);
+    expect(filtersFrom("state=").state).toBe("");
+    expect(queryOf(filtersFrom(""))).toBe("");
+  });
+
+  it("shows a finding's details in a drawer that keeps and returns focus", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1, { observationId: "33333333-3333-4333-8333-333333333333" })], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const opener = await screen.findByRole("button", { name: "Details: Source code on web-01" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Source code on web-01" });
+    expect(document.activeElement?.textContent).toBe("Source code on web-01");
+    const d = within(dialog);
+    expect(d.getByText("1024 bits")).toBeTruthy();
+    expect(d.getByText("a Git repository")).toBeTruthy();
+    expect(d.getByText("Go crypto calls (go-stdlib version 1)")).toBeTruthy();
+    expect(d.getByText("1".repeat(64))).toBeTruthy();
+    expect(d.getByText(/under 2048 bits/)).toBeTruthy();
+    // Tab stays inside: from the last control back to the first.
+    const buttons = d.getAllByRole("button");
+    buttons.at(-1)!.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(buttons.at(-1));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    // Close, and a click on the backdrop, close it too.
+    fireEvent.click(opener);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(opener);
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    fireEvent.mouseDown(document.querySelector(".drawer-backdrop")!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("explains when a finding's evidence is gone", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(2, { detector: "made-up", artifactKind: "thing", state: "odd" })], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: thing on web-01" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByText(/Retention has removed/)).toBeTruthy();
+    // Unknown codes are shown as they are.
+    expect(d.getByText("made-up (made-up)")).toBeTruthy();
+    expect(d.getByText("odd")).toBeTruthy();
   });
 
   it("checks a scan ID before asking the server, and shows unknown counts as unknown", async () => {

@@ -1,55 +1,221 @@
-import { api, type FindingEvidence } from "../api";
-import { Id, Status, Time } from "../Status";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { api, type Finding, type FindingEvidence, type FindingFilters, type FindingSummary } from "../api";
+import { CopyButton } from "../CopyButton";
+import { Drawer } from "../Drawer";
+import { concernHelp, concernLabel, detectorLabel, kindLabel, stateLabel } from "../labels";
+import { Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
 
-export function FindingsView() {
+// searchDelayMs waits for typing to pause before searching.
+export const searchDelayMs = 300;
+
+const defaults: FindingFilters = { sort: "asset", state: "current", assetId: "", algorithm: "", concern: "", q: "" };
+const sorts = ["asset", "recent", "oldest"] as const;
+
+// filtersFrom reads the filters from the fragment's query, so a link can
+// open the list already narrowed. Unknown parameters are ignored; values
+// the server refuses come back as an error to retry or clear.
+export function filtersFrom(query: string): FindingFilters {
+  const p = new URLSearchParams(query);
+  const sort = p.get("sort") ?? "";
+  return {
+    sort: (sorts as readonly string[]).includes(sort) ? (sort as FindingFilters["sort"]) : defaults.sort,
+    state: p.has("state") ? (p.get("state") ?? "") : defaults.state,
+    assetId: p.get("assetId") ?? "",
+    algorithm: p.get("algorithm") ?? "",
+    concern: p.get("concern") ?? "",
+    q: (p.get("q") ?? "").slice(0, 100),
+  };
+}
+
+// queryOf writes the filters that differ from the defaults.
+export function queryOf(f: FindingFilters): string {
+  const p = new URLSearchParams();
+  for (const k of Object.keys(defaults) as (keyof FindingFilters)[]) {
+    if (f[k] !== defaults[k]) p.set(k, f[k]);
+  }
+  return p.toString();
+}
+
+export function FindingsView({ query = "" }: { query?: string }) {
+  const [filters, setFilters] = useState(() => filtersFrom(query));
+  const [typed, setTyped] = useState(filters.q);
+  const [open, setOpen] = useState<Finding | null>(null);
   const pager = usePager();
-  const [load, retry] = useLoad(() => api.findings(pager.cursor), `findings:${pager.cursor ?? ""}`);
+  const key = queryOf(filters);
+  const [summary, retrySummary] = useLoad(api.findingSummary, "summary");
+
+  const [load, retry] = useLoad(() => api.findings(filters, pager.cursor), `findings:${key}:${pager.cursor ?? ""}`);
+
+  // Keep the filters in the address, without a new history entry, so a
+  // reload or a shared link shows the same list. A change of address this
+  // view did not write (a link from elsewhere, or one typed in) replaces the
+  // filters.
+  const written = useRef(window.location.hash);
+  const reset = pager.reset;
+  useEffect(() => {
+    const hash = key ? `#/findings?${key}` : "#/findings";
+    written.current = hash;
+    if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+  }, [key]);
+  useEffect(() => {
+    const onChange = () => {
+      const hash = window.location.hash;
+      if (hash === written.current || !/^#\/?findings(\?|$)/.test(hash)) return;
+      written.current = hash;
+      const next = filtersFrom(hash.split("?")[1] ?? "");
+      setFilters(next);
+      setTyped(next.q);
+      reset();
+    };
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, [reset]);
+
+  // Search once typing pauses.
+  useEffect(() => {
+    const q = typed.trim();
+    if (q === filters.q) return;
+    const t = window.setTimeout(() => change({ q }), searchDelayMs);
+    return () => window.clearTimeout(t);
+  });
+
+  function change(next: Partial<FindingFilters>) {
+    setFilters((f) => ({ ...f, ...next }));
+    pager.reset();
+  }
+  const narrowed = key !== "" && key !== "sort=recent" && key !== "sort=oldest";
+
   return (
     <section aria-labelledby="findings-title">
       <h1 id="findings-title">Findings</h1>
+      <Status load={summary} retry={retrySummary} />
+      {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
+
+      <div className="filters" role="search">
+        <label>
+          Search
+          <input type="search" value={typed} maxLength={100} placeholder="Host, algorithm, library…" onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <label>
+          Show
+          <select value={filters.state} onChange={(e) => change({ state: e.target.value })}>
+            <option value="current">Current</option>
+            <option value="new">New</option>
+            <option value="changed">Changed</option>
+            <option value="stale">Not seen recently</option>
+            <option value="confirmed_removed">Removed</option>
+            <option value="">Everything</option>
+          </select>
+        </label>
+        <label>
+          Concern
+          <select value={filters.concern} onChange={(e) => change({ concern: e.target.value })}>
+            <option value="">Any</option>
+            <option value="weak_key">{concernLabel("weak_key")}</option>
+            <option value="legacy_algorithm">{concernLabel("legacy_algorithm")}</option>
+          </select>
+        </label>
+        <label>
+          Host
+          <select value={filters.assetId} onChange={(e) => change({ assetId: e.target.value })}>
+            <option value="">All hosts</option>
+            {summary.state === "ok" &&
+              summary.value.byAsset.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.name || a.key}
+                </option>
+              ))}
+            {filters.assetId && !(summary.state === "ok" && summary.value.byAsset.some((a) => a.key === filters.assetId)) && (
+              <option value={filters.assetId}>The chosen host</option>
+            )}
+          </select>
+        </label>
+        <label>
+          Algorithm
+          <select value={filters.algorithm.toUpperCase()} onChange={(e) => change({ algorithm: e.target.value })}>
+            <option value="">Any</option>
+            {summary.state === "ok" &&
+              summary.value.byAlgorithm.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.key}
+                </option>
+              ))}
+            {filters.algorithm && !(summary.state === "ok" && summary.value.byAlgorithm.some((a) => a.key === filters.algorithm.toUpperCase())) && (
+              <option value={filters.algorithm.toUpperCase()}>{filters.algorithm}</option>
+            )}
+          </select>
+        </label>
+        <label>
+          Sort by
+          <select value={filters.sort} onChange={(e) => change({ sort: e.target.value as FindingFilters["sort"] })}>
+            <option value="asset">Host name</option>
+            <option value="recent">Recently seen</option>
+            <option value="oldest">First found</option>
+          </select>
+        </label>
+        {narrowed && (
+          <button
+            type="button"
+            onClick={() => {
+              setTyped("");
+              change({ ...defaults, sort: filters.sort });
+            }}
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
-          <NextStep message="No findings yet. They appear after a collector's first scan." href="#/home" action="See what is left to set up" />
+          narrowed ? (
+            <p className="empty muted">No findings match these filters.</p>
+          ) : (
+            <NextStep message="No findings yet. They appear after a collector's first scan." href="#/home" action="See what is left to set up" />
+          )
         ) : (
           <>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
-                  <th scope="col">Asset</th>
-                  <th scope="col">Scope</th>
-                  <th scope="col">Finding</th>
-                  <th scope="col">Evidence</th>
+                  <th scope="col">Host</th>
+                  <th scope="col">What was found</th>
+                  <th scope="col">Details</th>
+                  <th scope="col">Concerns</th>
+                  {/* Milestone 4 adds a quantum risk column here. */}
                   <th scope="col">State</th>
-                  <th scope="col">First seen</th>
                   <th scope="col">Last seen</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Open</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {load.value.items.map((f) => (
                   <tr key={`${f.assetId}/${f.scopeId}/${f.fingerprint}`}>
-                    <td>
-                      <Id value={f.assetId} />
+                    <td data-label="Host">{f.assetName}</td>
+                    <td data-label="What was found">
+                      {kindLabel(f.artifactKind)}
+                      {f.identity && <> · {f.identity}</>}
                     </td>
-                    <td>
-                      <Id value={f.scopeId} />
+                    <td data-label="Details">{f.evidence ? summarize(f.evidence) : <span className="muted">no longer kept</span>}</td>
+                    <td data-label="Concerns">
+                      <Concerns concerns={f.concerns} />
                     </td>
-                    <td>
-                      {f.artifactKind} · {f.detector}
-                      {f.identity && <> · {f.identity}</>} <Id value={f.fingerprint} />
+                    <td data-label="State">
+                      <span className={`state state-${f.state}`}>{stateLabel(f.state)}</span>
                     </td>
-                    <td>{f.evidence ? summarize(f.evidence) : <span className="muted">no longer kept</span>}</td>
-                    <td>
-                      <span className={`state state-${f.state}`}>{f.state.replace("_", " ")}</span>
-                    </td>
-                    <td>
-                      <Time value={f.firstSeen} />
-                    </td>
-                    <td>
+                    <td data-label="Last seen">
                       <Time value={f.lastSeen} />
+                    </td>
+                    <td>
+                      <button type="button" onClick={() => setOpen(f)} aria-label={`Details: ${kindLabel(f.artifactKind)} on ${f.assetName}`}>
+                        Details
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -66,7 +232,129 @@ export function FindingsView() {
             </nav>
           </>
         ))}
+      {open && <FindingDetails finding={open} onClose={() => setOpen(null)} />}
     </section>
+  );
+}
+
+function Summary({ summary, filters, change }: { summary: FindingSummary; filters: FindingFilters; change: (f: Partial<FindingFilters>) => void }) {
+  const card = (label: string, count: number, next: Partial<FindingFilters>, help?: string) => {
+    const pressed = Object.entries(next).every(([k, v]) => filters[k as keyof FindingFilters] === v);
+    return (
+      <button type="button" className="card" aria-pressed={pressed} title={help} onClick={() => change(next)}>
+        <strong>{count.toLocaleString()}</strong>
+        <span>{label}</span>
+      </button>
+    );
+  };
+  return (
+    <>
+      <div className="cards">
+        {card("Current findings", summary.total, { state: "current", concern: "" })}
+        {card("Weak keys", summary.weakKeys, { state: "current", concern: "weak_key" }, concernHelp.weak_key)}
+        {card("Legacy algorithms", summary.legacyAlgorithms, { state: "current", concern: "legacy_algorithm" }, concernHelp.legacy_algorithm)}
+        {card("New", summary.new, { state: "new", concern: "" })}
+        {card("Not seen recently", summary.stale, { state: "stale", concern: "" })}
+      </div>
+      {(summary.byAlgorithm.length > 0 || summary.byAsset.length > 0) && (
+        <div className="breakdowns">
+          {summary.byAlgorithm.length > 0 && (
+            <div>
+              <span className="muted">By algorithm</span>
+              <ul>
+                {summary.byAlgorithm.map((a) => (
+                  <li key={a.key}>
+                    <button type="button" aria-pressed={filters.algorithm.toUpperCase() === a.key} onClick={() => change({ algorithm: a.key })}>
+                      {a.key} · {a.count.toLocaleString()}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {summary.byAsset.length > 0 && (
+            <div>
+              <span className="muted">By host</span>
+              <ul>
+                {summary.byAsset.map((a) => (
+                  <li key={a.key}>
+                    <button type="button" aria-pressed={filters.assetId === a.key} onClick={() => change({ assetId: a.key })}>
+                      {a.name || a.key} · {a.count.toLocaleString()}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Concerns({ concerns }: { concerns: string[] }) {
+  if (concerns.length === 0) return <span className="muted">none</span>;
+  return (
+    <span>
+      {concerns.map((c) => (
+        <span key={c} className={`concern concern-${c}`} title={concernHelp[c]}>
+          {concernLabel(c)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: () => void }) {
+  const e = f.evidence;
+  const row = (label: string, value: ReactNode) =>
+    value === null || value === undefined || value === "" ? null : (
+      <Fragment key={label}>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+      </Fragment>
+    );
+  return (
+    <Drawer title={`${kindLabel(f.artifactKind)} on ${f.assetName}`} onClose={onClose}>
+      <dl>
+        {row("Host", f.assetName)}
+        {row("What", kindLabel(f.artifactKind) + (f.identity ? ` · ${f.identity}` : ""))}
+        {row("State", stateLabel(f.state))}
+        {row("Concerns", <Concerns concerns={f.concerns} />)}
+        {f.concerns.map((c) => row(concernLabel(c), concernHelp[c]))}
+        {row("First found", <Time value={f.firstSeen} />)}
+        {row("Last seen", <Time value={f.lastSeen} />)}
+        {row("Found by", `${detectorLabel(f.detector)} (${f.detector}${e ? ` version ${e.detectorVersion}` : ""})`)}
+      </dl>
+      <h3>Latest evidence</h3>
+      {e ? (
+        <dl>
+          {row("Algorithm", e.algorithm)}
+          {row("Key size", e.keyBits !== null ? `${e.keyBits} bits` : null)}
+          {row("Curve", e.curve)}
+          {row("Purpose", e.purpose)}
+          {row("Library", e.library !== null ? (e.libraryVersion !== null ? `${e.library} ${e.libraryVersion}` : e.library) : null)}
+          {row("Line", e.line)}
+          {row("Confidence", e.confidence)}
+          {row("Seen in", e.source === "git" ? "a Git repository" : e.source === "host" ? "a host's files" : e.source)}
+          {row("Observed", <Time value={e.observedAt} />)}
+        </dl>
+      ) : (
+        <p className="muted">Retention has removed this finding's evidence. It comes back with the next scan that sees it.</p>
+      )}
+      <h3>Identifiers</h3>
+      <dl>
+        {row(
+          "Fingerprint",
+          <>
+            <code className="id">{f.fingerprint}</code> <CopyButton text={f.fingerprint} label="Copy fingerprint" />
+          </>,
+        )}
+        {row("Scope", <code className="id">{f.scopeId}</code>)}
+        {row("Host ID", <code className="id">{f.assetId}</code>)}
+        {row("Observation", f.observationId && <code className="id">{f.observationId}</code>)}
+      </dl>
+    </Drawer>
   );
 }
 

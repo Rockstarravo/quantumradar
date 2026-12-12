@@ -682,6 +682,7 @@ paths:
       parameters:
       - name: cursor
         in: query
+        description: A cursor from a previous page of the same sort order.
         schema:
           type: string
           maxLength: 512
@@ -692,6 +693,63 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+      - name: sort
+        in: query
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first.
+        schema:
+          type: string
+          enum: [asset, recent, oldest]
+          default: asset
+      - name: state
+        in: query
+        description: current is new, changed or present. Omit for every state.
+        schema:
+          type: string
+          enum: [current, new, changed, present, stale, confirmed_removed]
+      - name: assetId
+        in: query
+        schema: *id001
+      - name: algorithm
+        in: query
+        description: The latest evidence's algorithm, matched without regard to case.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_.:-]{1,96}$
+      - name: concern
+        in: query
+        schema:
+          type: string
+          enum: [weak_key, legacy_algorithm]
+      - name: q
+        in: query
+        description: Plain text, without wildcards, found in the host name, algorithm, curve, library, detector, identity or artifact kind, without regard to case.
+        schema:
+          type: string
+          maxLength: 100
+  /v1/findings/summary:
+    get:
+      operationId: summarizeFindings
+      summary: Counts of current findings, by concern, algorithm and host
+      security:
+      - operatorOIDC: []
+      x-minimum-role: viewer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/observations/{observationId}:
     get:
       operationId: getObservation
@@ -1786,6 +1844,8 @@ components:
       - artifactKind
       - identity
       - firstSeen
+      - assetName
+      - concerns
       - evidence
       properties:
         assetId: *id001
@@ -1820,6 +1880,17 @@ components:
             maxLength: 96
           - type: 'null'
         firstSeen: *id003
+        assetName:
+          description: The asset's display handle.
+          type: string
+          maxLength: 96
+        concerns:
+          description: What the latest evidence raises. weak_key is an RSA, DSA or Diffie-Hellman key under 2048 bits or an elliptic-curve key under 224 bits; legacy_algorithm is MD5, SHA-1, DES, triple DES, RC2 or RC4. Empty when nothing is raised or the evidence is gone.
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            enum: [weak_key, legacy_algorithm]
         evidence:
           description: The finding's most recent observation, or null once retention has removed it.
           oneOf:
@@ -2241,6 +2312,43 @@ components:
           type: integer
           minimum: 0
           maximum: 100000000
+    SummaryCount:
+      type: object
+      additionalProperties: false
+      required: [key, count]
+      properties:
+        key:
+          description: The algorithm, upper case, or the asset ID.
+          type: string
+          maxLength: 96
+        name:
+          description: The asset's display handle, for host buckets.
+          type: string
+          maxLength: 96
+        count:
+          type: integer
+          minimum: 0
+    FindingSummary:
+      type: object
+      additionalProperties: false
+      description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, asOf]
+      properties:
+        total: {type: integer, minimum: 0}
+        new: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        stale: {type: integer, minimum: 0}
+        weakKeys: {type: integer, minimum: 0}
+        legacyAlgorithms: {type: integer, minimum: 0}
+        byAlgorithm:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byAsset:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        asOf: *id003
     FindingPage:
       type: object
       additionalProperties: false

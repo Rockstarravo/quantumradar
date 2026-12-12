@@ -25,10 +25,18 @@ const routes: Route[] = [
 ];
 
 // The route lives in the fragment, so the server only ever serves the page
-// itself and the console needs no server-side routes.
-function currentRoute(): { path: string; arg: string } {
-  const [path = "", arg = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
-  return { path, arg: decodeURIComponent(arg) };
+// itself and the console needs no server-side routes. A view's own state,
+// such as the findings filters, follows a "?" in the fragment.
+function currentRoute(): { path: string; arg: string; query: string } {
+  const [route = "", query = ""] = window.location.hash.replace(/^#\/?/, "").split("?", 2);
+  const [path = "", arg = ""] = route.split("/");
+  let decoded = "";
+  try {
+    decoded = decodeURIComponent(arg);
+  } catch {
+    decoded = "";
+  }
+  return { path, arg: decoded, query };
 }
 
 function useHashRoute() {
@@ -107,7 +115,7 @@ export function App() {
       <main>
         {active?.path === "home" && <HomeView role={me.role} />}
         {active?.path === "coverage" && <CoverageView />}
-        {active?.path === "findings" && <FindingsView />}
+        {active?.path === "findings" && <FindingsView query={route.query} />}
         {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
         {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
         {active?.path === "collectors" && <CollectorsView />}

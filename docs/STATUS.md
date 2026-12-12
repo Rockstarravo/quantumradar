@@ -1144,3 +1144,48 @@ Work is on `ci-restructure`.
     - oxlint: a hook called conditionally, and a label with no text.
   - OSV-Scanner could not reach its advisory and license services from the build sandbox. The new npm packages are all MIT in the lockfile; CI's stage 3 checks them.
 - **Still planned for step 5**: Conventional Commit PR titles, a PR template and CODEOWNERS, in a separate small PR.
+
+## Delivery: remaining items in one pull request
+
+- **Decision (owner, 2026-12-12)**: the remaining UX items and pipeline steps ship together in one pull request, not one per item. Each component is still its own commit, with its own entry below, so the branch can be reviewed commit by commit.
+
+## UX review, item 5: Findings that answer questions
+
+- **API**:
+  - `GET /v1/findings` takes `sort` (`asset`, the default, by host name; `recent`; `oldest`), `state` (`current` is new, changed or present), `assetId`, `algorithm` (any case), `concern` and `q`.
+    - `q` is plain text, matched with `strpos`, not `LIKE`, so `%` and `_` are ordinary characters. It is at most 100 bytes, valid UTF-8, with no control characters.
+    - Unknown values are refused with `invalid_sort` or `invalid_filter`.
+  - Each finding now carries `assetName`, the host's display handle, and `concerns`.
+  - `GET /v1/findings/summary` counts current findings: total, new, changed, stale (counted apart), weak keys and legacy algorithms, and the eight largest algorithm and host buckets. Viewer role.
+- **Concerns** are judged from the latest evidence, in one SQL definition each:
+  - `weak_key`: RSA, DSA or Diffie-Hellman under 2048 bits, or elliptic curve under 224 bits;
+  - `legacy_algorithm`: MD5, SHA-1, DES, triple DES, RC2 or RC4.
+  - A finding whose evidence retention removed raises none.
+  - **Decision**: these are fixed thresholds for now. Quantum risk arrives in milestone 4 as a separate field and column, and the table leaves room for it.
+- **Cursors** now start with the sort order, then the row's identity and its sort key (host name or time). A cursor from one order is refused by another, and a time with the top bit set is refused.
+- **Console**:
+  - **Summary**: summary cards that filter when clicked, and algorithm and host buttons.
+  - **Filters**: search runs once typing pauses for 300 ms. There are selects for state, concern, host, algorithm and sort, and a "Clear filters" button.
+  - **Address**: the filters live in the address (`#/findings?concern=weak_key`) without adding history entries, so a reload or a shared link shows the same list. A link that arrives from elsewhere replaces the filters.
+  - **Plain labels**: host names, kinds ("Installed package"), states ("Not seen recently") and concern badges with their definition. Unknown codes from a newer server are shown as they are.
+  - **Details drawer**: all evidence and the identifiers, with the fingerprint copyable.
+- **Drawer component** (towards item 7): modal, focus on its heading, Tab kept inside, Escape and backdrop close, focus returned to the opener.
+- **Stacked tables** (towards item 12): `table.stack` becomes one card per row below 768 px, with the column names from `data-label`. The findings table uses it.
+- **Bug found by mutation testing**: a search with a trailing space never equalled the trimmed search that was applied, so every 300 ms the list jumped back to page 1. The comparison now uses the trimmed text. A test pages a search and waits.
+- **Verified**:
+  - **Store tests**, against PostgreSQL, with two hosts and distinct times:
+    - each filter and combinations of them;
+    - concerns on each finding, and none without evidence;
+    - each sort order paged two at a time against an independently sorted list;
+    - cursors refused across sort orders;
+    - eight invalid queries;
+    - the summary, and an empty one.
+  - **Store mutations**: 13 applied, all caught.
+  - **HTTP tests**: parameters passed through, duplicates refused, the summary route's roles and errors.
+  - **Console tests**: 47 pass.
+    - 13 console mutations: two survived at first. One revealed the bug above, and the other needed a test that typed text stays as typed. All 16 are now caught.
+  - **Real-browser check** (Chromium, under the console's CSP):
+    - light, dark and 390 px phone layouts, with no horizontal overflow and no console errors;
+    - the card click sets the address;
+    - the drawer takes focus, and Escape returns it to the Details button.
+  - Coverage is 85.7%.

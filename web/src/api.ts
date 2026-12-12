@@ -37,7 +37,37 @@ export interface Finding {
   artifactKind: string;
   identity: string | null;
   firstSeen: string;
+  assetName: string;
+  concerns: string[];
   evidence: FindingEvidence | null;
+}
+
+export interface SummaryCount {
+  key: string;
+  name?: string;
+  count: number;
+}
+
+export interface FindingSummary {
+  total: number;
+  new: number;
+  changed: number;
+  stale: number;
+  weakKeys: number;
+  legacyAlgorithms: number;
+  byAlgorithm: SummaryCount[];
+  byAsset: SummaryCount[];
+  asOf: string;
+}
+
+// FindingFilters narrow and order the findings list; empty values are left out.
+export interface FindingFilters {
+  sort: "" | "asset" | "recent" | "oldest";
+  state: string;
+  assetId: string;
+  algorithm: string;
+  concern: string;
+  q: string;
 }
 
 export interface FindingEvidence {
@@ -265,7 +295,12 @@ export async function logout(): Promise<void> {
 export const api = {
   session: () => getJSON<Session>("/auth/session"),
   coverage: () => getJSON<Coverage>("/v1/coverage"),
-  findings: (cursor?: string) => getJSON<Page<Finding>>("/v1/findings", { cursor, limit: "50" }),
+  findings: (filters: Partial<FindingFilters> = {}, cursor?: string) => {
+    const query: Record<string, string | undefined> = { cursor, limit: "50" };
+    for (const [k, v] of Object.entries(filters)) if (v) query[k] = v;
+    return getJSON<Page<Finding>>("/v1/findings", query);
+  },
+  findingSummary: () => getJSON<FindingSummary>("/v1/findings/summary"),
   scan: (id: string) => getJSON<ScanStatus>(`/v1/scans/${encodeURIComponent(id)}`),
   collectors: (cursor?: string) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }),
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),

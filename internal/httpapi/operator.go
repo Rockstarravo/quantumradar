@@ -20,7 +20,8 @@ import (
 
 // OperatorService is the inventory behavior the operator API uses.
 type OperatorService interface {
-	ListFindings(ctx context.Context, cursor string, limit int) (inventory.FindingPage, error)
+	ListFindings(ctx context.Context, q inventory.FindingQuery) (inventory.FindingPage, error)
+	SummarizeFindings(ctx context.Context) (inventory.FindingSummary, error)
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
 	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
@@ -72,6 +73,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes := http.NewServeMux()
 	routes.Handle("GET /auth/session", a.require(oidc.RoleViewer, "", a.whoami))
 	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
+	routes.Handle("GET /v1/findings/summary", a.require(oidc.RoleViewer, "", a.summarizeFindings))
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
@@ -249,12 +251,32 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// findingFilters are the query parameters that narrow and order findings,
+// beyond the cursor and limit.
+var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "q"}
+
 func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
-	cursor, limit, ok := page(w, r, id)
+	cursor, limit, ok := page(w, r, id, findingFilters...)
 	if !ok {
 		return
 	}
-	out, err := a.svc.ListFindings(r.Context(), cursor, limit)
+	q := r.URL.Query()
+	out, err := a.svc.ListFindings(r.Context(), inventory.FindingQuery{Cursor: cursor, Limit: limit,
+		Sort: q.Get("sort"), State: q.Get("state"), AssetID: q.Get("assetId"), Algorithm: q.Get("algorithm"),
+		Concern: q.Get("concern"), Search: q.Get("q")})
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *operatorAPI) summarizeFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	out, err := a.svc.SummarizeFindings(r.Context())
 	if err != nil {
 		a.fail(w, r, id, err)
 		return
@@ -485,8 +507,8 @@ func (a *operatorAPI) unassignCollector(w http.ResponseWriter, r *http.Request, 
 }
 
 // page parses the shared cursor and limit query parameters.
-func page(w http.ResponseWriter, r *http.Request, id string) (cursor string, limit int, ok bool) {
-	q, ok := query(r, "cursor", "limit")
+func page(w http.ResponseWriter, r *http.Request, id string, extra ...string) (cursor string, limit int, ok bool) {
+	q, ok := query(r, append([]string{"cursor", "limit"}, extra...)...)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid_query", id)
 		return "", 0, false
