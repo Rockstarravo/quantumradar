@@ -908,12 +908,12 @@ On the same day the owner chose to start with the CI restructure. The agreed ord
 13. Stages 4 and 7, and visibility: SonarQube Cloud, Scorecard, Renovate, badges, and one PR summary comment.
 
 **Open decisions for the owner:**
-1. **Dependency Review**: the owner earlier chose OSV-Scanner instead of GitHub's dependency-review action. Item 16 lists the action again. Should it be added beside OSV-Scanner, or should OSV-Scanner stay alone?
+1. **Dependency Review**: the owner earlier chose OSV-Scanner instead of GitHub's dependency-review action. Item 16 lists the action again. Should it be added beside OSV-Scanner, or should OSV-Scanner stay alone? *Settled by the owner: OSV-Scanner alone; see "Decision 6" at the end.*
 2. **Coverage reports**: Codecov, or a self-hosted summary?
 3. **SonarQube Cloud**: if wanted, the owner signs up and adds the token.
 4. **Dependency updates**: Renovate, which needs its GitHub App, or Dependabot?
 5. **Linear history**: requiring it means pull requests are merged by squash or rebase, not with merge commits. A branch that falls behind `main` would then be rebased rather than merged.
-6. **Install commands**: should `setup` and `doctor` be a new `quantumradar` command, separate from `server`?
+6. **Install commands**: should `setup` and `doctor` be a new `quantumradar` command, separate from `server`? *Settled by the owner: yes; see "Decision 6" at the end.*
 
 **Settings only the owner can change:**
 - When this restructure merges: require only "✅ All required checks".
@@ -1383,7 +1383,7 @@ Work is on `ci-restructure`.
   - Covers Go, TypeScript and the workflows, with the `security-extended` queries.
   - Runs on pull requests, on pushes to main and weekly.
   - Fixtures, rule examples and the built console are excluded.
-- **Coverage on pull requests**: the coverage job already writes the total and the floor to the run summary. A comment on the pull request waits on the Codecov decision.
+- **Coverage on pull requests**: the coverage job already writes the total and the floor to the run summary. The pull request comment came in P8, in the PR summary comment.
 - **Owner settings**: CodeQL results show under Security → Code scanning, but they block nothing until a ruleset requires code scanning results. That is a repository setting for Ravi.
 - **Checks run**:
   - gofmt, vet, staticcheck (also on the tools module) and golangci-lint are clean, and the race tests pass. Coverage is 85.9% against the 83.0% floor.
@@ -1456,7 +1456,7 @@ This is the terminal side of UX item 13, apart from `setup` and the production m
   - **The doctor in the real quickstart container**: it reported every check `ok` and exited 0. CI now runs it after the quickstart starts.
   - **Other checks**: gofmt, vet, staticcheck, golangci-lint (it caught a slice-aliasing risk in the new tests, now fixed), the race tests, shellcheck, actionlint, zizmor, gitleaks and Semgrep are clean. Coverage is 86.1% against the 83.0% floor.
 - **Not done yet, waiting on decisions**:
-  - **`setup` (a guided production install) and a production mode**: these wait on open decision 6, whether these commands belong in a new `quantumradar` command. They also need the release artifacts from P5. `check` and `doctor` live in the existing binaries for now and could move without changing how they behave.
+  - **`setup` (a guided production install) and a production mode**: these waited on decision 6, whether these commands belong in a new `quantumradar` command (since settled; see "Decision 6"). They also need the release artifacts from P5. `check` and `doctor` live in the existing binaries for now and could move without changing how they behave.
   - **A System health page in the console**: this would show the doctor's checks that need no file access. It is left for after that decision.
 
 ## Pipeline step P5: reproducible, signed releases
@@ -1515,3 +1515,67 @@ This is the terminal side of UX item 13, apart from `setup` and the production m
 - **Owner settings**:
   - Settings → Code security → enable Dependabot security updates. The version updates in the file need no setting.
   - Branch protection or rulesets as listed before. Scorecard will report on them.
+
+## Decision 6: the `quantumradar` admin command, setup, production mode and System health
+
+The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` command. The owner then approved all four parts, with Docker Compose for production. They are one pull request, one commit per part.
+
+- **`quantumradar` command** (`cmd/quantumradar`):
+  - It has `doctor`, `setup` and `version`.
+  - Doctor moved into `internal/doctor`, unchanged in behavior. `server doctor` still works for existing scripts.
+  - The server's flags moved into `internal/serverconfig`, so `serve`, `doctor` and `setup` read them the same way.
+  - Releases now publish `quantumradar` for Linux amd64 and arm64, in `SHA256SUMS` like the others, and the server image includes it.
+- **`quantumradar setup -dir DIR`**: a guided production install. It asks for each input, or takes it as a flag. `-no-input` never asks.
+  - It checks each answer before the next question:
+    - the TLS certificate covers the public name, is current, matches its key and chains to the given CA;
+    - the collector issuer loads and chains to the collector root;
+    - the database URL file parses and does not point at the container itself; a database it cannot reach from here is only a warning;
+    - Keycloak's discovery document names exactly that realm, with an https key set;
+    - the client secret is one line;
+    - each file has a size limit.
+  - A wrong answer is explained and asked again, up to three times.
+  - It writes a new or empty folder, 0700, with every file 0600 and created exclusively.
+  - It then runs doctor on what it wrote and prints the remaining steps.
+  - It never prints a secret, and secrets come only from files.
+  - Its tests use a real database, a real TLS PKI and a fake Keycloak over TLS. They cover 18 refusal cases, the questions at the terminal, the warnings, the file modes, and that a second run refuses a full folder. Mutation testing caught every mutant that mattered. The two that survived are equivalent, or a defense in depth no input can reach.
+- **Production mode** (`deploy/production/compose.yaml`, embedded in `quantumradar`):
+  - The server and the worker run from `ghcr.io/rockstarravo/quantumradar-server:${QR_VERSION}`, as the user who ran setup, read-only, with no capabilities and no-new-privileges.
+  - Each container mounts only its own folder.
+  - The certificates, PostgreSQL and Keycloak are the operator's own.
+  - The Compose project is `quantumradar-production`. A first run showed that the quickstart's project, named after its folder, would otherwise share the name and replace the quickstart's server.
+  - The README has a new Production section: install, start, check, upgrade and verifying the image with cosign.
+  - **Checked for real here**, end to end:
+    - the image was built with `quantumradar`;
+    - a separate PostgreSQL and Keycloak ran with their own CAs;
+    - setup ran as an ordinary user (uid 1500) and `docker compose up` followed;
+    - `quantumradar doctor` inside the server was healthy (schema 6, worker keeping up), and the containers run as uid 1500;
+    - an administrator signed in through Keycloak in Chromium.
+  - **In CI**: Stage 6 now repeats this run on every pull request, after the quickstart (`scripts/ci/production-check.sh`).
+- **System health page** (administrators):
+  - `GET /v1/system/health` shows, from inside the running server:
+    - when the collector issuer and the TLS certificate it loaded expire;
+    - the database checks doctor makes: schema, worker, failed findings updates and quiet collectors.
+  - Each check says what to do, without paths or secrets.
+  - A refused read is audited as `health.read`. An allowed read writes nothing.
+  - The page is in OpenAPI.
+  - The console page is a table that stacks on a phone, with "Check again".
+  - Checked against the real server in Chromium: all five checks showed, axe found nothing in light or dark mode, and there were no CSP errors. Stage 6 now runs axe on it, and a test checks its rows.
+- **Checks run**:
+  - gofmt, vet, staticcheck and golangci-lint are clean, and the race tests pass. Coverage is 86.4% against the 83.0% floor.
+  - The console's 74 tests, lint, format and build pass.
+  - actionlint, zizmor, Semgrep, hadolint, shellcheck, gitleaks and the license check are clean.
+  - `make build` lists all ten release files.
+  - **Not run here**: OSV-Scanner, because this sandbox cannot reach api.osv.dev. No dependency changed. CI runs it.
+- **Owner settings mentioned by the owner (not verified here, because the API refused to read branch protection)**:
+  - Branch protection on `main`, with linear history on. Pull requests are therefore squash- or rebase-merged.
+  - A `release` environment with the owner as reviewer.
+  - Dependabot security updates.
+  - Private vulnerability reporting.
+- **Still open**:
+  - a token for release-please;
+  - bounds for DecodeScope.
+- **Decision 1 settled by the owner: OSV-Scanner alone, without GitHub's Dependency Review.**
+  - OSV-Scanner's database includes GitHub's advisories, plus others such as the Go vulnerability database.
+  - It checks the whole lockfile, not only what a pull request changes.
+  - Dependabot alerts watch GitHub's advisories on `main` as well.
+  - The first version tag will be the first real release run.

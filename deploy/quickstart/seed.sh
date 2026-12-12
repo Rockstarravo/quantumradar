@@ -28,6 +28,6 @@ cat <<MSG
   The browser warns about the development certificate. To trust it, save it
   with:  docker compose cp server:/config/public/ca.pem quantumradar-ca.pem
   The demo collector scans its own /etc; findings appear within a minute.
-  If something seems wrong:  docker compose exec server server doctor
+  If something seems wrong:  docker compose exec server quantumradar doctor
 
 MSG

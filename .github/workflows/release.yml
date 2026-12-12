@@ -1,7 +1,7 @@
 name: Release
 
 # On a version tag (v1.2.3):
-#   binaries  GoReleaser builds server, worker and collector for linux
+#   binaries  GoReleaser builds server, worker, collector and quantumradar for linux
 #             amd64 and arm64 and SHA256SUMS, signs SHA256SUMS keyless with
 #             Sigstore, checks the files are exactly what a release
 #             publishes, rebuilds to prove the bytes reproducible, and

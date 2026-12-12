@@ -1,6 +1,6 @@
 ## Images
 
-- `ghcr.io/rockstarravo/quantumradar-server:@TAG@`: server, worker and collector, with the console
+- `ghcr.io/rockstarravo/quantumradar-server:@TAG@`: server, worker, collector and the `quantumradar` admin tool, with the console
 - `ghcr.io/rockstarravo/quantumradar-scanner:@TAG@`: the offline source scanner
 
 Both are multi-architecture (linux/amd64 and linux/arm64) and signed with Sigstore.
