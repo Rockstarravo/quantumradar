@@ -1,0 +1,48 @@
+# Dependency updates. Each ecosystem gets one grouped pull request a week,
+# after a release has been out for a week (security updates come at once).
+# Titles follow the Conventional Commit check: "build(deps): ...". CI runs
+# every check on them, OSV-Scanner and the license allowlist included.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: [/, /tools, /tools/lint, /tools/gitleaks, /tools/osv, /tools/goreleaser]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { go: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directories: [/web, /e2e]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { npm: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+  - package-ecosystem: pip
+    directories: [/tools/semgrep, /tools/zizmor]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { pip: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup-go]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { actions: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directories: [/]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { images: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker-compose
+    directories: [/]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups: { compose: { patterns: ['*'] } }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5

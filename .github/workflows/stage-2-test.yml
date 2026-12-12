@@ -81,7 +81,18 @@ jobs:
       - name: Coverage across packages, against .github/coverage-floor
         run: |
           go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./...
+          mkdir -p "$RUNNER_TEMP/coverage-total"
+          go tool cover -func="$RUNNER_TEMP/cover.out" \
+            | awk '/^total:/ { sub("%", "", $NF); print $NF }' > "$RUNNER_TEMP/coverage-total/total.txt"
           scripts/ci/coverage-gate.sh "$RUNNER_TEMP/cover.out"
+      # The pull request summary comment (pr-summary.yml) shows this number.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-total
+          path: ${{ runner.temp }}/coverage-total/total.txt
+          if-no-files-found: ignore
+          retention-days: 3
 
   collector-profile:
     name: 2 · Test · Collector resource profile (arm64)

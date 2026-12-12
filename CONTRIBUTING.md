@@ -46,6 +46,13 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 
 **Daily vulnerability watch** runs stage 3 and the image scans on `main` every day, plus OSV-Scanner over the pinned tools. Advisories are published without any code change, so this watch never turns `main` red. A failure opens an issue labelled `vulnerability-watch`, or comments on the open one. A clean run closes it.
 
+**Beside CI:**
+- **CodeQL** (`codeql.yml`) analyses Go, JavaScript and TypeScript on pull requests, on `main` and weekly. Findings appear under Security → Code scanning.
+- **OpenSSF Scorecard** (`scorecard.yml`) rates the repository's supply-chain practices weekly, on `main` and when branch protection changes. It feeds the README badge and code scanning.
+- **PR summary** (`pr-summary.yml`) posts one comment on each pull request after CI, and updates it after each later run. It lists every check with its result and time, plus the coverage. It runs from the default branch and treats the pull request's results as data, so it also works for forks.
+- **Dependabot** (`.github/dependabot.yml`) opens one grouped pull request a week per ecosystem: Go modules (the root and each tool module), npm (the console and the browser tests), pip (Semgrep and zizmor), actions, and Docker and Compose images. Each update waits until its release is a week old; security updates come at once. Titles look like `build(deps): ...`.
+- **Release** (`release.yml`) runs on a version tag; the README's Releases section says what it publishes and how to verify it.
+
 ## Tools
 
 Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Three have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner, which needs a newer Go), `tools/lint` (golangci-lint) and `tools/gitleaks`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.

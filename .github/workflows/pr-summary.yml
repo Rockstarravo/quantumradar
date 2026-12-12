@@ -1,0 +1,45 @@
+name: PR summary
+
+# After CI finishes on a pull request, writes one comment on it, updated on
+# every later run: each check with its result and time, the coverage, and
+# a link to the run. Script: scripts/ci/pr-summary.sh.
+#
+# workflow_run is what lets this comment on pull requests from forks, whose
+# own runs get a read-only token. It runs this file and the script from the
+# default branch, never the pull request's code. Nothing from the pull
+# request's run is executed: job names are reduced to plain characters and
+# the coverage must be a number.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] reads the run's results as data only; see above
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: pr-summary-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  summary:
+    name: Pull request summary comment
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # the default branch's script and coverage floor
+      actions: read # the CI run's jobs and its coverage artifact
+      pull-requests: write # post or update the one summary comment
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Write the summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: scripts/ci/pr-summary.sh

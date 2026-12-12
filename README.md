@@ -1,4 +1,10 @@
 # quantumradar
+
+[![CI](https://github.com/Rockstarravo/quantumradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rockstarravo/quantumradar/actions/workflows/ci.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/Rockstarravo/quantumradar/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Rockstarravo/quantumradar/actions/workflows/codeql.yml?query=branch%3Amain)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Rockstarravo/quantumradar/badge)](https://scorecard.dev/viewer/?uri=github.com/Rockstarravo/quantumradar)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 An open-source, vendor-agnostic platform for cryptographic discovery, inventory, quantum vulnerability assessment, and post-quantum readiness.
 
 ## Quickstart

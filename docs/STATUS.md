@@ -1488,3 +1488,30 @@ This is the terminal side of UX item 13, apart from `setup` and the production m
   - gofmt, vet, staticcheck, golangci-lint, the race tests, coverage 86.1% (floor 83.0%), shellcheck, hadolint, actionlint, zizmor, Semgrep and gitleaks.
   - **Not run here**: the release workflow itself. It needs a tag, GitHub's OIDC identity and GHCR. Its first real run is the first tag, so a test tag such as `v0.4.0-rc` (a pre-release name, which the tag filter ignores) cannot exercise it either. The first release should be watched.
 - **Owner settings for releases**: Settings → Environments → `release`, with required reviewers, makes each release wait for approval before it is published.
+
+## Pipeline step P8: visibility and dependency updates
+
+- **PR summary comment** (`pr-summary.yml`, `scripts/ci/pr-summary.sh`): after CI finishes on a pull request, one comment lists every check with its result and time, the total coverage against the floor, and a link to the run. Later runs update the same comment, so it never piles up.
+  - It runs on `workflow_run`, from the default branch's code, so it can comment on pull requests from forks too. It needs `pull-requests: write` and `actions: read` and nothing else, and never runs the pull request's code.
+  - Everything from the pull request's run is treated as untrusted, because a pull request can rename its jobs. Names are reduced to plain characters, with no links, mentions, HTML or table breaks. The coverage must be a number, read from a 16-byte artifact the coverage job now uploads. The pull request is found by branch, then checked against the exact commit.
+  - Checked here against a real past run of this repository, without posting: it found pull request #36 and listed its 17 checks with their times. A probe name with a link, a mention, HTML, a table break and `www.` came out as inert text.
+- **OpenSSF Scorecard** (`scorecard.yml`): weekly, on `main`, and when branch protection changes. Results go to code scanning and to the Scorecard API, for the badge. The action is pinned to the commit behind v2.6.0's annotated tag.
+- **Badges** in the README: CI on `main`, CodeQL, Scorecard and the license. A release badge waits for the first release.
+- **Dependency updates: Dependabot** (`.github/dependabot.yml`), one grouped pull request a week per ecosystem. It covers Go modules (the root and all five tool modules), npm (`web`, `e2e`), pip (Semgrep, zizmor), GitHub Actions (the workflows and the shared setup action), the Dockerfile's images and Compose's images.
+  - A new release waits 7 days before it is proposed; security updates come at once.
+  - Titles pass the Conventional Commit check (`build(deps): ...`), and every update goes through the full CI, OSV-Scanner and license allowlist included.
+  - The file validates against the published Dependabot schema.
+- **CONTRIBUTING** now describes every workflow beside CI: CodeQL, Scorecard, the PR summary, Dependabot and the release.
+- **Choices made, open to change** (open decisions 2 to 4):
+  - **Coverage on pull requests**: self-hosted, in the PR summary comment. It needs no third-party service or token. Codecov could still be added for changed-line coverage, if wanted.
+  - **SonarQube Cloud is not added.** It needs the owner to sign up and add a token. In the meantime, golangci-lint, staticcheck, CodeQL and Semgrep cover most of what it would check for Go and TypeScript.
+  - **Dependabot rather than Renovate**: Dependabot is built into GitHub. Renovate would need its GitHub App installed with write access to the repository. Switching later means replacing one file.
+- **Stages 4 and 7**: no new jobs. Stage 4, code quality, is the linters already in Stage 1, plus CodeQL and Semgrep. Stage 7, nightly, is the daily vulnerability watch, plus the weekly CodeQL and Scorecard runs. If SonarQube Cloud is added, it becomes Stage 4.
+- **Checks run**:
+  - actionlint;
+  - zizmor, both the default profile and the strictest. Its one remaining note, on Scorecard's concurrency, is left as is: Scorecard accepts results only from a workflow with no extra settings at the top level;
+  - shellcheck on the new script, and the dry run and probe above.
+  - **Not run here**: Scorecard, Dependabot and the comment itself. They need GitHub. The first pull request after this merges will show the comment.
+- **Owner settings**:
+  - Settings → Code security → enable Dependabot security updates. The version updates in the file need no setting.
+  - Branch protection or rulesets as listed before. Scorecard will report on them.
