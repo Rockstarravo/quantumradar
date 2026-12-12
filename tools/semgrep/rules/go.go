@@ -1,3 +1,9 @@
+// Deliberately insecure examples for the Semgrep rule tests (go.yml), not
+// code: the constraint below keeps them out of every Go build, so CodeQL,
+// which analyses Go by building it, never sees them.
+
+//go:build ignore
+
 package examples
 
 // The import rule reports the import block that holds math/rand.
