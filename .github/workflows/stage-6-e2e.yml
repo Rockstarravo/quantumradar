@@ -38,8 +38,11 @@ jobs:
           for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
             timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
           done
-      - name: server doctor reports the quickstart healthy
-        run: docker compose exec -T server server doctor
+      - name: quantumradar doctor reports the quickstart healthy
+        run: |
+          docker compose exec -T server quantumradar doctor
+          # The older spelling keeps working for existing scripts.
+          docker compose exec -T server server doctor > /dev/null
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'

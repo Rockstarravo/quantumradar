@@ -24,7 +24,7 @@ The first start runs `server init`. It generates the following into a Docker vol
 
 The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
 
-To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
+To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker`, `collector` and `quantumradar` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
 ### Add a host
 
@@ -58,7 +58,7 @@ The same script looks after the collector afterwards:
 
 These modes keep the installed settings and refuse options that would change them.
 
-To check a server, run `server doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server server doctor`). It starts nothing and changes nothing. It checks:
+To check a server, run `quantumradar doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server quantumradar doctor`). It starts nothing and changes nothing. `server doctor` does the same and stays for existing scripts. It checks:
 - the issuer, TLS and client CA files, and when each expires;
 - whether collectors' certificates will verify;
 - the database and its schema version;
@@ -217,7 +217,7 @@ Branch protection needs only **✅ All required checks**. A daily vulnerability 
 
 A version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`. It publishes:
 
-- `server`, `worker` and `collector` for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
+- `server`, `worker`, `collector` and `quantumradar` (the admin tool) for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
 - `SHA256SUMS`, which lists every file, and its Sigstore signature `SHA256SUMS.sigstore.json`;
 - `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages;
 - the images `ghcr.io/rockstarravo/quantumradar-server` and `ghcr.io/rockstarravo/quantumradar-scanner`, for amd64 and arm64 under one tag, each signed with Sigstore.
@@ -232,5 +232,5 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify collector-linux-amd64 --repo Rockstarravo/quantumradar
 ```
 
-The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; the collector embeds its version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
+The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; `collector` and `quantumradar` embed their version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
 

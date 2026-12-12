@@ -27,8 +27,8 @@ WORKDIR /src
 ARG VERSION=dev
 RUN --mount=type=bind,target=/src \
     CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath \
-        -ldflags "-buildid= -X main.collectorVersion=${VERSION}" -o /out/ \
-        ./cmd/scanner ./cmd/server ./cmd/worker ./cmd/collector \
+        -ldflags "-buildid= -X main.collectorVersion=${VERSION} -X main.version=${VERSION}" -o /out/ \
+        ./cmd/scanner ./cmd/server ./cmd/worker ./cmd/collector ./cmd/quantumradar \
     && rm -rf /tmp/build-cache
 
 # Only git is installed: the scanner reads committed snapshots with it.
@@ -49,14 +49,15 @@ ENV PATH="/opt/java/openjdk/bin:${PATH}"
 USER 65532:65532
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/scanner-entrypoint"]
 
-# Server, worker and collector in one image, with the built console and the
-# quickstart scripts. compose.yaml runs every QuantumRadar service from it.
+# Server, worker, collector and the quantumradar admin tool in one image,
+# with the built console and the quickstart scripts. compose.yaml and
+# compose.production.yaml run every QuantumRadar service from it.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build --chmod=0555 /out/server /out/worker /out/collector /usr/local/bin/
+COPY --from=build --chmod=0555 /out/server /out/worker /out/collector /out/quantumradar /usr/local/bin/
 COPY --from=web /web/dist /usr/share/quantumradar/web
 COPY deploy/keycloak/quantumradar-realm.json /usr/share/quantumradar/keycloak/
 COPY --chmod=0555 deploy/quickstart/*.sh /usr/share/quantumradar/quickstart/

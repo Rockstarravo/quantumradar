@@ -36,6 +36,13 @@ builds:
     ldflags:
       - -buildid=
       - -X main.collectorVersion={{ .Version }}
+  - <<: *build
+    id: quantumradar
+    main: ./cmd/quantumradar
+    binary: quantumradar
+    ldflags:
+      - -buildid=
+      - -X main.version={{ .Version }}
 
 # Plain binaries, named as deploy/collector/install.sh --version expects.
 archives:

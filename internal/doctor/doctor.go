@@ -1,4 +1,7 @@
-package main
+// Package doctor checks a server's configuration without starting it or
+// changing anything. The quantumradar and server commands run it; the
+// console's System health page shows its database checks.
+package doctor
 
 import (
 	"context"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/postgres"
+	"github.com/Rockstarravo/quantumradar/internal/serverconfig"
 )
 
 // expiryWarning is how long before a certificate expires doctor warns.
@@ -55,35 +59,40 @@ func (r *doctorReport) fail(format string, args ...any) {
 	fmt.Fprintf(r.out, "FAIL  "+format+"\n", args...)
 }
 
-// doctor checks a server's configuration, given the flags serve takes,
+// UsageError is a mistake in doctor's arguments.
+type UsageError string
+
+func (u UsageError) Error() string { return string(u) }
+
+// Run checks a server's configuration, given the flags serve takes,
 // without starting it or changing anything: it reads the files, connects
 // to the database without migrating it, and asks Keycloak for its keys.
-// It returns errDoctorFailed when a check fails.
-func doctor(ctx context.Context, args []string, stdout io.Writer, now time.Time) error {
+// It returns ErrFailed when a check fails.
+func Run(ctx context.Context, args []string, stdout io.Writer, now time.Time) error {
 	if len(args) == 0 {
 		running, ok := runningServeArgs()
 		if !ok {
-			return usageError("give doctor the flags serve is started with")
+			return UsageError("give doctor the flags serve is started with")
 		}
 		fmt.Fprintln(stdout, "Using the flags of the server running in this container.")
 		args = running
 	}
-	fs, c := newServeFlags("doctor")
+	fs, c := serverconfig.New("doctor")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return usageError("invalid doctor arguments: give the flags serve is started with")
+		return UsageError("invalid doctor arguments: give the flags serve is started with")
 	}
 	r := &doctorReport{out: stdout}
 
-	chain := doctorIssuer(r, *c.issuerChain, *c.issuerKey, now)
-	doctorTLS(r, *c.tlsCert, *c.tlsKey, now)
-	doctorClientCA(r, *c.clientCA, chain)
-	doctorDatabase(ctx, r, *c.dbURL, now)
+	chain := doctorIssuer(r, *c.IssuerChain, *c.IssuerKey, now)
+	doctorTLS(r, *c.TLSCert, *c.TLSKey, now)
+	doctorClientCA(r, *c.ClientCA, chain)
+	doctorDatabase(ctx, r, *c.DatabaseURL, now)
 	doctorOIDC(ctx, r, c)
 
 	switch {
 	case r.failures > 0:
 		fmt.Fprintf(stdout, "\n%s to fix.\n", count(r.failures, "problem", "problems"))
-		return errDoctorFailed
+		return ErrFailed
 	case r.warnings > 0:
 		fmt.Fprintf(stdout, "\nHealthy, with %s.\n", count(r.warnings, "warning", "warnings"))
 	default:
@@ -92,14 +101,14 @@ func doctor(ctx context.Context, args []string, stdout io.Writer, now time.Time)
 	return nil
 }
 
-// pid1Cmdline is where a container's server command line is read from.
-var pid1Cmdline = "/proc/1/cmdline"
+// PID1Cmdline is where a container's server command line is read from.
+var PID1Cmdline = "/proc/1/cmdline"
 
 // runningServeArgs returns serve's flags when this runs beside the server
 // as process 1, as in a container: `docker compose exec server server
 // doctor` then needs no flags.
 func runningServeArgs() ([]string, bool) {
-	data, err := os.ReadFile(pid1Cmdline)
+	data, err := os.ReadFile(PID1Cmdline)
 	if err != nil {
 		return nil, false
 	}
@@ -110,9 +119,9 @@ func runningServeArgs() ([]string, bool) {
 	return parts[2:], true
 }
 
-// errDoctorFailed makes the command exit 1 after its report, which already
-// said what failed.
-var errDoctorFailed = doctorFailed{}
+// ErrFailed makes the command exit 1 after its report, which already said
+// what failed.
+var ErrFailed = doctorFailed{}
 
 type doctorFailed struct{}
 
@@ -222,7 +231,7 @@ func doctorClientCA(r *doctorReport, file string, chain []*x509.Certificate) {
 }
 
 func doctorDatabase(ctx context.Context, r *doctorReport, flagValue string, now time.Time) {
-	url, err := databaseURL(flagValue)
+	url, err := serverconfig.DatabaseURL(flagValue)
 	if err != nil || url == "" {
 		r.fail("database: no URL; give -database-url, QR_DATABASE_URL or QR_DATABASE_URL_FILE")
 		return
@@ -239,66 +248,97 @@ func doctorDatabase(ctx context.Context, r *doctorReport, flagValue string, now 
 		r.fail("database: cannot connect; check the address, credentials and that PostgreSQL is running")
 		return
 	}
+	for _, c := range Database(ctx, pool, now) {
+		switch c.Status {
+		case StatusOK:
+			r.ok("%s: %s", c.Area, c.Message)
+		case StatusWarn:
+			r.warn("%s: %s", c.Area, c.Message)
+		default:
+			r.fail("%s: %s", c.Area, c.Message)
+		}
+	}
+}
+
+// Status is a check's outcome.
+type Status string
+
+// A check passes, needs attention, or fails.
+const (
+	StatusOK   Status = "ok"
+	StatusWarn Status = "warn"
+	StatusFail Status = "fail"
+)
+
+// Check is one result: the area it is about and a sentence saying what to
+// do, without file paths or secrets, so the console can show it.
+type Check struct {
+	Area    string `json:"area"`
+	Status  Status `json:"status"`
+	Message string `json:"message"`
+}
+
+// Database checks what the server's own database says about its health:
+// the schema version, whether the worker keeps up, scans whose findings
+// could not be updated, and collectors that have gone quiet. It reads and
+// never writes. Once the schema is not this server's, it stops there,
+// since the tables may not match.
+func Database(ctx context.Context, pool *pgxpool.Pool, now time.Time) []Check {
 	current, latest, err := postgres.SchemaVersions(ctx, pool)
 	switch {
 	case err != nil:
-		r.fail("database: connected, but cannot read the schema version")
-		return
+		return []Check{{"database", StatusFail, "connected, but cannot read the schema version"}}
 	case current > latest:
-		r.fail("database: schema version %d is newer than this server (%d); run the newer server", current, latest)
-		return
+		return []Check{{"database", StatusFail, fmt.Sprintf("schema version %d is newer than this server (%d); run the newer server", current, latest)}}
 	case current < latest:
-		r.warn("database: schema version %d of %d; serve applies the rest when it starts", current, latest)
-		return
+		return []Check{{"database", StatusWarn, fmt.Sprintf("schema version %d of %d; serve applies the rest when it starts", current, latest)}}
 	}
-	r.ok("database: connected, schema version %d", current)
+	out := []Check{{"database", StatusOK, fmt.Sprintf("connected, schema version %d", current)}}
 
 	var overdue, failed int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'pending' AND next_attempt_at < $1),
 		count(*) FILTER (WHERE state = 'failed') FROM job`, now.Add(-jobOverdue)).Scan(&overdue, &failed); err != nil {
-		r.fail("worker: cannot read the job queue")
-		return
+		return append(out, Check{"worker", StatusFail, "cannot read the job queue"})
 	}
-	switch {
-	case overdue > 0:
-		r.warn("worker: %s waiting for more than %d minutes; check that the worker is running", count(overdue, "job", "jobs"), int(jobOverdue.Minutes()))
-	default:
-		r.ok("worker: keeping up")
+	if overdue > 0 {
+		out = append(out, Check{"worker", StatusWarn, fmt.Sprintf("%s waiting for more than %d minutes; check that the worker is running", count(overdue, "job", "jobs"), int(jobOverdue.Minutes()))})
+	} else {
+		out = append(out, Check{"worker", StatusOK, "keeping up"})
 	}
 	if failed > 0 {
-		r.warn("findings: %s could not update the findings; retry them from the scan's page in the console", count(failed, "scan", "scans"))
+		out = append(out, Check{"findings", StatusWarn, fmt.Sprintf("%s could not update the findings; retry them from the scan's page in the console", count(failed, "scan", "scans"))})
 	}
 
 	var active, quiet int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'active'),
 		count(*) FILTER (WHERE status = 'active' AND (last_heartbeat IS NULL OR last_heartbeat < $1)) FROM collector`,
 		now.Add(-collectorQuiet)).Scan(&active, &quiet); err != nil {
-		r.fail("collectors: cannot read them")
-		return
+		return append(out, Check{"collectors", StatusFail, "cannot read them"})
 	}
 	switch {
 	case active == 0:
-		r.ok("collectors: none yet; add a host in the console (Fleet)")
+		out = append(out, Check{"collectors", StatusOK, "none yet; add a host in the console (Fleet)"})
 	case quiet > 0:
-		r.warn("collectors: %d of %d active not heard from in a day; see Collectors in the console", quiet, active)
+		out = append(out, Check{"collectors", StatusWarn, fmt.Sprintf("%d of %d active not heard from in a day; see Collectors in the console", quiet, active)})
 	default:
-		r.ok("collectors: %s, all heard from in the last day", count(active, "active", "active"))
+		out = append(out, Check{"collectors", StatusOK, fmt.Sprintf("%s, all heard from in the last day", count(active, "active", "active"))})
 	}
+	return out
 }
 
-func doctorOIDC(ctx context.Context, r *doctorReport, c *serveFlags) {
-	if *c.oidcJWKS == "" {
+func doctorOIDC(ctx context.Context, r *doctorReport, c *serverconfig.Flags) {
+	if *c.OIDCJWKS == "" {
 		r.ok("sign-in: not configured; the console and operator API are off")
 		return
 	}
-	client, err := oidcHTTPClient(*c.oidcCA)
+	client, err := serverconfig.OIDCHTTPClient(*c.OIDCCA)
 	if err != nil {
 		r.fail("sign-in: %v", err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *c.oidcJWKS, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *c.OIDCJWKS, nil)
 	if err != nil {
 		r.fail("sign-in: -oidc-jwks-url is not a URL")
 		return
@@ -317,8 +357,8 @@ func doctorOIDC(ctx context.Context, r *doctorReport, c *serveFlags) {
 		return
 	}
 	r.ok("sign-in: Keycloak's key set answers with %s", count(len(set.Keys), "key", "keys"))
-	if *c.clientSecretFile != "" {
-		if info, err := os.Stat(*c.clientSecretFile); err != nil || !info.Mode().IsRegular() {
+	if *c.ClientSecretFile != "" {
+		if info, err := os.Stat(*c.ClientSecretFile); err != nil || !info.Mode().IsRegular() {
 			r.fail("sign-in: cannot read -oidc-client-secret-file")
 		} else if info.Mode().Perm()&0o077 != 0 {
 			r.fail("sign-in: -oidc-client-secret-file can be read by group or others; chmod 600 it")

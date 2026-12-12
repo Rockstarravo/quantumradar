@@ -27,11 +27,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Rockstarravo/quantumradar/internal/doctor"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 	"github.com/Rockstarravo/quantumradar/internal/postgres"
+	"github.com/Rockstarravo/quantumradar/internal/serverconfig"
 )
 
 const usage = `usage:
@@ -93,17 +95,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "init":
 		err = initDev(args[1:], stdout)
 	case "doctor":
-		err = doctor(ctx, args[1:], stdout, time.Now())
+		err = doctor.Run(ctx, args[1:], stdout, time.Now())
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
+	}
+	var doctorUsage doctor.UsageError
+	if errors.As(err, &doctorUsage) {
+		err = usageError(doctorUsage)
 	}
 	var usageErr usageError
 	if errors.As(err, &usageErr) {
 		fmt.Fprintf(stderr, "%s\n%s", usageErr, usage)
 		return 2
 	}
-	if errors.Is(err, errDoctorFailed) {
+	if errors.Is(err, doctor.ErrFailed) {
 		return 1
 	}
 	if err != nil {
@@ -119,12 +125,7 @@ func (u usageError) Error() string { return string(u) }
 
 // databaseURL is the flag's value, else QR_DATABASE_URL, else the file
 // named by QR_DATABASE_URL_FILE.
-func databaseURL(flagValue string) (string, error) {
-	if flagValue != "" {
-		return flagValue, nil
-	}
-	return postgres.URLFromEnv()
-}
+var databaseURL = serverconfig.DatabaseURL
 
 func openDatabase(ctx context.Context, flagValue string) (*pgxpool.Pool, error) {
 	url, err := databaseURL(flagValue)
@@ -145,88 +146,31 @@ func openDatabase(ctx context.Context, flagValue string) (*pgxpool.Pool, error) 
 	return pool, nil
 }
 
-// serveFlags are serve's settings; doctor reads the same ones.
-type serveFlags struct {
-	dbURL            *string
-	issuerChain      *string
-	issuerKey        *string
-	tlsCert          *string
-	tlsKey           *string
-	clientCA         *string
-	enrollAddr       *string
-	collectorAddr    *string
-	operatorAddr     *string
-	oidcIssuer       *string
-	oidcAudience     *string
-	oidcJWKS         *string
-	oidcCA           *string
-	oidcRoles        *string
-	oidcPrefix       *string
-	clientID         *string
-	clientSecretFile *string
-	publicOrigin     *string
-	webRoot          *string
-	tokenURL         *string
-	collectorHost    *string
-	collectorCA      *string
-	collectorRelease *string
-}
-
-func newServeFlags(name string) (*flag.FlagSet, *serveFlags) {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	return fs, &serveFlags{
-		dbURL:            fs.String("database-url", "", ""),
-		issuerChain:      fs.String("issuer-chain", "", ""),
-		issuerKey:        fs.String("issuer-key", "", ""),
-		tlsCert:          fs.String("tls-cert", "", ""),
-		tlsKey:           fs.String("tls-key", "", ""),
-		clientCA:         fs.String("client-ca", "", ""),
-		enrollAddr:       fs.String("enroll-addr", ":8443", ""),
-		collectorAddr:    fs.String("collector-addr", ":9443", ""),
-		operatorAddr:     fs.String("operator-addr", ":10443", ""),
-		oidcIssuer:       fs.String("oidc-issuer", "", ""),
-		oidcAudience:     fs.String("oidc-audience", "", ""),
-		oidcJWKS:         fs.String("oidc-jwks-url", "", ""),
-		oidcCA:           fs.String("oidc-ca", "", ""),
-		oidcRoles:        fs.String("oidc-roles-claim", "", ""),
-		oidcPrefix:       fs.String("oidc-role-prefix", "", ""),
-		clientID:         fs.String("oidc-client-id", "", ""),
-		clientSecretFile: fs.String("oidc-client-secret-file", "", ""),
-		publicOrigin:     fs.String("public-origin", "", ""),
-		webRoot:          fs.String("web-root", "", ""),
-		tokenURL:         fs.String("oidc-token-url", "", ""),
-		collectorHost:    fs.String("collector-host", "", ""),
-		collectorCA:      fs.String("collector-ca", "", ""),
-		collectorRelease: fs.String("collector-release", "", ""),
-	}
-}
-
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
-	fs, c := newServeFlags("serve")
+	fs, c := serverconfig.New("serve")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return usageError("invalid serve arguments")
 	}
-	if oidcSet := []bool{*c.oidcIssuer != "", *c.oidcAudience != "", *c.oidcJWKS != ""}; oidcSet[0] != oidcSet[1] || oidcSet[1] != oidcSet[2] {
+	if oidcSet := []bool{*c.OIDCIssuer != "", *c.OIDCAudience != "", *c.OIDCJWKS != ""}; oidcSet[0] != oidcSet[1] || oidcSet[1] != oidcSet[2] {
 		return usageError("-oidc-issuer, -oidc-audience and -oidc-jwks-url go together")
 	}
-	if browserSet := []bool{*c.clientID != "", *c.clientSecretFile != "", *c.publicOrigin != ""}; browserSet[0] != browserSet[1] || browserSet[1] != browserSet[2] ||
-		(browserSet[0] && *c.oidcIssuer == "") {
+	if browserSet := []bool{*c.ClientID != "", *c.ClientSecretFile != "", *c.PublicOrigin != ""}; browserSet[0] != browserSet[1] || browserSet[1] != browserSet[2] ||
+		(browserSet[0] && *c.OIDCIssuer == "") {
 		return usageError("-oidc-client-id, -oidc-client-secret-file and -public-origin go together, with the -oidc-* verifier flags")
 	}
-	if (*c.webRoot != "" || *c.tokenURL != "" || *c.collectorHost != "" || *c.collectorCA != "" || *c.collectorRelease != "") && *c.clientID == "" {
+	if (*c.WebRoot != "" || *c.TokenURL != "" || *c.CollectorHost != "" || *c.CollectorCA != "" || *c.CollectorRelease != "") && *c.ClientID == "" {
 		return usageError("-web-root, -oidc-token-url and -collector-* need browser login: -oidc-client-id, -oidc-client-secret-file and -public-origin")
 	}
-	for _, required := range []string{*c.issuerChain, *c.issuerKey, *c.tlsCert, *c.tlsKey, *c.clientCA} {
+	for _, required := range []string{*c.IssuerChain, *c.IssuerKey, *c.TLSCert, *c.TLSKey, *c.ClientCA} {
 		if required == "" {
 			return usageError("serve requires issuer, TLS and client CA files")
 		}
 	}
-	chainPEM, err := os.ReadFile(*c.issuerChain)
+	chainPEM, err := os.ReadFile(*c.IssuerChain)
 	if err != nil {
 		return errors.New("cannot read issuer chain")
 	}
-	keyPEM, err := os.ReadFile(*c.issuerKey)
+	keyPEM, err := os.ReadFile(*c.IssuerKey)
 	if err != nil {
 		return errors.New("cannot read issuer key")
 	}
@@ -234,11 +178,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	serverCert, err := tls.LoadX509KeyPair(*c.tlsCert, *c.tlsKey)
+	serverCert, err := tls.LoadX509KeyPair(*c.TLSCert, *c.TLSKey)
 	if err != nil {
 		return errors.New("cannot load TLS certificate")
 	}
-	rootsPEM, err := os.ReadFile(*c.clientCA)
+	rootsPEM, err := os.ReadFile(*c.ClientCA)
 	if err != nil {
 		return errors.New("cannot read client CA bundle")
 	}
@@ -248,24 +192,24 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	var verifier *oidc.Verifier
 	var browser *httpapi.BrowserLogin
-	if *c.oidcIssuer != "" || *c.oidcAudience != "" || *c.oidcJWKS != "" {
-		client, err := oidcHTTPClient(*c.oidcCA)
+	if *c.OIDCIssuer != "" || *c.OIDCAudience != "" || *c.OIDCJWKS != "" {
+		client, err := oidcHTTPClient(*c.OIDCCA)
 		if err != nil {
 			return err
 		}
-		if verifier, err = oidc.New(oidc.Config{Issuer: *c.oidcIssuer, Audience: *c.oidcAudience, JWKSURL: *c.oidcJWKS,
-			RolesClaim: *c.oidcRoles, RolePrefix: *c.oidcPrefix, HTTPClient: client}); err != nil {
+		if verifier, err = oidc.New(oidc.Config{Issuer: *c.OIDCIssuer, Audience: *c.OIDCAudience, JWKSURL: *c.OIDCJWKS,
+			RolesClaim: *c.OIDCRoles, RolePrefix: *c.OIDCPrefix, HTTPClient: client}); err != nil {
 			return err
 		}
-		if *c.clientID != "" {
-			if browser, err = newBrowserLogin(*c.oidcIssuer, *c.clientID, *c.clientSecretFile, *c.publicOrigin, *c.tokenURL, client); err != nil {
+		if *c.ClientID != "" {
+			if browser, err = newBrowserLogin(*c.OIDCIssuer, *c.ClientID, *c.ClientSecretFile, *c.PublicOrigin, *c.TokenURL, client); err != nil {
 				return err
 			}
-			if browser.Install, err = installSettings(*c.publicOrigin, *c.collectorHost, *c.collectorCA, *c.collectorRelease); err != nil {
+			if browser.Install, err = installSettings(*c.PublicOrigin, *c.CollectorHost, *c.CollectorCA, *c.CollectorRelease); err != nil {
 				return err
 			}
-			if *c.webRoot != "" {
-				if browser.Assets, err = consoleAssets(*c.webRoot); err != nil {
+			if *c.WebRoot != "" {
+				if browser.Assets, err = consoleAssets(*c.WebRoot); err != nil {
 					return err
 				}
 			}
@@ -274,7 +218,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	pool, err := openDatabase(ctx, *c.dbURL)
+	pool, err := openDatabase(ctx, *c.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -284,13 +228,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	limits := httpapi.DefaultLimits(nil)
 
 	servers := []*http.Server{
-		newServer(*c.enrollAddr, httpapi.EnrollmentHandler(store, logger, limits), httpapi.EnrollmentTLS(serverCert)),
-		newServer(*c.collectorAddr, httpapi.CollectorHandler(store, logger, limits), httpapi.CollectorTLS(serverCert, roots)),
+		newServer(*c.EnrollAddr, httpapi.EnrollmentHandler(store, logger, limits), httpapi.EnrollmentTLS(serverCert)),
+		newServer(*c.CollectorAddr, httpapi.CollectorHandler(store, logger, limits), httpapi.CollectorTLS(serverCert, roots)),
 	}
-	listening := []any{"enroll", *c.enrollAddr, "collector", *c.collectorAddr}
+	listening := []any{"enroll", *c.EnrollAddr, "collector", *c.CollectorAddr}
 	if verifier != nil {
-		servers = append(servers, newServer(*c.operatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits, browser), httpapi.OperatorTLS(serverCert)))
-		listening = append(listening, "operator", *c.operatorAddr)
+		servers = append(servers, newServer(*c.OperatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits, browser), httpapi.OperatorTLS(serverCert)))
+		listening = append(listening, "operator", *c.OperatorAddr)
 	}
 	errs := make(chan error, len(servers))
 	for _, s := range servers {
@@ -315,30 +259,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	return runErr
 }
 
-// oidcHTTPClient talks to Keycloak: system roots plus an optional private
-// CA, TLS 1.2 or newer, and no redirects.
-func oidcHTTPClient(caFile string) (*http.Client, error) {
-	pool, err := x509.SystemCertPool()
-	if err != nil {
-		pool = x509.NewCertPool()
-	}
-	if caFile != "" {
-		pem, err := os.ReadFile(caFile)
-		if err != nil {
-			return nil, errors.New("cannot read OIDC CA bundle")
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("OIDC CA bundle holds no certificates")
-		}
-	}
-	return &http.Client{
-		Timeout:   5 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, Proxy: http.ProxyFromEnvironment},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}, nil
-}
+// oidcHTTPClient talks to Keycloak; see serverconfig.OIDCHTTPClient.
+var oidcHTTPClient = serverconfig.OIDCHTTPClient
 
 // maxClientSecretBytes bounds the client secret file.
 const maxClientSecretBytes = 512
