@@ -40,7 +40,7 @@ jobs:
       id-token: write # Sigstore signing and attestations, keyless
       attestations: write # store the provenance and SBOM attestations
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           # The changelog runs from the previous tag.
@@ -107,7 +107,7 @@ jobs:
       COMPONENT: ${{ matrix.component }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Build
