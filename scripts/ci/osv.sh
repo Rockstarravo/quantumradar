@@ -13,7 +13,7 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 set +e
 if [ "$mode" = tools ]; then
-  "$bin/osv-scanner" scan source --no-call-analysis=go -L tools/go.mod -L tools/osv/go.mod -L tools/lint/go.mod -L tools/gitleaks/go.mod \
+  "$bin/osv-scanner" scan source --no-call-analysis=go -L tools/go.mod -L tools/osv/go.mod -L tools/lint/go.mod -L tools/gitleaks/go.mod -L tools/goreleaser/go.mod \
     -L tools/semgrep/requirements.txt -L e2e/package-lock.json \
     --format markdown --output-file "$out"
 else

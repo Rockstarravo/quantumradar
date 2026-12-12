@@ -181,11 +181,18 @@ fi
 if [ -z "$binary" ] || [ ! -f "$binary" ]; then die "give --binary FILE --sha256 HEX, or --version"; fi
 printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$' || die "a SHA-256 checksum is required"
 [ "$(sha256sum "$binary" | cut -d' ' -f1)" = "$sum" ] || die "the binary does not match its checksum"
+# The version a binary reports, as plain text. Collectors before 0.4 have
+# no version command.
+version_of() {
+  v=$("$1" version 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._+-' | cut -c1-64) || v=
+  echo "${v:-an earlier version}"
+}
+if [ "$mode" = upgrade ]; then old=$(version_of "$bin"); fi
 # Replaced by a rename, so a run that is starting never sees half a file.
 install -m 0755 -o root -g root "$binary" "$bin.new"
 mv -f "$bin.new" "$bin"
 if [ "$mode" = upgrade ]; then
-  echo "Upgraded the collector binary; the enrollment, settings and spool are kept."
+  echo "Upgraded the collector from $old to $(version_of "$bin"); the enrollment, settings and spool are kept."
   check || exit $?
   exit 0
 fi

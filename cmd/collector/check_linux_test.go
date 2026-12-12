@@ -265,3 +265,17 @@ func TestCheckRefusesBadArguments(t *testing.T) {
 		t.Fatalf("usage: %d %q %q", code, out, diag)
 	}
 }
+
+func TestVersionPrintsTheBuildVersion(t *testing.T) {
+	t.Cleanup(func() { collectorVersion = "dev" })
+	if code, out, _ := runCmd("version"); code != exitOK || out != "dev\n" {
+		t.Fatalf("default: %d %q", code, out)
+	}
+	collectorVersion = "1.2.3"
+	if code, out, _ := runCmd("version"); code != exitOK || out != "1.2.3\n" {
+		t.Fatalf("release: %d %q", code, out)
+	}
+	if code, out, diag := runCmd("version", "extra"); code != exitUsage || out != "" || diag != "Usage: collector version\n" {
+		t.Fatalf("usage: %d %q %q", code, out, diag)
+	}
+}

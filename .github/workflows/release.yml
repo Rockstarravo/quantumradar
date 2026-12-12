@@ -1,25 +1,97 @@
 name: Release
 
-# On a version tag (v1.2.3): builds the server image for amd64 and arm64 on
-# native runners, scans each with Trivy, pushes them to GHCR as one tag, and
-# publishes server, worker and collector binaries with SHA256SUMS on the
-# GitHub release. deploy/collector/install.sh --version checks downloads
-# against that file.
+# On a version tag (v1.2.3):
+#   binaries  GoReleaser builds server, worker and collector for linux
+#             amd64 and arm64 and SHA256SUMS, signs SHA256SUMS keyless with
+#             Sigstore, checks the files are exactly what a release
+#             publishes, rebuilds to prove the bytes reproducible, and
+#             attests build provenance and an SBOM for every file.
+#   images    the server and scanner images on native amd64 and arm64
+#             runners: checked to hold nothing from the tests or tools,
+#             Trivy-scanned, pushed, and given provenance and SBOM
+#             attestations.
+#   manifest  one multi-architecture tag per image, signed with Sigstore,
+#             with its own provenance.
+#   publish   the GitHub release, only once everything above passed. The
+#             only job that may write to the repository; it builds nothing.
+# Nothing here holds a long-lived key: signatures and attestations use the
+# workflow's short-lived GitHub identity. How to verify:
+# .github/release-notes.md, which becomes part of the release notes.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions: {}
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
-  IMAGE: ghcr.io/rockstarravo/quantumradar-server
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
-  image:
-    name: Image (${{ matrix.arch }})
+  binaries:
+    name: Binaries, checksums, signature and attestations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Sigstore signing and attestations, keyless
+      attestations: write # store the provenance and SBOM attestations
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          # The changelog runs from the previous tag.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-go
+        with:
+          goreleaser: 'true'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Build and sign
+        run: .bin/goreleaser release --clean --skip=publish
+      - name: Check the files a release publishes
+        run: scripts/ci/release-files.sh --signed
+      - name: Check the signature
+        run: |
+          cosign verify-blob dist/release/SHA256SUMS \
+            --bundle dist/release/SHA256SUMS.sigstore.json \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Build again elsewhere and compare
+        run: scripts/ci/reproducible.sh
+      - name: SBOM and release notes
+        run: |
+          mkdir -p dist/extra
+          scripts/ci/sbom.sh "$PWD/dist/extra/quantumradar-sbom.cdx.json"
+          {
+            cat dist/CHANGELOG.md
+            echo
+            sed "s/@TAG@/$GITHUB_REF_NAME/g" .github/release-notes.md
+          } > dist/extra/notes.md
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/release/SHA256SUMS
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-checksums: dist/release/SHA256SUMS
+          sbom-path: dist/extra/quantumradar-sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/release/
+            dist/extra/
+          if-no-files-found: error
+          retention-days: 7
+
+  images:
+    name: Image ${{ matrix.component }} (${{ matrix.arch }})
     strategy:
       matrix:
+        component: [server, scanner]
+        arch: [amd64, arm64]
         include:
           - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
@@ -27,74 +99,121 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      packages: write
+      packages: write # push the image to GHCR
+      id-token: write # keyless attestations
+      attestations: write # store the provenance and SBOM attestations
     env:
+      IMAGE: ghcr.io/rockstarravo/quantumradar-${{ matrix.component }}
+      COMPONENT: ${{ matrix.component }}
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Build
-        run: docker build --target server -t "$IMAGE:$GITHUB_REF_NAME-$ARCH" .
-      - name: Trivy image scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY_IMAGE" image --quiet \
-            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            "$IMAGE:$GITHUB_REF_NAME-$ARCH"
+          docker build --target "$COMPONENT" --build-arg "VERSION=${GITHUB_REF_NAME#v}" \
+            -t "$IMAGE:$GITHUB_REF_NAME-$ARCH" .
+      - name: Nothing from the tests or tools is in the image
+        run: scripts/ci/image-contents.sh "$IMAGE:$GITHUB_REF_NAME-$ARCH"
+      - name: Trivy scan and SBOM
+        run: |
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+              -v "$RUNNER_TEMP:/out" "$TRIVY_IMAGE" "$@"
+          }
+          trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 "$IMAGE:$GITHUB_REF_NAME-$ARCH"
+          trivy image --quiet --skip-version-check --disable-telemetry --format cyclonedx \
+            --output /out/sbom.cdx.json "$IMAGE:$GITHUB_REF_NAME-$ARCH"
       - name: Push
+        id: push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$GITHUB_REF_NAME-$ARCH"
-          docker logout ghcr.io
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_REF_NAME-$ARCH")
+          digest=${digest#*@}
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest after the push"; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom.cdx.json
+          push-to-registry: true
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
 
   manifest:
-    name: Multi-architecture tag
-    needs: image
+    name: Multi-architecture ${{ matrix.component }} image, signed
+    needs: images
+    strategy:
+      matrix:
+        component: [server, scanner]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
-      packages: write
+      packages: write # tag the image and push its signatures
+      id-token: write # Sigstore signing and attestations, keyless
+      attestations: write # store the provenance attestation
+    env:
+      IMAGE: ghcr.io/rockstarravo/quantumradar-${{ matrix.component }}
     steps:
-      - env:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Tag, then sign every platform
+        id: tag
+        env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$GITHUB_REF_NAME" \
             "$IMAGE:$GITHUB_REF_NAME-amd64" "$IMAGE:$GITHUB_REF_NAME-arm64"
-          docker logout ghcr.io
+          digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest for $IMAGE:$GITHUB_REF_NAME"; exit 1 ;; esac
+          cosign sign --yes --recursive "$IMAGE@$digest"
+          cosign verify "$IMAGE@$digest" \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
 
-  binaries:
-    name: Binaries and checksums
-    needs: image
+  publish:
+    name: Publish the release
+    needs: [binaries, manifest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    # The owner can require approval here: Settings → Environments → release.
+    environment: release
     permissions:
-      contents: write
+      contents: write # create the GitHub release
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Build
-        run: |
-          mkdir dist
-          for arch in amd64 arm64; do
-            for cmd in server worker collector; do
-              CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags=-buildid= \
-                -o "dist/$cmd-linux-$arch" "./cmd/$cmd"
-            done
-          done
-          cp deploy/collector/install.sh dist/collector-install.sh
-          (cd dist && sha256sum -- * > SHA256SUMS)
-          cat dist/SHA256SUMS
-      - name: Publish the release
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          dir=$RUNNER_TEMP/release
+          (cd "$dir/release" && sha256sum --check --quiet SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes "Image: $IMAGE:$GITHUB_REF_NAME" dist/*
+            --title "$GITHUB_REF_NAME" --notes-file "$dir/extra/notes.md" \
+            "$dir"/release/* "$dir/extra/quantumradar-sbom.cdx.json"

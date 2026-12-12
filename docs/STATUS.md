@@ -1458,3 +1458,33 @@ This is the terminal side of UX item 13, apart from `setup` and the production m
 - **Not done yet, waiting on decisions**:
   - **`setup` (a guided production install) and a production mode**: these wait on open decision 6, whether these commands belong in a new `quantumradar` command. They also need the release artifacts from P5. `check` and `doctor` live in the existing binaries for now and could move without changing how they behave.
   - **A System health page in the console**: this would show the doctor's checks that need no file access. It is left for after that decision.
+
+## Pipeline step P5: reproducible, signed releases
+
+- **GoReleaser** (`.goreleaser.yaml`, pinned in `tools/goreleaser` at v2.20.6, MIT, in a module of its own) builds `server`, `worker` and `collector` for Linux amd64 and arm64, `SHA256SUMS` and the changelog. The file names are the ones `install.sh --version` already downloads, so existing install commands keep working.
+- **Reproducible binaries**: `-trimpath`, an empty build ID, no cgo, and file times from the commit. `scripts/ci/reproducible.sh` (`make reproducible`, Stage 5 and the release) builds the commit twice, in two folders with separate Go caches, and fails on any difference.
+  - Checked here: two builds matched for all 7 files. With `-trimpath` removed, the check failed, as it should.
+  - A tagged build and a snapshot of the same commit give identical `server` and `worker`. The collector differs only because it embeds its version. The README says how to reproduce each.
+- **The collector knows its version**: `collector version` prints it. GoReleaser sets it from the tag, and the Dockerfile from a `VERSION` build argument that the release passes; other builds say `dev`. It is the version the collector already reports at enrollment and in heartbeats, which was the fixed text `0.3.0` until now. `install.sh --upgrade` now says "Upgraded the collector from X to Y", and older collectors without the command show as "an earlier version". Control characters in a version are stripped before printing. CI checks the message.
+- **What a release may contain** (`scripts/ci/release-files.sh`, in Stage 5 and the release): exactly the 6 binaries, `collector-install.sh`, `SHA256SUMS` and, in a release, its signature. Every file must be in `SHA256SUMS` and match it, and nothing else may be listed. Each binary must be a static Linux executable for its machine. Probes: a missing signature, a changed checksum and an extra listed file each fail.
+- **What an image may contain** (`scripts/ci/image-contents.sh`, in Stage 5 for the scanner image, Stage 6 for the server image and the release for both). It lists every path in the image and fails on anything from `e2e/` or `tools/`, `node_modules`, Playwright, axe, Semgrep, Go sources or test files, lockfiles, `.git` or `testdata`. Both images passed. An image with `e2e/node_modules/@axe-core` added was refused.
+- **The SBOM** (`scripts/ci/sbom.sh`) now skips `e2e/` and `dist/` too. It also fails if it ever lists Playwright or axe. Trivy already left them out as development packages, so this is a guard, not a fix.
+- **The release workflow** (`release.yml`, rewritten). Each job holds only what it needs:
+  - **binaries**: build with GoReleaser; sign `SHA256SUMS` keyless with Sigstore (cosign; the bundle is `SHA256SUMS.sigstore.json`) and verify the signature against this workflow's identity; check the files; rebuild and compare; write the SBOM. Then attest build provenance and the SBOM for every file listed in `SHA256SUMS`. It can read the repository but not write to it.
+  - **images**: the server *and* the scanner image, each on native amd64 and arm64 runners. Each is checked for contents, Trivy-scanned (failing on a fixable HIGH or CRITICAL), pushed, and given provenance and SBOM attestations in the registry.
+  - **manifest**: one multi-architecture tag per image. The tag and each platform are signed with cosign, the signature is verified, and the tag gets its own provenance.
+  - **publish**: the only job that can write to the repository, and it builds nothing. It re-checks the checksums, then creates the release with the changelog and the verification steps (`.github/release-notes.md`). It runs in a `release` environment, so the owner can require approval.
+  - There are no long-lived keys: signing uses the workflow's short-lived GitHub identity. New actions are pinned to commit SHAs (cosign-installer v4.1.4, attest-build-provenance v4.2.2, attest-sbom v4.1.0, download-artifact v8.0.2), resolved from the tags with `git ls-remote`. zizmor is clean, including its strictest profile.
+- **Stage 5** now builds with GoReleaser as a release does, runs the release-files check, and builds a second time to compare. `make build` does the same, and `make ci` adds `make reproducible`. OSV-Scanner's tools scan covers GoReleaser's module.
+- **Decisions**:
+  - **Test-only accessibility tools (axe, MPL-2.0)**: accepted by the owner on 2026-12-12. They stay in `e2e/`, never ship, and are not under the shipped-dependency license allowlist. The image, release-file and SBOM checks above enforce "never ship".
+  - **release-please is not added.** Its pull requests would need a token or GitHub App beyond the default `GITHUB_TOKEN`, so that CI runs on them. That is the owner's decision. Until then, a release is a tag, and GoReleaser writes the changelog from the Conventional Commit history.
+  - **Images are not bit-for-bit reproducible**: they apply Debian's security updates at build time, deliberately, so a fix does not wait for a new base image. Their signed provenance records how each was built.
+- **Checks run**:
+  - `goreleaser check`; snapshot and tagged builds; the reproducibility check passing, and failing on a non-reproducible build.
+  - The release-files and image-contents checks, with the probes above.
+  - A Docker build with `VERSION=9.9.9`, whose collector printed `9.9.9`.
+  - The installer's upgrade, with a stand-in old collector and a new one.
+  - gofmt, vet, staticcheck, golangci-lint, the race tests, coverage 86.1% (floor 83.0%), shellcheck, hadolint, actionlint, zizmor, Semgrep and gitleaks.
+  - **Not run here**: the release workflow itself. It needs a tag, GitHub's OIDC identity and GHCR. Its first real run is the first tag, so a test tag such as `v0.4.0-rc` (a pre-release name, which the tag filter ignores) cannot exercise it either. The first release should be watched.
+- **Owner settings for releases**: Settings → Environments → `release`, with required reviewers, makes each release wait for approval before it is published.

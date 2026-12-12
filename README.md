@@ -18,7 +18,7 @@ The first start runs `server init`. It generates the following into a Docker vol
 
 The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
 
-To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a `SHA256SUMS` file.
+To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
 ### Add a host
 
@@ -202,8 +202,29 @@ Every pull request, and every push to `main`, runs the CI workflow once. Its sta
 - **Checks**: formatting, module hygiene, `go vet`, `staticcheck`, `golangci-lint`, console lint and formatting, `gitleaks` over the history, and lint for workflows (`actionlint`, `zizmor`), shell scripts and the Dockerfile.
 - **Tests**: the Go suite against PostgreSQL 16 on amd64 and arm64, the coverage floor, the collector's resource profile, and the console.
 - **Security**: `govulncheck`, OSV-Scanner with the license allowlist, `go-licenses`, and Trivy for secrets and configuration.
-- **Build**: binaries for both architectures, and the scanner image with its Trivy scan.
-
+- **Build**: the release binaries for both architectures with GoReleaser, built twice to prove them reproducible and checked to be exactly what a release publishes; and the scanner image with its acceptance run and Trivy scan.
 - **End to end**: `docker compose up` from a clean checkout; browser tests in Chromium through the real Keycloak (`e2e/`), with axe accessibility checks and a fail on any CSP violation; a second start that must change nothing; `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan, followed by its check, upgrade and uninstall; and a one-minute load smoke. The server image is scanned with Trivy.
 
 Branch protection needs only **✅ All required checks**. A daily vulnerability watch opens an issue when a new advisory affects `main`, without turning `main` red. [CONTRIBUTING.md](CONTRIBUTING.md) lists every check, why it exists and the `make` target that runs it locally. `make ci` runs them all.
+
+## Releases
+
+A version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`. It publishes:
+
+- `server`, `worker` and `collector` for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
+- `SHA256SUMS`, which lists every file, and its Sigstore signature `SHA256SUMS.sigstore.json`;
+- `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages;
+- the images `ghcr.io/rockstarravo/quantumradar-server` and `ghcr.io/rockstarravo/quantumradar-scanner`, for amd64 and arm64 under one tag, each signed with Sigstore.
+
+Every binary and image also has attested build provenance and an SBOM. Signing uses the workflow's short-lived GitHub identity, so there is no key to keep or leak. To check a download:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify collector-linux-amd64 --repo Rockstarravo/quantumradar
+```
+
+The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; the collector embeds its version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
+

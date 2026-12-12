@@ -8,7 +8,7 @@
 set -eu
 out=${1:?usage: sbom.sh OUTPUT}
 image=$(sed -n 's/^  TRIVY_IMAGE: //p' .github/workflows/stage-3-security.yml)
-flags="fs --quiet --skip-version-check --disable-telemetry --format cyclonedx --skip-dirs testdata --skip-dirs tools --skip-dirs .bin"
+flags="fs --quiet --skip-version-check --disable-telemetry --format cyclonedx --skip-dirs testdata --skip-dirs tools --skip-dirs e2e --skip-dirs .bin --skip-dirs dist"
 if [ -n "${TRIVY:-}" ]; then
   # shellcheck disable=SC2086 # flags are fixed words
   "$TRIVY" $flags --output "$out" .
@@ -20,6 +20,11 @@ fi
 # A bill with no Go or npm packages means the scan read nothing.
 if ! grep -q '"pkg:golang/' "$out" || ! grep -q '"pkg:npm/' "$out"; then
   echo "::error::the SBOM lists no Go or npm packages"
+  exit 1
+fi
+# The browser tests' packages (e2e/) never ship, so they must not appear.
+if grep -Eq '"pkg:npm/(%40|@)(axe-core|playwright)/' "$out"; then
+  echo "::error::the SBOM lists test-only packages from e2e/"
   exit 1
 fi
 echo "wrote $out"

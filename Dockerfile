@@ -22,8 +22,12 @@ RUN npm run build
 
 FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
 WORKDIR /src
+# The release workflow passes the tag's version, as GoReleaser does for the
+# collector binary; other builds report "dev".
+ARG VERSION=dev
 RUN --mount=type=bind,target=/src \
-    CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath -o /out/ \
+    CGO_ENABLED=0 GOCACHE=/tmp/build-cache go build -trimpath \
+        -ldflags "-buildid= -X main.collectorVersion=${VERSION}" -o /out/ \
         ./cmd/scanner ./cmd/server ./cmd/worker ./cmd/collector \
     && rm -rf /tmp/build-cache
 

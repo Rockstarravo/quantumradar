@@ -1,2 +1,3 @@
 # Tools built from tools/go.mod by `make tools`.
 /.bin/
+/dist/
