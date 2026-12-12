@@ -16,7 +16,7 @@ func DecodeAsset(data []byte) (AssetRequest, error) {
 	if _, err := decode(data, []string{"kind", "namespace", "externalIdentity", "displayHandle"}, &v); err != nil {
 		return v, err
 	}
-	if !oneOf(v.Kind, "host", "repository") || !validToken(v.Namespace) || !validToken(v.ExternalIdentity) || !validToken(v.DisplayHandle) {
+	if !oneOf(v.Kind, "host", "repository") || !validToken(v.Namespace) || !validToken(v.ExternalIdentity) || !ValidDisplayName(v.DisplayHandle) {
 		return v, invalid("asset fields out of bounds")
 	}
 	return v, nil

@@ -20,9 +20,11 @@ import (
 
 // OperatorService is the inventory behavior the operator API uses.
 type OperatorService interface {
-	ListFindings(ctx context.Context, cursor string, limit int) (inventory.FindingPage, error)
+	ListFindings(ctx context.Context, q inventory.FindingQuery) (inventory.FindingPage, error)
+	SummarizeFindings(ctx context.Context) (inventory.FindingSummary, error)
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
+	ListScans(ctx context.Context, q inventory.ScanQuery) (inventory.ScanPage, error)
 	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
 	ListAssets(ctx context.Context, cursor string, limit int) (inventory.AssetPage, error)
 	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
@@ -35,6 +37,7 @@ type OperatorService interface {
 	ChangeCollectorStatus(ctx context.Context, p inventory.Principal, collectorID, status, reason string) (bool, error)
 	AssignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string, expiresAt *time.Time) (bool, error)
 	UnassignCollector(ctx context.Context, p inventory.Principal, collectorID, assetID string) (bool, error)
+	RetryProjection(ctx context.Context, p inventory.Principal, scanID string) error
 	RecordAudit(ctx context.Context, p inventory.Principal, action, target, outcome string) error
 
 	SessionService
@@ -72,7 +75,9 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes := http.NewServeMux()
 	routes.Handle("GET /auth/session", a.require(oidc.RoleViewer, "", a.whoami))
 	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
+	routes.Handle("GET /v1/findings/summary", a.require(oidc.RoleViewer, "", a.summarizeFindings))
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
+	routes.Handle("GET /v1/scans", a.require(oidc.RoleViewer, "", a.listScans))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
 	routes.Handle("GET /v1/assets", a.require(oidc.RoleOperator, "asset.list", a.listAssets))
@@ -86,6 +91,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("PUT /v1/collectors/{collectorId}/status", a.require(oidc.RoleOperator, "collector.status", a.changeCollectorStatus))
 	routes.Handle("PUT /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.set", a.assignCollector))
 	routes.Handle("DELETE /v1/collectors/{collectorId}/assignments/{assetId}", a.require(oidc.RoleOperator, "assignment.end", a.unassignCollector))
+	routes.Handle("POST /v1/scans/{scanId}/projection/retry", a.require(oidc.RoleOperator, "projection.retry", a.retryProjection))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestID()
 		// The source budget bounds token verification work; the subject
@@ -249,12 +255,32 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// findingFilters are the query parameters that narrow and order findings,
+// beyond the cursor and limit.
+var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "q"}
+
 func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
-	cursor, limit, ok := page(w, r, id)
+	cursor, limit, ok := page(w, r, id, findingFilters...)
 	if !ok {
 		return
 	}
-	out, err := a.svc.ListFindings(r.Context(), cursor, limit)
+	q := r.URL.Query()
+	out, err := a.svc.ListFindings(r.Context(), inventory.FindingQuery{Cursor: cursor, Limit: limit,
+		Sort: q.Get("sort"), State: q.Get("state"), AssetID: q.Get("assetId"), Algorithm: q.Get("algorithm"),
+		Concern: q.Get("concern"), Search: q.Get("q")})
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *operatorAPI) summarizeFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	out, err := a.svc.SummarizeFindings(r.Context())
 	if err != nil {
 		a.fail(w, r, id, err)
 		return
@@ -273,6 +299,20 @@ func (a *operatorAPI) coverage(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func (a *operatorAPI) listScans(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	cursor, limit, ok := page(w, r, id, "assetId", "state")
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	out, err := a.svc.ListScans(r.Context(), inventory.ScanQuery{Cursor: cursor, Limit: limit, AssetID: q.Get("assetId"), State: q.Get("state")})
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *operatorAPI) getScan(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
@@ -306,7 +346,7 @@ func principal(p oidc.Principal) inventory.Principal {
 // so the target stays a bounded token.
 func auditTarget(r *http.Request) string {
 	var parts []string
-	for _, name := range []string{"collectorId", "assetId", "scopeId", "enrollmentId"} {
+	for _, name := range []string{"collectorId", "assetId", "scopeId", "enrollmentId", "scanId"} {
 		if v := r.PathValue(name); v != "" {
 			if !contracts.ValidUUID(v) {
 				v = "invalid"
@@ -484,9 +524,22 @@ func (a *operatorAPI) unassignCollector(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
+// retryProjection queues a scan whose findings update used its last
+// attempt again. Like enrollment, the request has no body.
+func (a *operatorAPI) retryProjection(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, http.StatusBadRequest, "unexpected_body", id)
+		return
+	}
+	a.write(w, r, id, p, "projection.retry", http.StatusAccepted, func(pr inventory.Principal) (any, error) {
+		scanID := r.PathValue("scanId")
+		return ack(scanID, false), a.svc.RetryProjection(r.Context(), pr, scanID)
+	})
+}
+
 // page parses the shared cursor and limit query parameters.
-func page(w http.ResponseWriter, r *http.Request, id string) (cursor string, limit int, ok bool) {
-	q, ok := query(r, "cursor", "limit")
+func page(w http.ResponseWriter, r *http.Request, id string, extra ...string) (cursor string, limit int, ok bool) {
+	q, ok := query(r, append([]string{"cursor", "limit"}, extra...)...)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid_query", id)
 		return "", 0, false

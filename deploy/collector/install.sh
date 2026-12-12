@@ -1,9 +1,24 @@
 #!/bin/sh
 # Installs the QuantumRadar collector as a systemd service with a timer,
-# enrolls it once and starts the timer. Run as root on the host to scan.
+# enrolls it once, checks it and starts the timer. Run as root on the host
+# to scan.
 #
 #   sudo sh install.sh --server HOST --ca ca.pem (--authorization-file auth.txt | --ask-authorization) \
 #     (--binary ./collector --sha256 HEX | --version vX.Y.Z) [--selector etc=/etc]...
+#   sudo sh install.sh --check
+#   sudo sh install.sh --upgrade (--binary ./collector --sha256 HEX | --version vX.Y.Z)
+#   sudo sh install.sh --uninstall [--purge]
+#
+# --check         test the installed collector without scanning: its
+#                 enrollment and certificate, the CA, policy.json and its
+#                 folders, and that the server answers it and what it asks
+# --upgrade       replace the installed binary, checked like a new one, and
+#                 keep the enrollment, settings and spool; then --check
+# --uninstall     stop and remove the service, timer, binary and settings;
+#                 the enrollment and spool stay in /var/lib/quantumradar
+# --purge         with --uninstall: also delete the enrollment, the spool
+#                 and the collector's account. Revoke the collector in the
+#                 console too, so its certificate is no longer accepted.
 #
 # --server        the server's host name or address as the collector
 #                 reaches it; enrollment uses port 8443 and scans
@@ -34,9 +49,13 @@ bin=/usr/local/bin/quantumradar-collector
 die() { echo "install.sh: $*" >&2; exit 2; }
 
 server='' ca='' auth='' ask=0 binary='' sum='' version='' enroll_url='' collector_url=''
-selectors='' read_all=0 interval=15min start=1
+selectors='' read_all=0 interval=15min start=1 mode=install purge=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --check) mode=check; shift ;;
+    --upgrade) mode=upgrade; shift ;;
+    --uninstall) mode=uninstall; shift ;;
+    --purge) purge=1; shift ;;
     --server) server=${2:?}; shift 2 ;;
     --ca) ca=${2:?}; shift 2 ;;
     --authorization-file) auth=${2:?}; shift 2 ;;
@@ -56,32 +75,86 @@ done
 
 [ "$(id -u)" = 0 ] || die "run as root"
 [ "$(uname -s)" = Linux ] || die "the collector runs on Linux only"
-if [ -z "$server" ] || [ -z "$ca" ]; then die "--server and --ca are required"; fi
-if [ -n "$auth" ] && [ "$ask" = 1 ]; then die "give --authorization-file or --ask-authorization, not both"; fi
-if [ -z "$auth" ] && [ "$ask" = 0 ]; then die "--authorization-file or --ask-authorization is required"; fi
-[ -f "$ca" ] || die "the CA file does not exist"
-if [ -n "$auth" ] && [ ! -f "$auth" ]; then die "the authorization file does not exist"; fi
-printf '%s' "$server" | grep -Eq '^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:]+\]$' || die "--server must be a host name or address, without a port"
-printf '%s' "$interval" | grep -Eq '^[0-9]+(s|min|h)$' || die "--interval must look like 15min"
-: "${enroll_url:=https://$server:8443}" "${collector_url:=https://$server:9443}"
-for u in "$enroll_url" "$collector_url"; do
-  printf '%s' "$u" | grep -Eq '^https://[][A-Za-z0-9.:-]+$' || die "server URLs must be https://host[:port]"
-done
-[ -n "$selectors" ] || selectors=etc=/etc
+unit=/etc/systemd/system/quantumradar-collector.service
+timer=/etc/systemd/system/quantumradar-collector.timer
+[ "$purge" = 0 ] || [ "$mode" = uninstall ] || die "--purge goes with --uninstall"
 
-# The policy: handles are tokens, roots are plain absolute paths, so the
-# JSON needs no escaping.
-policy='{"selectors":{'
-sep=
-for s in $selectors; do
-  handle=${s%%=*} root=${s#*=}
-  printf '%s' "$handle" | grep -Eq '^[A-Za-z0-9_.:-]{1,96}$' || die "selector handle $handle is not a token"
-  printf '%s' "$root" | grep -Eq '^/[A-Za-z0-9_./-]*$' || die "selector root $root must be an absolute path"
-  [ -d "$root" ] || die "selector root $root is not a directory"
-  policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]}"
-  sep=,
-done
-policy="$policy}}"
+# check runs the installed collector's own check as its account, with the
+# server address the service uses. Its exit status is the check's.
+check() {
+  url=$(sed -n 's/^ExecStart=.* -server \(https:[^ ]*\) .*/\1/p' "$unit")
+  [ -n "$url" ] || die "the service file names no server; install again"
+  echo "Checking the collector:"
+  runuser -u "$user" -- "$bin" check -state "$state" -server "$url" -ca "$conf/ca.pem" -policy "$conf/policy.json"
+}
+
+installed() { [ -x "$bin" ] && [ -f "$unit" ]; }
+
+# --check, --upgrade and --uninstall keep the installed settings; an option
+# that would change one is refused rather than ignored.
+settings_given() {
+  [ -n "$server$ca$auth$enroll_url$collector_url$selectors" ] || [ "$ask$read_all$start" != 001 ] || [ "$interval" != 15min ]
+}
+if [ "$mode" != install ] && settings_given; then die "--$mode keeps the installed settings; give no other settings"; fi
+if [ "$mode" = check ] || [ "$mode" = uninstall ]; then
+  [ -z "$binary$sum$version" ] || die "--$mode takes no binary"
+fi
+
+case "$mode" in
+  check)
+    installed || die "the collector is not installed"
+    check
+    exit $?
+    ;;
+  uninstall)
+    if [ -f "$timer" ] || [ -f "$unit" ]; then
+      systemctl disable --now quantumradar-collector.timer 2>/dev/null || true
+      systemctl stop quantumradar-collector.service 2>/dev/null || true
+    fi
+    rm -f "$timer" "$unit" "$bin"
+    rm -rf "$conf"
+    systemctl daemon-reload 2>/dev/null || true
+    if [ "$purge" = 1 ]; then
+      rm -rf "$state"
+      if id -u "$user" >/dev/null 2>&1; then userdel "$user"; fi
+      echo "Removed the collector, its enrollment, spool and account."
+    else
+      echo "Removed the collector. Its enrollment and spool stay in $state; --uninstall --purge deletes them."
+    fi
+    echo "Revoke it in the console (Collectors) so its certificate is no longer accepted."
+    exit 0
+    ;;
+esac
+if [ "$mode" = upgrade ]; then
+  installed || die "the collector is not installed; install it first"
+else
+  if [ -z "$server" ] || [ -z "$ca" ]; then die "--server and --ca are required"; fi
+  if [ -n "$auth" ] && [ "$ask" = 1 ]; then die "give --authorization-file or --ask-authorization, not both"; fi
+  if [ -z "$auth" ] && [ "$ask" = 0 ]; then die "--authorization-file or --ask-authorization is required"; fi
+  [ -f "$ca" ] || die "the CA file does not exist"
+  if [ -n "$auth" ] && [ ! -f "$auth" ]; then die "the authorization file does not exist"; fi
+  printf '%s' "$server" | grep -Eq '^[A-Za-z0-9.-]+$|^\[[0-9A-Fa-f:]+\]$' || die "--server must be a host name or address, without a port"
+  printf '%s' "$interval" | grep -Eq '^[0-9]+(s|min|h)$' || die "--interval must look like 15min"
+  : "${enroll_url:=https://$server:8443}" "${collector_url:=https://$server:9443}"
+  for u in "$enroll_url" "$collector_url"; do
+    printf '%s' "$u" | grep -Eq '^https://[][A-Za-z0-9.:-]+$' || die "server URLs must be https://host[:port]"
+  done
+  [ -n "$selectors" ] || selectors=etc=/etc
+
+  # The policy: handles are tokens, roots are plain absolute paths, so the
+  # JSON needs no escaping.
+  policy='{"selectors":{'
+  sep=
+  for s in $selectors; do
+    handle=${s%%=*} root=${s#*=}
+    printf '%s' "$handle" | grep -Eq '^[A-Za-z0-9_.:-]{1,96}$' || die "selector handle $handle is not a token"
+    printf '%s' "$root" | grep -Eq '^/[A-Za-z0-9_./-]*$' || die "selector root $root must be an absolute path"
+    [ -d "$root" ] || die "selector root $root is not a directory"
+    policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]}"
+    sep=,
+  done
+  policy="$policy}}"
+fi
 
 tmp=$(mktemp -d)
 tty_mode=
@@ -108,7 +181,21 @@ fi
 if [ -z "$binary" ] || [ ! -f "$binary" ]; then die "give --binary FILE --sha256 HEX, or --version"; fi
 printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$' || die "a SHA-256 checksum is required"
 [ "$(sha256sum "$binary" | cut -d' ' -f1)" = "$sum" ] || die "the binary does not match its checksum"
-install -m 0755 -o root -g root "$binary" "$bin"
+# The version a binary reports, as plain text. Collectors before 0.4 have
+# no version command.
+version_of() {
+  v=$("$1" version 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9._+-' | cut -c1-64) || v=
+  echo "${v:-an earlier version}"
+}
+if [ "$mode" = upgrade ]; then old=$(version_of "$bin"); fi
+# Replaced by a rename, so a run that is starting never sees half a file.
+install -m 0755 -o root -g root "$binary" "$bin.new"
+mv -f "$bin.new" "$bin"
+if [ "$mode" = upgrade ]; then
+  echo "Upgraded the collector from $old to $(version_of "$bin"); the enrollment, settings and spool are kept."
+  check || exit $?
+  exit 0
+fi
 
 # A dedicated account and private state.
 if ! id -u "$user" >/dev/null 2>&1; then
@@ -203,6 +290,11 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+# The check needs no running service: it uses the files just installed.
+checked=0
+check || checked=$?
+[ "$checked" != 3 ] || die "the server refused this collector; issue a new enrollment in the console"
+
 if [ "$start" = 1 ]; then
   systemctl daemon-reload
   systemctl enable --now quantumradar-collector.timer
@@ -210,4 +302,8 @@ if [ "$start" = 1 ]; then
   echo "Installed. Follow it with: journalctl -u quantumradar-collector -f"
 else
   echo "Installed and enrolled; the timer is not enabled (--no-start)."
+fi
+if [ "$checked" != 0 ]; then
+  echo "The check found problems, listed above. Fix them, then run: sudo sh install.sh --check" >&2
+  exit 1
 fi

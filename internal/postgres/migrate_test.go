@@ -100,3 +100,28 @@ func TestAuditMigrationNormalizesLegacyEvents(t *testing.T) {
 		t.Fatal("principal outside the token pattern accepted")
 	}
 }
+
+func TestSchemaVersionsReadsWithoutMigrating(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.Empty(t)
+	current, latest, err := postgres.SchemaVersions(ctx, pool)
+	if err != nil || current != 0 || latest < 6 {
+		t.Fatalf("empty database: %d %d %v", current, latest, err)
+	}
+	var exists bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('schema_migration') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatalf("reading the version created the table: %v %v", exists, err)
+	}
+	if _, err := postgres.MigrateTo(ctx, pool, 2); err != nil {
+		t.Fatal(err)
+	}
+	if current, l, err := postgres.SchemaVersions(ctx, pool); err != nil || current != 2 || l != latest {
+		t.Fatalf("version 2: %d %d %v", current, l, err)
+	}
+	if _, err := postgres.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if current, _, err := postgres.SchemaVersions(ctx, pool); err != nil || current != latest {
+		t.Fatalf("latest: %d %v", current, err)
+	}
+}

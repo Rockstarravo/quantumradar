@@ -8,6 +8,7 @@
   --accent: #1f5fbf;
   --danger: #b42318;
   --ok: #1a7f37;
+  --warn: #9a5b00;
   font-family:
     system-ui,
     -apple-system,
@@ -29,6 +30,7 @@
     --accent: #7fb0ff;
     --danger: #ff8a80;
     --ok: #57d07a;
+    --warn: #f0b45a;
   }
 }
 
@@ -86,7 +88,8 @@ a {
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+pre.code:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -543,4 +546,431 @@ input:disabled {
   .done-note {
     animation: none;
   }
+}
+
+/* Drawers: a modal panel on the right, full width on small screens. */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 35%);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 10;
+}
+
+.drawer {
+  background: var(--bg);
+  width: min(32rem, 100%);
+  height: 100%;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  border-left: 1px solid var(--line);
+  box-shadow: -2px 0 12px rgb(0 0 0 / 20%);
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.drawer-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.drawer-head h2:focus {
+  outline: none;
+}
+
+/* Findings: summary cards, filters and concern badges. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+button.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  text-align: left;
+  font-weight: normal;
+}
+
+button.card strong {
+  font-size: 1.6rem;
+}
+
+button.card[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+}
+
+.breakdowns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.breakdowns ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.concern {
+  display: inline-block;
+  padding: 0 0.45rem;
+  margin-right: 0.25rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.concern-legacy_algorithm {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.drawer code {
+  overflow-wrap: anywhere;
+}
+
+/* Tables marked "stack" become one card per row on narrow screens; each
+   cell shows its column's name from data-label. */
+@media (max-width: 767px) {
+  table.stack,
+  table.stack tbody,
+  table.stack tr,
+  table.stack td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  table.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  table.stack tr {
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  table.stack td {
+    border: 0;
+    padding: 0.2rem 0;
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    gap: 0.5rem;
+  }
+
+  table.stack td > * {
+    justify-self: start;
+  }
+
+  table.stack td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+  }
+
+  table.stack caption {
+    display: block;
+    text-align: left;
+  }
+
+  /* A row's own heading leads its card. */
+  table.stack th[scope="row"] {
+    display: block;
+    border: 0;
+    padding: 0 0 0.25rem;
+    text-align: left;
+  }
+
+  /* Numbers line up with their label, not the far edge. */
+  table.stack td.num {
+    text-align: left;
+  }
+
+  /* The sections take a row of their own, wrapping if they must, instead
+     of a narrow column between the name and the account. */
+  header {
+    padding: 0.6rem 1rem;
+  }
+
+  header .who {
+    margin-left: auto;
+  }
+
+  header nav {
+    order: 3;
+    flex: 1 0 100%;
+    gap: 0.25rem 1rem;
+  }
+
+  header nav a {
+    white-space: nowrap;
+  }
+
+  /* A row's actions, which have no label, sit side by side. */
+  table.stack td:not([data-label]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding-top: 0.5rem;
+  }
+}
+
+/* State chips: a word with a tone, never a colour alone. */
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.chip-ok {
+  color: var(--ok);
+}
+
+.chip-warn {
+  color: var(--warn);
+}
+
+.chip-bad {
+  color: var(--danger);
+}
+
+.chip-running {
+  color: var(--accent);
+}
+
+.chip-muted {
+  color: var(--muted);
+}
+
+.scan-progress {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 10rem;
+}
+
+.scan-progress progress {
+  width: 100%;
+  max-width: 14rem;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+
+p.live {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.row-actions {
+  white-space: nowrap;
+}
+
+.row-actions > * + * {
+  margin-left: 0.75rem;
+}
+
+/* Loading placeholders. They fade in after a moment, so a quick answer
+   never flashes them, then pulse gently. */
+.skeleton {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 40rem;
+  margin: 1rem 0;
+  opacity: 0;
+  animation: fade-in 0.2s ease-out 0.25s forwards;
+}
+
+.skeleton-line {
+  display: block;
+  height: 0.9rem;
+  border-radius: 4px;
+  background: var(--line);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-line:nth-child(3) {
+  width: 85%;
+}
+
+.skeleton-line:nth-child(4) {
+  width: 60%;
+}
+
+@keyframes fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+p.busy {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Toasts: confirmations at the bottom, above everything but a drawer's
+   own backdrop. */
+.toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  max-width: calc(100% - 2rem);
+  pointer-events: none;
+}
+
+.toast {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--ok);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
+  animation: rise 0.18s ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+/* Drawers slide in over a fading backdrop. */
+.drawer-backdrop {
+  animation: appear 0.15s ease-out;
+}
+
+.drawer {
+  animation: slide-in 0.2s ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
+  }
+}
+
+body.modal-open {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    opacity: 1;
+  }
+
+  .skeleton-line,
+  .toast,
+  .drawer,
+  .drawer-backdrop,
+  .confirm {
+    animation: none;
+  }
+}
+
+/* An identifier with its copy button. */
+.id-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+button.small {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.8rem;
+}
+
+/* An action that cannot be undone asks first, in place. */
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.4rem;
+  animation: fade-in 0.15s ease-out;
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.next-steps {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--warn);
+  background: var(--panel);
+}
+
+.next-steps h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.next-steps p {
+  margin: 0.4rem 0;
 }

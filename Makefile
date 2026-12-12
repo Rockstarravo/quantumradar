@@ -7,21 +7,28 @@
 BIN := $(CURDIR)/.bin
 GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint
 LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
-COMMANDS := server worker collector scanner
-ARCHES := amd64 arm64
 
-.PHONY: help tools lint web-lint test cover security build web ci clean
+.PHONY: help tools lint web-lint test cover fuzz security sbom build reproducible web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
 	@echo "               actionlint, zizmor, shellcheck, hadolint (needs Docker), web-lint"
-	@echo "make web-lint  console: oxlint and Prettier"
+	@echo "make web-lint  console: oxlint and Prettier; Prettier on the browser tests"
 	@echo "make test      Go tests with the race detector, shuffled"
 	@echo "make cover     coverage across packages against .github/coverage-floor"
-	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses"
-	@echo "make build     release binaries for linux amd64 and arm64 into .bin/dist"
+	@echo "make fuzz      every fuzz target for FUZZ_SECONDS each (default 20)"
+	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses,"
+	@echo "               Semgrep with the project rules"
+	@echo "make sbom      CycloneDX SBOM into .bin/sbom.cdx.json (needs Docker, or TRIVY=path)"
+	@echo "make build     release binaries and SHA256SUMS for linux amd64 and arm64"
+	@echo "               into dist/ with GoReleaser (unsigned, nothing published), then checks"
+	@echo "               dist/release holds exactly what a release publishes"
+	@echo "make reproducible  builds the committed HEAD twice and compares every checksum"
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
 	@echo "make ci        all of the above"
+	@echo
+	@echo "make e2e        browser tests against a running quickstart (see e2e/README.md)"
+	@echo "make load-smoke one-minute load smoke; needs QR_DATABASE_URL to an empty database"
 
 tools: $(GO_TOOLS) $(LINT_TOOLS)
 
@@ -37,12 +44,15 @@ $(BIN)/gitleaks: tools/gitleaks/go.mod tools/gitleaks/go.sum
 $(BIN)/osv-scanner: tools/osv/go.mod tools/osv/go.sum
 	cd tools/osv && GOTOOLCHAIN=auto GOBIN=$(BIN) go install tool
 
+$(BIN)/goreleaser: tools/goreleaser/go.mod tools/goreleaser/go.sum
+	cd tools/goreleaser && GOTOOLCHAIN=auto GOBIN=$(BIN) go install tool
+
 lint: tools web-lint
 	@unformatted="$$(gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed on: $$unformatted"; exit 1; fi
 	go mod tidy -diff
 	go mod verify
 	for dir in tools tools/lint tools/gitleaks; do (cd $$dir && go mod tidy -diff) || exit 1; done
-	cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff
+	for dir in tools/osv tools/goreleaser; do (cd $$dir && GOTOOLCHAIN=auto go mod tidy -diff) || exit 1; done
 	go vet ./...
 	$(BIN)/staticcheck -checks all ./...
 	$(BIN)/golangci-lint run ./...
@@ -54,6 +64,7 @@ lint: tools web-lint
 
 web-lint:
 	cd web && npm ci --ignore-scripts && npm run lint && npm run format:check
+	cd e2e && npm ci --ignore-scripts && npm run format:check
 
 test:
 	go test -race -shuffle=on ./...
@@ -63,24 +74,39 @@ cover:
 	go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=$(BIN)/cover.out ./...
 	scripts/ci/coverage-gate.sh $(BIN)/cover.out
 
+FUZZ_SECONDS ?= 20
+fuzz:
+	scripts/ci/fuzz.sh $(FUZZ_SECONDS)
+
+e2e:
+	cd e2e && npm ci --ignore-scripts && npx playwright test
+
+load-smoke:
+	rm -rf $(BIN)/load-smoke
+	scripts/ci/load-smoke.sh $(BIN)/load-smoke
+
 security: tools $(BIN)/osv-scanner
 	$(BIN)/govulncheck ./...
 	scripts/ci/osv.sh $(BIN)
 	scripts/ci/licenses.sh $(BIN)
+	scripts/ci/semgrep.sh $(BIN)
 
-build:
-	@mkdir -p $(BIN)/dist
-	@for arch in $(ARCHES); do for cmd in $(COMMANDS); do \
-		echo "build $$cmd linux/$$arch"; \
-		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags=-buildid= \
-			-o $(BIN)/dist/$$cmd-linux-$$arch ./cmd/$$cmd || exit 1; \
-	done; done
+sbom:
+	@mkdir -p $(BIN)
+	scripts/ci/sbom.sh $(BIN)/sbom.cdx.json
+
+build: $(BIN)/goreleaser
+	$(BIN)/goreleaser release --snapshot --clean --skip=publish,sign
+	scripts/ci/release-files.sh
+
+reproducible: $(BIN)/goreleaser
+	scripts/ci/reproducible.sh
 
 web:
 	cd web && npm ci --ignore-scripts && npm run typecheck && npm test && npm run build
 	scripts/ci/console-csp.sh web/dist
 
-ci: lint test cover security build web
+ci: lint test cover fuzz security build reproducible web
 
 clean:
-	rm -rf .bin
+	rm -rf .bin dist

@@ -25,8 +25,10 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
 )
 
-// collectorVersion is reported at enrollment and in heartbeats.
-const collectorVersion = "0.3.0"
+// collectorVersion is reported at enrollment and in heartbeats, and by the
+// version command. Release builds set it to the release's version with
+// -ldflags "-X main.collectorVersion=..." (see .goreleaser.yaml).
+var collectorVersion = "dev"
 
 const (
 	maxAuthorizationBytes = 512

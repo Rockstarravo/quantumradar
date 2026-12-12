@@ -300,6 +300,52 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Finalize'
+  /v1/scans:
+    get:
+      operationId: listScans
+      summary: Scans newest received first, for every asset or one
+      security:
+      - operatorOIDC: []
+      x-minimum-role: viewer
+      parameters:
+      - name: cursor
+        in: query
+        description: A cursor from a previous page with the same filters.
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: assetId
+        in: query
+        schema: *id001
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum: [open, sealed, expired]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/scans/{scanId}:
     get:
       operationId: getScan
@@ -334,6 +380,49 @@ paths:
         '503':
           $ref: '#/components/responses/Error503'
       x-minimum-role: viewer
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema: *id001
+  /v1/scans/{scanId}/projection/retry:
+    post:
+      operationId: retryProjection
+      summary: retryProjection
+      description: Queues again a scan whose findings update (projection) used its last attempt. The request has no body.
+        If later scans were applied meanwhile, the scan is kept as late input and does not rewrite newer findings.
+        Answers 404 projection_not_failed when the scan is unknown or its findings update has not failed, including
+        after an earlier retry. Audited as projection.retry.
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
       parameters:
       - name: scanId
         in: path
@@ -682,6 +771,7 @@ paths:
       parameters:
       - name: cursor
         in: query
+        description: A cursor from a previous page of the same sort order.
         schema:
           type: string
           maxLength: 512
@@ -692,6 +782,63 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+      - name: sort
+        in: query
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first.
+        schema:
+          type: string
+          enum: [asset, recent, oldest]
+          default: asset
+      - name: state
+        in: query
+        description: current is new, changed or present. Omit for every state.
+        schema:
+          type: string
+          enum: [current, new, changed, present, stale, confirmed_removed]
+      - name: assetId
+        in: query
+        schema: *id001
+      - name: algorithm
+        in: query
+        description: The latest evidence's algorithm, matched without regard to case.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_.:-]{1,96}$
+      - name: concern
+        in: query
+        schema:
+          type: string
+          enum: [weak_key, legacy_algorithm]
+      - name: q
+        in: query
+        description: Plain text, without wildcards, found in the host name, algorithm, curve, library, detector, identity or artifact kind, without regard to case.
+        schema:
+          type: string
+          maxLength: 100
+  /v1/findings/summary:
+    get:
+      operationId: summarizeFindings
+      summary: Counts of current findings, by concern, algorithm and host
+      security:
+      - operatorOIDC: []
+      x-minimum-role: viewer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/observations/{observationId}:
     get:
       operationId: getObservation
@@ -1661,7 +1808,12 @@ components:
           - repository
         namespace: *id002
         externalIdentity: *id002
-        displayHandle: *id002
+        displayHandle: &displayName
+          description: A name for people. Letters, marks, digits, punctuation and symbols, with single spaces between words and none at either end; no control or formatting characters.
+          type: string
+          minLength: 1
+          maxLength: 96
+          pattern: ^\S+( \S+)*$
     Scope:
       type: object
       additionalProperties: false
@@ -1750,6 +1902,8 @@ components:
       - version
       - capabilities
       - lastScanId
+      - assets
+      - assetsTruncated
       properties:
         id: *id001
         status:
@@ -1771,6 +1925,23 @@ components:
           oneOf:
           - *id001
           - type: 'null'
+        assets:
+          description: The assets the collector is assigned to now, in name order, at most 100.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [assetId, name, expiresAt]
+            properties:
+              assetId: *id001
+              name: *displayName
+              expiresAt:
+                oneOf:
+                - *id003
+                - type: 'null'
+        assetsTruncated:
+          type: boolean
     Finding:
       type: object
       additionalProperties: false
@@ -1786,6 +1957,8 @@ components:
       - artifactKind
       - identity
       - firstSeen
+      - assetName
+      - concerns
       - evidence
       properties:
         assetId: *id001
@@ -1820,6 +1993,17 @@ components:
             maxLength: 96
           - type: 'null'
         firstSeen: *id003
+        assetName:
+          description: The asset's display handle.
+          type: string
+          maxLength: 96
+        concerns:
+          description: What the latest evidence raises. weak_key is an RSA, DSA or Diffie-Hellman key under 2048 bits or an elliptic-curve key under 224 bits; legacy_algorithm is MD5, SHA-1, DES, triple DES, RC2 or RC4. Empty when nothing is raised or the evidence is gone.
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            enum: [weak_key, legacy_algorithm]
         evidence:
           description: The finding's most recent observation, or null once retention has removed it.
           oneOf:
@@ -1861,10 +2045,7 @@ components:
           type: string
           maxLength: 96
           pattern: ^[A-Za-z0-9_.:-]+$
-        displayHandle:
-          type: string
-          maxLength: 96
-          pattern: ^[A-Za-z0-9_.:-]+$
+        displayHandle: *displayName
         status:
           type: string
           enum: [expected, retired]
@@ -2116,14 +2297,68 @@ components:
       required:
       - id
       - assetId
+      - assetName
+      - collectorId
+      - mode
+      - source
+      - startedAt
+      - receivedAt
+      - finishedAt
       - state
       - outcome
       - projectedAt
       - projection
+      - batches
+      - observations
+      - visited
+      - eligible
       - coverage
       properties:
         id: *id001
         assetId: *id001
+        assetName:
+          description: The asset's display handle.
+          type: string
+          maxLength: 96
+        collectorId: *id001
+        mode:
+          type: string
+          enum: [full, incremental]
+        source:
+          type: string
+          enum: [host, git]
+        startedAt:
+          description: When the collector started the scan, by its own clock.
+          type: string
+          format: date-time
+        receivedAt:
+          description: When the server opened the scan.
+          type: string
+          format: date-time
+        finishedAt:
+          description: When the collector finished the scan, by its own clock, or null until it is sealed.
+          oneOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        batches:
+          description: Batches accepted so far; with observations, the only progress known while a scan is open.
+          type: integer
+          minimum: 0
+        observations:
+          description: Observations accepted so far.
+          type: integer
+          minimum: 0
+        visited:
+          description: Items the detectors read, summed from the sealed coverage; 0 while the scan is open.
+          type: integer
+          minimum: 0
+        eligible:
+          description: Items the detectors were to read, summed from the sealed coverage; null while the scan is open or when any detector did not know its count.
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
         state:
           type: string
           enum:
@@ -2241,6 +2476,43 @@ components:
           type: integer
           minimum: 0
           maximum: 100000000
+    SummaryCount:
+      type: object
+      additionalProperties: false
+      required: [key, count]
+      properties:
+        key:
+          description: The algorithm, upper case, or the asset ID.
+          type: string
+          maxLength: 96
+        name:
+          description: The asset's display handle, for host buckets.
+          type: string
+          maxLength: 96
+        count:
+          type: integer
+          minimum: 0
+    FindingSummary:
+      type: object
+      additionalProperties: false
+      description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, asOf]
+      properties:
+        total: {type: integer, minimum: 0}
+        new: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        stale: {type: integer, minimum: 0}
+        weakKeys: {type: integer, minimum: 0}
+        legacyAlgorithms: {type: integer, minimum: 0}
+        byAlgorithm:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byAsset:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        asOf: *id003
     FindingPage:
       type: object
       additionalProperties: false
@@ -2252,6 +2524,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Finding'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    ScanPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScanStatus'
           maxItems: 100
         nextCursor:
           oneOf:

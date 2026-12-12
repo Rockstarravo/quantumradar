@@ -1155,3 +1155,363 @@ Work is on `ci-restructure`.
 - **PR template**: what, why, how it was verified, and a checklist for STATUS, secrets, dependencies and docs.
 - **CODEOWNERS**: the maintainer owns everything. CI, supply-chain and security-sensitive paths are listed on their own.
 - **Verified**: the script accepted and refused 11 titles as expected, including a scope with a hyphen, `!`, exactly 100 and 101 characters, a newline, a capitalised scope, a missing space and trailing space. shellcheck, actionlint and zizmor pass.
+
+## Delivery: remaining items in one pull request
+
+- **Decision (owner, 2026-12-12)**: the remaining UX items and pipeline steps ship together in one pull request, not one per item. Each component is still its own commit, with its own entry below, so the branch can be reviewed commit by commit.
+
+## UX review, item 5: Findings that answer questions
+
+- **API**:
+  - `GET /v1/findings` takes `sort` (`asset`, the default, by host name; `recent`; `oldest`), `state` (`current` is new, changed or present), `assetId`, `algorithm` (any case), `concern` and `q`.
+    - `q` is plain text, matched with `strpos`, not `LIKE`, so `%` and `_` are ordinary characters. It is at most 100 bytes, valid UTF-8, with no control characters.
+    - Unknown values are refused with `invalid_sort` or `invalid_filter`.
+  - Each finding now carries `assetName`, the host's display handle, and `concerns`.
+  - `GET /v1/findings/summary` counts current findings: total, new, changed, stale (counted apart), weak keys and legacy algorithms, and the eight largest algorithm and host buckets. Viewer role.
+- **Concerns** are judged from the latest evidence, in one SQL definition each:
+  - `weak_key`: RSA, DSA or Diffie-Hellman under 2048 bits, or elliptic curve under 224 bits;
+  - `legacy_algorithm`: MD5, SHA-1, DES, triple DES, RC2 or RC4.
+  - A finding whose evidence retention removed raises none.
+  - **Decision**: these are fixed thresholds for now. Quantum risk arrives in milestone 4 as a separate field and column, and the table leaves room for it.
+- **Cursors** now start with the sort order, then the row's identity and its sort key (host name or time). A cursor from one order is refused by another, and a time with the top bit set is refused.
+- **Console**:
+  - **Summary**: summary cards that filter when clicked, and algorithm and host buttons.
+  - **Filters**: search runs once typing pauses for 300 ms. There are selects for state, concern, host, algorithm and sort, and a "Clear filters" button.
+  - **Address**: the filters live in the address (`#/findings?concern=weak_key`) without adding history entries, so a reload or a shared link shows the same list. A link that arrives from elsewhere replaces the filters.
+  - **Plain labels**: host names, kinds ("Installed package"), states ("Not seen recently") and concern badges with their definition. Unknown codes from a newer server are shown as they are.
+  - **Details drawer**: all evidence and the identifiers, with the fingerprint copyable.
+- **Drawer component** (towards item 7): modal, focus on its heading, Tab kept inside, Escape and backdrop close, focus returned to the opener.
+- **Stacked tables** (towards item 12): `table.stack` becomes one card per row below 768 px, with the column names from `data-label`. The findings table uses it.
+- **Bug found by mutation testing**: a search with a trailing space never equalled the trimmed search that was applied, so every 300 ms the list jumped back to page 1. The comparison now uses the trimmed text. A test pages a search and waits.
+- **Verified**:
+  - **Store tests**, against PostgreSQL, with two hosts and distinct times:
+    - each filter and combinations of them;
+    - concerns on each finding, and none without evidence;
+    - each sort order paged two at a time against an independently sorted list;
+    - cursors refused across sort orders;
+    - eight invalid queries;
+    - the summary, and an empty one.
+  - **Store mutations**: 13 applied, all caught.
+  - **HTTP tests**: parameters passed through, duplicates refused, the summary route's roles and errors.
+  - **Console tests**: 47 pass.
+    - 13 console mutations: two survived at first. One revealed the bug above, and the other needed a test that typed text stays as typed. All 16 are now caught.
+  - **Real-browser check** (Chromium, under the console's CSP):
+    - light, dark and 390 px phone layouts, with no horizontal overflow and no console errors;
+    - the card click sets the address;
+    - the drawer takes focus, and Escape returns it to the Details button.
+  - Coverage is 85.7%.
+
+## UX review, item 6: Live views
+
+- **API**:
+  - New `GET /v1/scans` lists scans newest received first, 25 to a page in the console. It takes `assetId` and `state` (`open`, `sealed`, `expired`). Viewer role. Unknown values are refused with `invalid_filter`. Cursors carry the receipt time and scan ID; a time with the top bit set is refused.
+  - Each scan, here and in `GET /v1/scans/{scanId}`, now carries the host name, collector, mode, source, start and finish times (the collector's clock), receipt time (the server's), batches and observations accepted so far, and `visited` and `eligible` summed from the sealed coverage.
+  - Migration 0006 adds the two indexes the list reads in order: all scans, and one asset's scans.
+- **Decision: what "progress" means.** The server learns how many items a scan has to read only when the scan is sealed, and it then requires every item to have an outcome. So:
+  - while a scan runs, the console shows a moving bar and the batches and items received so far, not a percentage it cannot know;
+  - once sealed, the bar is items read of items to read (`Read 510 of 800`), and the rest are skipped, inaccessible, unsupported or over budget, shown per detector on the scan's page;
+  - when any detector did not know its total, the console says so instead of drawing a bar.
+- **Decision: online means a heartbeat within the last hour.** A collector reports once a run, every 15 minutes by default, so an hour allows for slow or missed runs. A collector installed with a longer `--interval` shows as offline between runs; a server-side expected interval would fix that and is left for later.
+- **Console**:
+  - **Scans** replaces "Scan status": no more pasting a scan ID. The list shows host, start time, state chips (Running, Complete, Partial, Failed, Timed out, plus Updating findings or Findings not updated) and progress. Host names narrow the list to that host; Fleet has a Scans link for each host. Filters live in the address (`#/scan?assetId=…&state=open`).
+  - **A scan's page** shows the same facts, what it read, and a per-detector table in plain words. A link that does not name a scan is refused without a request.
+  - **Refresh**: the scans list and Collectors refresh every 15 seconds; a scan's page refreshes only while it runs or its findings are being updated. Refreshes are background reads (they never keep a session alive), stop in a hidden tab, keep what the page shows until the answer arrives, and keep it if a refresh fails, except when the session has ended, which the page says. A late refresh never replaces a newer read.
+  - **Collectors** show Online, Offline or Never connected, and when they were last heard from.
+  - **Relative times** ("4 minutes ago", exact time on hover) on scans, collectors, the findings list and coverage. They keep counting while the page is open.
+- **Verified**:
+  - **Store tests**, against PostgreSQL: order, paging one at a time, progress for open, sealed and unknown-total scans, an expired scan with no projection, each filter and a combination, seven invalid queries, an empty list. 15 store mutations, all caught after adding the expired case and the finish time.
+  - **HTTP tests**: filters reach the store, refused queries never call it, errors map as elsewhere.
+  - **Console tests**: chips and progress text, link filters, relative times and the online boundary, the list refreshing in the background (and keeping its content on failure, and reporting an ended session), narrowing from the address, a scan page that stops refreshing once nothing can change, a link that is not a scan, collectors going offline as time passes, and a late refresh losing to a newer read. 24 console mutations: all caught, except two equivalent ones (a sealed scan always has a projection; an unreadable time already compares as offline, so that check was removed).
+  - **Flaky test fixed before commit**: one test waited a fixed two ticks for the browser's address change; it now waits for the request itself, and passed 12 runs in a row.
+  - **Real browser** (Chromium, light, dark and phone, under the production CSP): no overflow, no console or CSP errors, host links narrow the list, and a page left open made its first background read at 15 seconds.
+  - Go: golangci-lint, staticcheck and vet clean; `go test -race -shuffle=on ./...` passes; coverage 85.8%. Console: oxlint, Prettier, typecheck, build and the CSP check pass.
+
+## UX review, items 7 and 8: Drawers, loading and feedback
+
+- **Drawers**: "Manage" on a host and "Change status" on a collector now open in the same modal drawer as a finding's details, instead of a panel added at the bottom of the page. The drawer:
+  - takes focus on its heading and keeps Tab inside;
+  - closes on Escape, the Close button or a click outside;
+  - returns focus to the button that opened it;
+  - stops the page behind it from scrolling.
+- **Saves reload the list quietly**: after a save in a drawer, the list behind it is read again without the loading state. The table stays in place, so focus can return to the button that opened the drawer, and the drawer keeps showing the latest revision.
+  - If that quiet reload fails, the list keeps what it had; a later save that needed the new revision is refused by the server as a conflict and explained.
+- **Toasts**: a successful save is confirmed in a toast at the bottom right for 5 seconds, at most three at a time, in one polite live region. The same words stay next to the form, so nothing is lost when the toast goes. **Decision**: errors are never toasts; they stay next to the form, as alerts, until the next try.
+- **Loading**: three placeholder lines replace "Loading…" on every page. They fade in only after a quarter of a second, so a quick answer does not flash them. Screen readers still hear "Loading…".
+- **Spinners**: "Saving…" now has a spinner beside it.
+- **Transitions**: drawers slide in over a fading backdrop and toasts rise in. With the system's reduced-motion setting, none of them moves.
+- **Verified**:
+  - **Console tests** (59 pass):
+    - toasts expiring and capped at three;
+    - nothing shown outside a provider;
+    - placeholders still saying "Loading…" to screen readers;
+    - the collector status drawer taking and returning focus and locking page scroll;
+    - the Manage drawer returning focus to its own button after saves;
+    - the collector list read again after a status change.
+  - **Mutations**: 13 applied. Two survived until the last two tests above were added. One survivor remains: the spinner, which is decoration hidden from screen readers.
+  - **Real browser** (Chromium, light, dark with reduced motion, and phone, under the production CSP):
+    - focus moves into the drawer and back after Escape;
+    - the page does not scroll behind it;
+    - no overflow inside the drawer on a phone;
+    - no console or CSP errors.
+  - **Two bugs found in screenshots and fixed**:
+    - the placeholders never became visible, because the shared fade-in animation had no end state;
+    - in dark mode the drawer had no visible edge against the dimmed page.
+
+## UX review, items 9 and 10: Plain language, names and copy buttons
+
+- **Display names may contain spaces**: a host can now be called "Web server 1". **Decision**: a display name (`displayHandle`) is at most 96 bytes of valid UTF-8 and may contain:
+  - letters, marks, numbers, punctuation and symbols;
+  - single ASCII spaces between words, but no leading, trailing or doubled spaces.
+  - Tabs, line breaks, other kinds of space (no-break, ideographic), zero-width characters and text-direction overrides are refused, so a name cannot look like another one or hide text.
+  - The rule lives in one place, `contracts.ValidDisplayName`. The asset request decoder, the store and the findings cursor all use it, and OpenAPI states the same pattern for requests and responses. The other identifiers (namespace, external identity) keep the stricter token rule.
+  - The console checks the same rule before sending and trims spaces at both ends and collapses repeated ones.
+- **Add a host** has an optional "Display name" field. Without one, the host is shown by its identifier, as before. The review step reads, for example, "Web server 9 (web-9, in group default)".
+- **Errors are sentences**: each error code the API can return now has a plain-English sentence, followed by the code and the request ID in brackets for support. Codes without a sentence fall back to "The server refused this request." (or, for 404, "That could not be found. It may have been removed."). A 403 says to ask an administrator; a failed CSRF check says to reload the page.
+- **Collectors name their hosts**: `GET /v1/collectors` now returns, for each collector, the hosts it is assigned to now: `assets` (ID, display name and end of the assignment) and `assetsTruncated`.
+  - The list is bounded like a host's scopes and collectors, ordered by name then ID so the bound always picks the same hosts.
+  - Assignments that have ended or been revoked are left out.
+  - The console shows them in an "Assigned to" column, each linking to that host's scans, with "assignment ends in …" for assignments that end and "and more not shown" when the list was cut. A collector with no assignment shows "no host".
+- **Plain labels**:
+  - Fleet's registration form now says "Namespace", "Identifier" and "Display name".
+  - Collector statuses and detectors are shown as words ("Active", "Certificates"). An unknown detector is shown as reported, and the raw value stays in the tooltip.
+  - Each collector row links to its latest scan.
+- **Copy buttons** sit next to collector, host and scan IDs. Each has an accessible name ("Copy the ID …") and says "Copied" once done.
+- **On phones**, the collectors table becomes one card per collector, with a label on each line, like the scan coverage table.
+- **Verified**:
+  - **Go**:
+    - display-name rules, accepted and refused, at the decoder and the store;
+    - a findings cursor carrying a spaced name;
+    - collectors naming their hosts, including bound, order, ended and revoked assignments, and a collector with none.
+    - Mutations: 6 in the collector-hosts query, 7 in the name rule, plus the cursor and store checks. All were caught, after an unassigned-collector test was added.
+    - staticcheck first caught invisible characters written raw into a test file; they are now escape sequences.
+  - **Console tests** (62 pass):
+    - error sentences;
+    - the display-name check;
+    - the wizard sending the display name;
+    - the collectors column, the wording and the copy button.
+    - Mutations: 16 applied, all caught after two assertions were added (the wizard's request body and the "Copied" name).
+  - **Real browser** (Chromium, light, dark and phone, under the production CSP): no horizontal overflow and no console or CSP errors. One wording fix came from the screenshots ("until in 20 days" now reads "assignment ends in 20 days").
+  - **Other checks**: golangci-lint, staticcheck, race tests and gitleaks are clean; coverage is 85.8% against the 83.0% floor.
+  - **Noted for item 12**: on a phone, the header's links stack in a tall column. Item 12 covers this.
+
+## UX review, items 11 and 12: Safety, recovery and phones
+
+- **Actions that cannot be undone ask first.** "End assignment" and "Revoke it" (an enrollment) now turn into a question in place, with the action and Cancel. This closes the "confirmation dialogs" item left over from the security baseline (item 14); revoking a collector already needed a ticked box.
+  - The question says what will happen, for example "Stop collector cccccccc from scanning Web server 1? A scan it is sending now is refused."
+  - Focus moves to Cancel, so a second tap or Enter does nothing harmful. Escape or Cancel puts focus back on the original button. Escape answers only the question: it does not close the drawer around it.
+  - The question names its group, so a screen reader reads it when focus lands on Cancel.
+  - **Decision**: an inline question rather than the browser's `confirm()` dialog. It looks the same on every device, can be tested, and stays inside the page's own focus handling.
+- **A failed findings update can be retried from the console.** The audited `RetryProjection` that `server admin retry-projection` already used is now also `POST /v1/scans/{scanId}/projection/retry`:
+  - operators only;
+  - no request body;
+  - audited as `projection.retry`;
+  - answers `202` once the scan is queued again;
+  - answers `404 projection_not_failed` when the scan is unknown or its update has not failed, including after an earlier retry.
+  - Browser sessions need the usual CSRF proof, as for every write. OpenAPI documents the endpoint.
+- **Scans say what happens next.** A scan that did not go to plan has a "What happens next" section:
+  - **Timed out**: the collector stopped sending, and its next scheduled run starts a new scan.
+  - **Failed**: the collector tries again on its next run; if it keeps failing, look at the collector's log on the host.
+  - **Partial**: what it found is kept, but it never marks a finding as removed.
+  - **Findings not updated**: operators get "Update the findings again"; other roles are told to ask an operator.
+  - After a retry, or a refusal, the page reads the scan again at once. It then shows "Updating findings" and keeps watching.
+  - **Decision**: the console cannot start a scan. Collectors start scans on their own schedule, and adding "scan now" would change the collector protocol. The page says so in plain words instead of offering a button that cannot work.
+  - Coverage's alert about such scans now points to Scans instead of "an operator retry".
+- **Signing in again returns to the same page.** The server always sends the browser back to `/` after sign-in, and the place in the console lives in the URL fragment, which the server never sees.
+  - The Sign in link, and a new "Sign in again" link wherever "Your session has ended." appears (page loads, saves, and the enrollment page's background check), saves the fragment in this tab's session storage.
+  - After sign-in, the console starts on that page before anything renders, so Home never loads in between.
+  - **Security**: a place is kept or followed only if it is a plain console route: `#/`, a lowercase section, an optional ID, and URL-encoded filters, at most 512 characters. Anything else, including a tampered store, is ignored. The place is read once and then removed. A link opened to a particular page wins over the remembered place. If storage is unavailable, sign-in still works and lands on Home.
+- **Phones**:
+  - Fleet and Coverage now also become one card per row below 768 px, as the findings, scans, scan coverage and collectors tables already did. A row's actions sit side by side, a row's own heading leads its card, and captions span the card.
+  - The header's sections take a row of their own and wrap, instead of a tall narrow column.
+  - Fleet shows kinds and statuses in words ("Host", "Expected", "Retired").
+- **Drawers**: if the control holding focus disappears (an assignment that was just ended), Tab brings focus back into the drawer instead of reaching the page behind it.
+- **Verified**:
+  - **Go**: an HTTP test runs the retry against PostgreSQL:
+    - viewers and analysts refused and audited as denied;
+    - a body refused;
+    - a finished job and a bad ID answered `404`;
+    - the retry queued with fresh attempts;
+    - a second retry refused;
+    - the audit trail in order.
+    - Mutations: 6, all caught.
+  - **Console tests** (71 pass):
+    - the confirm flow: nothing sent before confirming, focus, Escape and other keys, the drawer staying open;
+    - the next-steps section for each kind of scan and role;
+    - the retry, its refusal and the reads after each;
+    - sign-in links on a page, a save and the enrollment check;
+    - which places are accepted, at the 512-character limit, a tampered store and storage that throws;
+    - the round trip, including that Home's data is never requested;
+    - focus coming back into a drawer;
+    - the plain words.
+    - A check now asserts that every stacked table (all six) labels each cell with its own column's heading.
+  - **Mutations**: 47 applied across the new code. 6 survived at first:
+    - 3 were closed with tests: keys other than Escape, the 512-character limit, and the labels;
+    - 3 were equivalent and the code was simplified: a redundant state check on scans, a redundant "returned" flag, and a check for a bare `#`.
+  - **Real browser** (Chromium, light, dark with reduced motion, and phone, under the production CSP):
+    - the inline confirm with focus on Cancel;
+    - Escape keeping the drawer open;
+    - the retry toast;
+    - the expired-session link remembering `#/collectors`, and the return to it;
+    - no horizontal overflow on any page.
+    - Two phone bugs found in screenshots and fixed: the Fleet card's actions split across columns, and the scan table's caption squeezed into a narrow column.
+  - **Other checks**: gofmt, vet, staticcheck, golangci-lint, the race tests, actionlint and gitleaks are clean. Coverage is 85.8% against the 83.0% floor.
+- **Noted for the pipeline (P4)**: no CI step lints `docs/api/openapi.yaml`. It is checked by hand today (it parses, and each new path lists its responses).
+
+## Pipeline step P4: fuzzing, API drift, Semgrep, SBOM and CodeQL
+
+- **Fuzzing** (Stage 2, new job "Fuzz"; `make fuzz`; `scripts/ci/fuzz.sh`):
+  - The script finds every `Fuzz` target in the module and runs each for 20 seconds. It fails if it finds none, so a rename cannot switch fuzzing off without anyone noticing.
+  - Four new targets, six in total:
+    - `FuzzParse`: canonical JSON is idempotent, and parsing never panics;
+    - `FuzzDecoders`: every wire decoder either refuses the input or returns a value inside the schema's bounds;
+    - `FuzzValidDisplayName`: accepted names have no control or format characters and no edge or double spaces;
+    - `FuzzDecodeCursor`: page cursors round-trip.
+  - **Bug found and fixed**: Go's base64 decoder silently skips `\r` and `\n`, so a cursor with a line break inside it was accepted as a different spelling of the same cursor. One helper, `cursorBytes`, now refuses them at all five places cursors are read: collectors, assets, findings, scans and audit. Each place has a regression test, and a mutation of each was caught. The fuzzer's input is kept in `testdata/fuzz` so it runs on every test.
+  - **Question for Ravi**: the fuzzer showed that a scope may have revision 0, zero hours of freshness, or an empty detector list. The schema allows all three, so the test follows the schema. Should a scope with no detectors, or with 0-hour freshness, be refused? This needs a decision, not a code fix.
+- **API drift check**: `TestOpenAPIMatchesServedRoutes` compares the routes the server registers with the paths, methods and minimum roles in `docs/api/openapi.yaml`, in both directions.
+  - Nine documented operations are not served yet: observations (2), the knowledge list and import, release activation, policy updates, exports (2) and the job list. They are listed by name in the test, so a new one fails until someone decides about it.
+  - Mutations: 5, all caught.
+  - This closes the gap noted under UX items 11 and 12.
+- **Semgrep** (Stage 3; also in `make security`):
+  - Pinned with hashes in `tools/semgrep/requirements.txt` (68 packages). Semgrep is LGPL; it is a CI tool and is never shipped, so the license allowlist does not apply to it.
+  - Project rules:
+    - Go: TLS verification turned off; `math/rand` outside the load generator and tests; SQL built with `fmt.Sprintf`; commands run through a shell.
+    - Console: HTML from strings, inline styles (the CSP forbids them), and persistent browser storage outside tests.
+  - Each rule has examples that `semgrep --test` checks (7 of 7 pass). The repository scan is clean, and planted violations were caught. Metrics and the version check are off.
+- **SBOM** (Stage 3, uploaded as an artifact; `make sbom`): `scripts/ci/sbom.sh` writes a CycloneDX file with Trivy, using the same pinned image as the image scan. It fails if the file lists no Go or npm packages. A local run listed 13 shipped packages (10 Go, 3 npm).
+- **CodeQL** (`.github/workflows/codeql.yml`, separate from CI because uploading needs `security-events: write`):
+  - Covers Go, TypeScript and the workflows, with the `security-extended` queries.
+  - Runs on pull requests, on pushes to main and weekly.
+  - Fixtures, rule examples and the built console are excluded.
+- **Coverage on pull requests**: the coverage job already writes the total and the floor to the run summary. A comment on the pull request waits on the Codecov decision.
+- **Owner settings**: CodeQL results show under Security → Code scanning, but they block nothing until a ruleset requires code scanning results. That is a repository setting for Ravi.
+- **Checks run**:
+  - gofmt, vet, staticcheck (also on the tools module) and golangci-lint are clean, and the race tests pass. Coverage is 85.9% against the 83.0% floor.
+  - Fuzzing ran without failures: Parse for 30 s, Decoders for 60 s, display names for 30 s and cursors for 45 s, then the script across all six targets.
+  - Semgrep, the SBOM, shellcheck, actionlint, zizmor and gitleaks are clean.
+  - The console's 71 tests, typecheck, lint, format and CSP checks pass.
+
+## Pipeline step P6: browser tests, accessibility and a load smoke
+
+- **Browser tests** (`e2e/`, Stage 6; `make e2e`): Playwright drives the console in Chromium against the whole quickstart, with the real server, worker, Keycloak and demo collector. They replace `scripts/ci/quickstart_login.py`, which covered only the sign-in.
+  - The first administrator's first sign-in through Keycloak, including the forced password change.
+  - The demo findings arrive and open in a drawer, which takes focus and returns it on Escape.
+  - The Add a host wizard adds a host and issues an enrollment with an install command; the test then revokes the enrollment through the confirm step.
+  - Signing in from a deep link (`#/collectors`) returns to that page, and signing out works.
+  - Every test fails on a CSP violation or an uncaught page error.
+  - Each test runs on a desktop in light mode and on a phone in dark mode with reduced motion: 19 tests.
+- **Accessibility**: axe checks WCAG 2.2 A and AA on every page, the findings drawer and each wizard step. It runs once animations end, so a drawer fading in is not measured half-transparent.
+  - **Bug found and fixed**: on a phone, the install command and the `policy.json` preview scroll sideways but could not be reached by keyboard, so the end of the command could not be read without a mouse (WCAG 2.1.1). Both are now named regions that take focus and show the focus ring. The lint rule now allows exactly that pattern. A console test checks both, and removing either fix is caught.
+- **Load smoke** (Stage 6, new job; `make load-smoke`; `scripts/ci/load-smoke.sh`): 10 collectors upload 200 observations a second for one minute through the real server and worker, against the same gate as the full M3 run. The result goes to the job summary.
+  - This catches a change that breaks or badly slows the upload path. It is not the capacity test.
+  - A local run here passed: 200 of 200 observations a second, acknowledgement p95 9.6 ms (gate 500 ms), projection lag p95 193 ms (gate 60 s), no failed scans, no duplicates.
+- **Security of the tests**:
+  - **Certificates are verified, not skipped.** Node checks each server's certificate against the quickstart's root. Chromium then accepts only those verified keys. Nothing goes into a system trust store.
+  - **The changed admin password and the signed-in browser state** are written owner-only to a private folder (`RUNNER_TEMP` in CI). The session cookie is read only inside the page, so it never reaches a log.
+  - **Traces, screenshots and videos are off.** Playwright's failure snapshot can include an enrollment authorization, so results stay in that private folder and are never uploaded.
+- **Licenses**: `@axe-core/playwright` and `axe-core` are MPL-2.0. They are test tooling in their own lockfile and are never shipped, so the allowlist for shipped code does not apply to them, as with Semgrep. OSV-Scanner's tools scan now also covers `e2e/package-lock.json` and Semgrep's requirements. The `e2e` files are checked by Prettier in Stage 1.
+- **Checks run**:
+  - The quickstart was built and started from scratch here. All 19 browser tests passed twice: once on a fresh start, and once more against the same quickstart, which signs in with the kept password.
+  - Probes confirmed the safety nets fail when they should: an injected inline script failed on CSP, and an unlabelled input failed on axe.
+  - The load smoke passed. A failing report renders its reasons, and a reused work folder is refused.
+  - The console's 71 tests, typecheck, lint, format, build and CSP check pass.
+  - actionlint, zizmor, shellcheck, Semgrep and gitleaks are clean.
+  - OSV could not reach its database from this sandbox, which blocks that host. It did parse both new lockfiles, and CI does the lookup.
+- **Sandbox note**: in this sandbox, images were built from a scratch copy of the Dockerfile that trusts the sandbox's network proxy and skips `apt-get`, which cannot reach Debian's mirrors here. The repository's Dockerfile is unchanged, and CI builds with it.
+
+## Pipeline step P7: checks, upgrades and removal
+
+This is the terminal side of UX item 13, apart from `setup` and the production mode (see "Not done yet" below).
+
+- **`collector check`** (the collector's "Test connection" step) tests an installed collector without scanning, uploading, renewing or changing anything:
+  - its enrollment, and its certificate's expiry;
+  - the CA bundle;
+  - `policy.json` and each folder in it;
+  - an authenticated request for its plans;
+  - each assigned scope against the policy, whether or not it is due.
+  - Each line starts with `ok`, `warn` or `FAIL` and says what to do. Folders are named by handle, never by path, like every other collector message.
+  - Exit status: 0 means ready to scan (warnings allowed), 1 means problems to fix, and 3 means the server refused this collector. Each request is tried twice, and the whole check stops after 30 seconds.
+- **`install.sh`**:
+  - **Install** now runs the check before starting the timer. A refused collector stops the install. Any other problem leaves the collector installed, and the script exits 1 with the next step.
+  - **`--check`** runs the check as the collector's account, with the server address the service uses.
+  - **`--upgrade`** replaces the binary through a rename, after verifying it exactly as a new install does. It keeps the enrollment, settings and spool, then runs the check. A binary that fails its checksum leaves the old one in place.
+  - **`--uninstall`** removes the service, timer, binary and settings. It keeps the enrollment and spool, so installing again needs no new enrollment.
+  - **`--uninstall --purge`** also deletes the enrollment, the spool and the account. It reminds you to revoke the collector in the console as well.
+  - These modes refuse any option that would change a setting, rather than ignoring it.
+- **`server doctor`** takes the flags `serve` takes and changes nothing; the database is read, never migrated. Beside a server running as process 1, as in a container, it needs no flags: `docker compose exec server server doctor`. It checks:
+  - the issuer, TLS and client CA files: whether they load and belong together, when they expire (a warning 30 days before, a failure once expired or not yet valid), and keys that group or others can read;
+  - whether the client CA trusts the collector issuer, through any middle certificates. Without that, no collector could connect;
+  - the database: whether it connects, and whether its schema version is behind this server (serve applies the rest) or newer (a failure);
+  - jobs that have waited more than 5 minutes (is the worker running?), and scans whose findings could not be updated;
+  - active collectors not heard from in a day;
+  - Keycloak's key set, and the client secret file's permissions.
+  - The quickstart's start message now names the command.
+- **Supporting changes**:
+  - `postgres.SchemaVersions` reads the version without creating the migration table.
+  - `serve`'s 23 flags moved into one shared definition, so `doctor` accepts exactly the same flags.
+- **Checks run**:
+  - **Go tests**: the collector check has 7 tests (ready, each kind of problem, not enrolled, expiry, unassigned, unreachable, revoked, and that nothing changes). The doctor has 6, including an issuer behind a middle certificate and borrowing the running server's flags. Schema versions have 1.
+  - **Mutations**: 18 on the check, and 28 on the doctor and its flag borrowing. All were caught after adding tests for the overdue-job threshold and for a chain with a middle certificate. A test that would have needed root was rewritten so it never skips.
+  - **The installer, for real here as root, against the running quickstart**: it installed, enrolled and checked; then `--check`, `--upgrade`, an upgrade with a bad checksum (refused, old binary kept), every option guard, `--uninstall`, and `--uninstall --purge`. A revoked collector made `--check` exit 3 and a re-install stop. This sandbox has no running systemd, so `systemctl` was a stub that logged its calls. CI now runs check, upgrade and both uninstalls under real systemd.
+  - **The doctor in the real quickstart container**: it reported every check `ok` and exited 0. CI now runs it after the quickstart starts.
+  - **Other checks**: gofmt, vet, staticcheck, golangci-lint (it caught a slice-aliasing risk in the new tests, now fixed), the race tests, shellcheck, actionlint, zizmor, gitleaks and Semgrep are clean. Coverage is 86.1% against the 83.0% floor.
+- **Not done yet, waiting on decisions**:
+  - **`setup` (a guided production install) and a production mode**: these wait on open decision 6, whether these commands belong in a new `quantumradar` command. They also need the release artifacts from P5. `check` and `doctor` live in the existing binaries for now and could move without changing how they behave.
+  - **A System health page in the console**: this would show the doctor's checks that need no file access. It is left for after that decision.
+
+## Pipeline step P5: reproducible, signed releases
+
+- **GoReleaser** (`.goreleaser.yaml`, pinned in `tools/goreleaser` at v2.20.6, MIT, in a module of its own) builds `server`, `worker` and `collector` for Linux amd64 and arm64, `SHA256SUMS` and the changelog. The file names are the ones `install.sh --version` already downloads, so existing install commands keep working.
+- **Reproducible binaries**: `-trimpath`, an empty build ID, no cgo, and file times from the commit. `scripts/ci/reproducible.sh` (`make reproducible`, Stage 5 and the release) builds the commit twice, in two folders with separate Go caches, and fails on any difference.
+  - Checked here: two builds matched for all 7 files. With `-trimpath` removed, the check failed, as it should.
+  - A tagged build and a snapshot of the same commit give identical `server` and `worker`. The collector differs only because it embeds its version. The README says how to reproduce each.
+- **The collector knows its version**: `collector version` prints it. GoReleaser sets it from the tag, and the Dockerfile from a `VERSION` build argument that the release passes; other builds say `dev`. It is the version the collector already reports at enrollment and in heartbeats, which was the fixed text `0.3.0` until now. `install.sh --upgrade` now says "Upgraded the collector from X to Y", and older collectors without the command show as "an earlier version". Control characters in a version are stripped before printing. CI checks the message.
+- **What a release may contain** (`scripts/ci/release-files.sh`, in Stage 5 and the release): exactly the 6 binaries, `collector-install.sh`, `SHA256SUMS` and, in a release, its signature. Every file must be in `SHA256SUMS` and match it, and nothing else may be listed. Each binary must be a static Linux executable for its machine. Probes: a missing signature, a changed checksum and an extra listed file each fail.
+- **What an image may contain** (`scripts/ci/image-contents.sh`, in Stage 5 for the scanner image, Stage 6 for the server image and the release for both). It lists every path in the image and fails on anything from `e2e/` or `tools/`, `node_modules`, Playwright, axe, Semgrep, Go sources or test files, lockfiles, `.git` or `testdata`. Both images passed. An image with `e2e/node_modules/@axe-core` added was refused.
+- **The SBOM** (`scripts/ci/sbom.sh`) now skips `e2e/` and `dist/` too. It also fails if it ever lists Playwright or axe. Trivy already left them out as development packages, so this is a guard, not a fix.
+- **The release workflow** (`release.yml`, rewritten). Each job holds only what it needs:
+  - **binaries**: build with GoReleaser; sign `SHA256SUMS` keyless with Sigstore (cosign; the bundle is `SHA256SUMS.sigstore.json`) and verify the signature against this workflow's identity; check the files; rebuild and compare; write the SBOM. Then attest build provenance and the SBOM for every file listed in `SHA256SUMS`. It can read the repository but not write to it.
+  - **images**: the server *and* the scanner image, each on native amd64 and arm64 runners. Each is checked for contents, Trivy-scanned (failing on a fixable HIGH or CRITICAL), pushed, and given provenance and SBOM attestations in the registry.
+  - **manifest**: one multi-architecture tag per image. The tag and each platform are signed with cosign, the signature is verified, and the tag gets its own provenance.
+  - **publish**: the only job that can write to the repository, and it builds nothing. It re-checks the checksums, then creates the release with the changelog and the verification steps (`.github/release-notes.md`). It runs in a `release` environment, so the owner can require approval.
+  - There are no long-lived keys: signing uses the workflow's short-lived GitHub identity. New actions are pinned to commit SHAs (cosign-installer v4.1.4, attest-build-provenance v4.2.2, attest-sbom v4.1.0, download-artifact v8.0.2), resolved from the tags with `git ls-remote`. zizmor is clean, including its strictest profile.
+- **Stage 5** now builds with GoReleaser as a release does, runs the release-files check, and builds a second time to compare. `make build` does the same, and `make ci` adds `make reproducible`. OSV-Scanner's tools scan covers GoReleaser's module.
+- **Decisions**:
+  - **Test-only accessibility tools (axe, MPL-2.0)**: accepted by the owner on 2026-12-12. They stay in `e2e/`, never ship, and are not under the shipped-dependency license allowlist. The image, release-file and SBOM checks above enforce "never ship".
+  - **release-please is not added.** Its pull requests would need a token or GitHub App beyond the default `GITHUB_TOKEN`, so that CI runs on them. That is the owner's decision. Until then, a release is a tag, and GoReleaser writes the changelog from the Conventional Commit history.
+  - **Images are not bit-for-bit reproducible**: they apply Debian's security updates at build time, deliberately, so a fix does not wait for a new base image. Their signed provenance records how each was built.
+- **Checks run**:
+  - `goreleaser check`; snapshot and tagged builds; the reproducibility check passing, and failing on a non-reproducible build.
+  - The release-files and image-contents checks, with the probes above.
+  - A Docker build with `VERSION=9.9.9`, whose collector printed `9.9.9`.
+  - The installer's upgrade, with a stand-in old collector and a new one.
+  - gofmt, vet, staticcheck, golangci-lint, the race tests, coverage 86.1% (floor 83.0%), shellcheck, hadolint, actionlint, zizmor, Semgrep and gitleaks.
+  - **Not run here**: the release workflow itself. It needs a tag, GitHub's OIDC identity and GHCR. Its first real run is the first tag, so a test tag such as `v0.4.0-rc` (a pre-release name, which the tag filter ignores) cannot exercise it either. The first release should be watched.
+- **Owner settings for releases**: Settings → Environments → `release`, with required reviewers, makes each release wait for approval before it is published.
+
+## Pipeline step P8: visibility and dependency updates
+
+- **PR summary comment** (`pr-summary.yml`, `scripts/ci/pr-summary.sh`): after CI finishes on a pull request, one comment lists every check with its result and time, the total coverage against the floor, and a link to the run. Later runs update the same comment, so it never piles up.
+  - It runs on `workflow_run`, from the default branch's code, so it can comment on pull requests from forks too. It needs `pull-requests: write` and `actions: read` and nothing else, and never runs the pull request's code.
+  - Everything from the pull request's run is treated as untrusted, because a pull request can rename its jobs. Names are reduced to plain characters, with no links, mentions, HTML or table breaks. The coverage must be a number, read from a 16-byte artifact the coverage job now uploads. The pull request is found by branch, then checked against the exact commit.
+  - Checked here against a real past run of this repository, without posting: it found pull request #36 and listed its 17 checks with their times. A probe name with a link, a mention, HTML, a table break and `www.` came out as inert text.
+- **OpenSSF Scorecard** (`scorecard.yml`): weekly, on `main`, and when branch protection changes. Results go to code scanning and to the Scorecard API, for the badge. The action is pinned to the commit behind v2.6.0's annotated tag.
+- **Badges** in the README: CI on `main`, CodeQL, Scorecard and the license. A release badge waits for the first release.
+- **Dependency updates: Dependabot** (`.github/dependabot.yml`), one grouped pull request a week per ecosystem. It covers Go modules (the root and all five tool modules), npm (`web`, `e2e`), pip (Semgrep, zizmor), GitHub Actions (the workflows and the shared setup action), the Dockerfile's images and Compose's images.
+  - A new release waits 7 days before it is proposed; security updates come at once.
+  - Titles pass the Conventional Commit check (`build(deps): ...`), and every update goes through the full CI, OSV-Scanner and license allowlist included.
+  - The file validates against the published Dependabot schema.
+- **CONTRIBUTING** now describes every workflow beside CI: CodeQL, Scorecard, the PR summary, Dependabot and the release.
+- **Choices made, open to change** (open decisions 2 to 4):
+  - **Coverage on pull requests**: self-hosted, in the PR summary comment. It needs no third-party service or token. Codecov could still be added for changed-line coverage, if wanted.
+  - **SonarQube Cloud is not added.** It needs the owner to sign up and add a token. In the meantime, golangci-lint, staticcheck, CodeQL and Semgrep cover most of what it would check for Go and TypeScript.
+  - **Dependabot rather than Renovate**: Dependabot is built into GitHub. Renovate would need its GitHub App installed with write access to the repository. Switching later means replacing one file.
+- **Stages 4 and 7**: no new jobs. Stage 4, code quality, is the linters already in Stage 1, plus CodeQL and Semgrep. Stage 7, nightly, is the daily vulnerability watch, plus the weekly CodeQL and Scorecard runs. If SonarQube Cloud is added, it becomes Stage 4.
+- **Checks run**:
+  - actionlint;
+  - zizmor, both the default profile and the strictest. Its one remaining note, on Scorecard's concurrency, is left as is: Scorecard accepts results only from a workflow with no extra settings at the top level;
+  - shellcheck on the new script, and the dry run and probe above.
+  - **Not run here**: Scorecard, Dependabot and the comment itself. They need GitHub. The first pull request after this merges will show the comment.
+- **Owner settings**:
+  - Settings → Code security → enable Dependabot security updates. The version updates in the file need no setting.
+  - Branch protection or rulesets as listed before. Scorecard will report on them.

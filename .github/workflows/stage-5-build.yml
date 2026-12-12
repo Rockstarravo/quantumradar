@@ -1,7 +1,11 @@
 name: 5 · Build
 
-# Release binaries for amd64 and arm64, and the scanner image with its
-# acceptance fixture and Trivy scan. Locally: make build
+# The release binaries for amd64 and arm64, built by GoReleaser exactly as
+# a release builds them (unsigned), checked to be only what a release
+# publishes, and built a second time to prove them reproducible. And the
+# scanner image with its acceptance fixture, a check that nothing from the
+# tests or tools is inside, and a Trivy scan.
+# Locally: make build reproducible
 on:
   workflow_call:
 
@@ -12,9 +16,9 @@ env:
 
 jobs:
   binaries:
-    name: 5 · Build · Binaries (linux amd64 and arm64)
+    name: 5 · Build · Binaries (linux amd64 and arm64, reproducible)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -22,14 +26,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
-      - name: Build
-        run: make build
+        with:
+          goreleaser: 'true'
+      - name: Build with GoReleaser and check what a release would publish
+        run: |
+          .bin/goreleaser release --snapshot --clean --skip=publish,sign
+          scripts/ci/release-files.sh
+      - name: Build again elsewhere and compare
+        run: scripts/ci/reproducible.sh
       - name: Summary
         run: |
           {
-            echo '### Binaries'
+            echo '### Binaries (reproducible)'
             echo '```'
-            (cd .bin/dist && sha256sum -- *)
+            cat dist/SHA256SUMS
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -49,6 +59,8 @@ jobs:
           docker compose --profile source build scanner
           docker compose --profile source run --rm scanner > "$RUNNER_TEMP/source-report.json"
           python3 testdata/source/verify_demo.py "$RUNNER_TEMP/source-report.json"
+      - name: Nothing from the tests or tools is in the image
+        run: scripts/ci/image-contents.sh quantumradar-scanner:local
       - name: Trivy image scan
         # Fails on a HIGH or CRITICAL vulnerability that has a fix. Every
         # finding, fixed or not, goes to the job summary.

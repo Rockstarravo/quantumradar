@@ -1,10 +1,15 @@
 name: 6 · End to end
 
-# Starts the whole quickstart with `docker compose up`, signs in as its first
-# administrator and reads the demo findings. Then installs the collector on
-# the runner with deploy/collector/install.sh under real systemd, and checks
-# that its first run reaches the server. The server image is scanned with
-# Trivy. Locally: docker compose up -d, then the same steps.
+# Starts the whole quickstart with `docker compose up`, then drives the
+# console in Chromium (desktop and phone) through the real Keycloak: the
+# first administrator's sign-in, the demo findings, the Add a host wizard,
+# a deep-link sign-in, and axe's WCAG 2.2 AA checks on every page, failing
+# on any CSP violation. Then installs the collector on the runner with
+# deploy/collector/install.sh under real systemd, checks that its first
+# run reaches the server, then checks, upgrades and removes it. The server
+# image is scanned with Trivy. A second job runs a one-minute load smoke
+# against the server and worker. Locally: see e2e/README.md and
+# scripts/ci/load-smoke.sh.
 on:
   workflow_call:
 
@@ -33,12 +38,30 @@ jobs:
           for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
             timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
           done
-      - name: Sign in and read the demo findings
+      - name: server doctor reports the quickstart healthy
+        run: docker compose exec -T server server doctor
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      # The lockfile pins every package; install scripts never run. The
+      # browser comes from Playwright's own download for this version.
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Console in the browser (sign-in, findings, wizard, axe, CSP)
+        working-directory: e2e
+        # Results, which can hold an enrollment authorization, stay in
+        # RUNNER_TEMP and are never uploaded.
         run: |
           docker compose cp server:/config/public/ca.pem "$RUNNER_TEMP/ca.pem"
           (umask 077; docker compose exec -T server cat /config/server/admin-initial-password > "$RUNNER_TEMP/admin")
-          python3 -I scripts/ci/quickstart_login.py "$RUNNER_TEMP/ca.pem" "$RUNNER_TEMP/admin"
-          rm -f "$RUNNER_TEMP/admin"
+          QR_E2E_CA="$RUNNER_TEMP/ca.pem" QR_E2E_ADMIN_PASSWORD_FILE="$RUNNER_TEMP/admin" QR_E2E_STATE="$RUNNER_TEMP/e2e" \
+            npx playwright test
+          rm -rf "$RUNNER_TEMP/admin" "$RUNNER_TEMP/e2e"
       - name: A second start changes nothing
         run: |
           docker compose up -d
@@ -70,9 +93,27 @@ jobs:
           grep -q '"delivered":\["' "$RUNNER_TEMP/collector.log"
           sudo systemctl enable --now quantumradar-collector.timer
           systemctl is-active quantumradar-collector.timer
+      - name: Check, upgrade and remove the collector
+        run: |
+          set -o pipefail
+          sudo sh deploy/collector/install.sh --check | tee "$RUNNER_TEMP/check.txt"
+          grep -q '^ok    server: reached; 1 scope assigned' "$RUNNER_TEMP/check.txt"
+          sudo sh deploy/collector/install.sh --upgrade \
+            --binary "$RUNNER_TEMP/collector" --sha256 "$(sha256sum "$RUNNER_TEMP/collector" | cut -d' ' -f1)" \
+            | tee "$RUNNER_TEMP/upgrade.txt"
+          grep -q '^Upgraded the collector from dev to dev;' "$RUNNER_TEMP/upgrade.txt"
+          sudo sh deploy/collector/install.sh --uninstall
+          if systemctl is-active quantumradar-collector.timer; then exit 1; fi
+          test ! -e /usr/local/bin/quantumradar-collector && test ! -e /etc/quantumradar
+          sudo test -s /var/lib/quantumradar/credentials.pem
+          sudo sh deploy/collector/install.sh --uninstall --purge
+          sudo test ! -e /var/lib/quantumradar
+          if id quantumradar-collector; then exit 1; fi
       - name: Logs
         if: failure()
         run: docker compose logs --no-color | grep -v 'Sign in:' | tail -300
+      - name: Nothing from the tests or tools is in the image
+        run: scripts/ci/image-contents.sh quantumradar-server:local
       - name: Trivy image scan
         # Fails on a HIGH or CRITICAL vulnerability that has a fix. Every
         # finding, fixed or not, goes to the job summary.
@@ -94,3 +135,31 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+
+  load-smoke:
+    name: 6 · End to end · Load smoke (10 collectors, 1 min)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Load smoke against the gate
+        env:
+          QR_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres?sslmode=disable&pool_max_conns=20
+        run: scripts/ci/load-smoke.sh "$RUNNER_TEMP/load"

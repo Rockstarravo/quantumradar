@@ -7,7 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -33,6 +37,11 @@ type Finding struct {
 	ArtifactKind string  `json:"artifactKind"`
 	Identity     *string `json:"identity"`
 	FirstSeen    string  `json:"firstSeen"`
+	// AssetName is the asset's display handle.
+	AssetName string `json:"assetName"`
+	// Concerns lists what the latest evidence raises: weak_key,
+	// legacy_algorithm, or nothing.
+	Concerns []string `json:"concerns"`
 	// Evidence is the finding's most recent observation, or null once
 	// retention has removed it.
 	Evidence *FindingEvidence `json:"evidence"`
@@ -60,8 +69,86 @@ type FindingPage struct {
 	NextCursor *string   `json:"nextCursor"`
 }
 
-// cursorLen is asset UUID, scope UUID and fingerprint, as raw bytes.
-const cursorLen = 16 + 16 + 32
+// Finding sort orders. SortAsset lists by host name, then a stable order
+// within each host; SortRecent by most recently seen first; SortOldest by
+// first seen, oldest first.
+const (
+	SortAsset  = "asset"
+	SortRecent = "recent"
+	SortOldest = "oldest"
+)
+
+// Concerns a finding's evidence can raise. They are judged from the latest
+// observation alone, so a finding whose evidence retention removed raises
+// none. Quantum risk arrives in milestone 4 as a separate field.
+const (
+	// ConcernWeakKey: an RSA, DSA or Diffie-Hellman key under 2048 bits, or
+	// an elliptic-curve key under 224 bits.
+	ConcernWeakKey = "weak_key"
+	// ConcernLegacyAlgorithm: MD5, SHA-1, DES, triple DES, RC2 or RC4.
+	ConcernLegacyAlgorithm = "legacy_algorithm"
+)
+
+const (
+	weakKeySQL = `(upper(o.algorithm) IN ('RSA', 'DSA', 'DH') AND o.key_bits < 2048
+		OR upper(o.algorithm) IN ('EC', 'ECDSA', 'ECDH') AND o.key_bits < 224)`
+	legacyAlgorithmSQL = `(upper(o.algorithm) IN ('MD5', 'SHA-1', 'SHA1', 'DES', '3DES', 'DESEDE', 'TRIPLEDES', 'RC2', 'RC4'))`
+)
+
+// Finding states. Current findings are new, changed or present.
+var findingStates = map[string][]string{
+	"current":           {"new", "changed", "present"},
+	"new":               {"new"},
+	"changed":           {"changed"},
+	"present":           {"present"},
+	"stale":             {"stale"},
+	"confirmed_removed": {"confirmed_removed"},
+}
+
+// MaxSearch bounds a findings search string.
+const MaxSearch = 100
+
+// FindingQuery selects and orders findings. Zero values select everything
+// in SortAsset order.
+type FindingQuery struct {
+	Cursor    string
+	Limit     int
+	Sort      string
+	State     string // a key of findingStates, or empty for every state
+	AssetID   string
+	Algorithm string // matched without regard to case
+	Concern   string // ConcernWeakKey or ConcernLegacyAlgorithm
+	Search    string // a substring of host name, algorithm, library, detector, identity or artifact kind
+}
+
+func (q *FindingQuery) validate() error {
+	if q.Limit < 1 || q.Limit > MaxPageSize {
+		return fail(KindInvalid, "invalid_limit")
+	}
+	if q.Sort == "" {
+		q.Sort = SortAsset
+	}
+	_, stateOK := findingStates[q.State]
+	switch {
+	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest:
+		return fail(KindInvalid, "invalid_sort")
+	case q.State != "" && !stateOK,
+		q.AssetID != "" && !contracts.ValidUUID(q.AssetID),
+		q.Algorithm != "" && !contracts.ValidToken(q.Algorithm),
+		q.Concern != "" && q.Concern != ConcernWeakKey && q.Concern != ConcernLegacyAlgorithm,
+		len(q.Search) > MaxSearch || !utf8.ValidString(q.Search) || strings.ContainsFunc(q.Search, unicode.IsControl):
+		return fail(KindInvalid, "invalid_filter")
+	}
+	return nil
+}
+
+// A cursor is the sort order, the last row's sort key and its identity
+// (asset, scope, fingerprint), base64url-encoded. It carries no
+// authorization: every page is re-authorized by the caller's role. A
+// cursor from one sort order is refused by another.
+const cursorIdentityLen = 16 + 16 + 32
+
+var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o'}
 
 func uuidBytes(s string) []byte {
 	b, _ := hex.DecodeString(s[0:8] + s[9:13] + s[14:18] + s[19:23] + s[24:])
@@ -73,52 +160,133 @@ func uuidString(b []byte) string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// The cursor is an opaque, fixed-length position. It carries no
-// authorization: every page is re-authorized by the caller's role.
-func encodeCursor(assetID, scopeID string, fingerprint []byte) string {
-	b := make([]byte, 0, cursorLen)
-	b = append(append(append(b, uuidBytes(assetID)...), uuidBytes(scopeID)...), fingerprint...)
+type findingPosition struct {
+	assetID, scopeID string
+	fingerprint      []byte
+	name             string    // SortAsset
+	at               time.Time // SortRecent and SortOldest
+}
+
+func encodeCursor(sort string, p findingPosition) string {
+	b := []byte{sortCodes[sort]}
+	b = append(append(append(b, uuidBytes(p.assetID)...), uuidBytes(p.scopeID)...), p.fingerprint...)
+	if sort == SortAsset {
+		b = append(b, p.name...)
+	} else {
+		b = binary.BigEndian.AppendUint64(b, uint64(p.at.UnixMicro()))
+	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func decodeCursor(c string) (assetID, scopeID string, fingerprint []byte, err error) {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(c)
-	if err != nil || len(b) != cursorLen {
-		return "", "", nil, fail(KindInvalid, "invalid_cursor")
+// cursorBytes decodes a page cursor. Go's base64 decoder skips line breaks
+// even in strict mode, so they are refused first: a cursor has exactly one
+// spelling, and one position has exactly one cursor.
+func cursorBytes(c string) ([]byte, error) {
+	if strings.ContainsAny(c, "\r\n") {
+		return nil, errors.New("line break in cursor")
 	}
-	return uuidString(b[0:16]), uuidString(b[16:32]), b[32:], nil
+	return base64.RawURLEncoding.Strict().DecodeString(c)
+}
+
+func decodeCursor(sort, c string) (findingPosition, error) {
+	bad := fail(KindInvalid, "invalid_cursor")
+	b, err := cursorBytes(c)
+	if err != nil || len(b) < 1+cursorIdentityLen || b[0] != sortCodes[sort] {
+		return findingPosition{}, bad
+	}
+	p := findingPosition{assetID: uuidString(b[1:17]), scopeID: uuidString(b[17:33]), fingerprint: b[33:65]}
+	rest := b[65:]
+	if sort == SortAsset {
+		if !contracts.ValidDisplayName(string(rest)) {
+			return findingPosition{}, bad
+		}
+		p.name = string(rest)
+	} else {
+		if len(rest) != 8 || rest[0]&0x80 != 0 {
+			return findingPosition{}, bad
+		}
+		p.at = time.UnixMicro(int64(binary.BigEndian.Uint64(rest))) //nolint:gosec // the top bit is checked above.
+	}
+	return p, nil
 }
 
 func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
-// ListFindings returns findings in (asset, scope, fingerprint) order,
-// starting after cursor when it is non-empty.
-func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (FindingPage, error) {
-	if limit < 1 || limit > MaxPageSize {
-		return FindingPage{}, fail(KindInvalid, "invalid_limit")
+// ListFindings returns one page of the findings q selects, in its order.
+func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, error) {
+	if err := q.validate(); err != nil {
+		return FindingPage{}, err
 	}
-	const columns = `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint, f.status, f.last_seen, f.last_observation_id::text,
-		f.detector, f.evidence_type, a.kind, f.identity, f.first_seen,
-		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
-		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at
-		FROM finding f JOIN artifact a ON a.id = f.artifact_id LEFT JOIN observation o ON o.id = f.last_observation_id`
-	query := columns + ` ORDER BY f.asset_id, f.scope_id, f.fingerprint LIMIT $1`
-	args := []any{limit + 1}
-	if cursor != "" {
-		a, sc, fp, err := decodeCursor(cursor)
+	args := []any{q.Limit + 1}
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	var where []string
+	if q.State != "" {
+		where = append(where, "f.status = ANY("+arg(findingStates[q.State])+"::text[])")
+	}
+	if q.AssetID != "" {
+		where = append(where, "f.asset_id = "+arg(q.AssetID)+"::uuid")
+	}
+	if q.Algorithm != "" {
+		where = append(where, "upper(o.algorithm) = upper("+arg(q.Algorithm)+")")
+	}
+	switch q.Concern {
+	case ConcernWeakKey:
+		where = append(where, weakKeySQL)
+	case ConcernLegacyAlgorithm:
+		where = append(where, legacyAlgorithmSQL)
+	}
+	if q.Search != "" {
+		// strpos, not LIKE: the search is plain text, with no wildcards.
+		where = append(where, `strpos(lower(concat_ws(' ', h.display_handle, o.algorithm, o.library, o.curve, f.detector, f.identity, a.kind)), lower(`+
+			arg(q.Search)+`)) > 0`)
+	}
+	var order string
+	switch q.Sort {
+	case SortAsset:
+		order = "h.display_handle, f.asset_id, f.scope_id, f.fingerprint"
+	case SortRecent:
+		order = "f.last_seen DESC, f.asset_id, f.scope_id, f.fingerprint"
+	case SortOldest:
+		order = "f.first_seen, f.asset_id, f.scope_id, f.fingerprint"
+	}
+	if q.Cursor != "" {
+		p, err := decodeCursor(q.Sort, q.Cursor)
 		if err != nil {
 			return FindingPage{}, err
 		}
-		query = columns + ` WHERE (f.asset_id, f.scope_id, f.fingerprint) > ($2::uuid, $3::uuid, $4::bytea)
-			ORDER BY f.asset_id, f.scope_id, f.fingerprint LIMIT $1`
-		args = append(args, a, sc, fp)
+		id := arg(p.assetID) + "::uuid, " + arg(p.scopeID) + "::uuid, " + arg(p.fingerprint) + "::bytea"
+		switch q.Sort {
+		case SortAsset:
+			where = append(where, "(h.display_handle, f.asset_id, f.scope_id, f.fingerprint) > ("+arg(p.name)+", "+id+")")
+		case SortRecent:
+			// Descending time, ascending identity within one instant.
+			at := arg(p.at)
+			where = append(where, "(f.last_seen < "+at+" OR f.last_seen = "+at+" AND (f.asset_id, f.scope_id, f.fingerprint) > ("+id+"))")
+		case SortOldest:
+			where = append(where, "(f.first_seen, f.asset_id, f.scope_id, f.fingerprint) > ("+arg(p.at)+", "+id+")")
+		}
 	}
+	query := `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint, f.status, f.last_seen, f.last_observation_id::text,
+		f.detector, f.evidence_type, a.kind, f.identity, f.first_seen, h.display_handle,
+		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
+		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at,
+		coalesce(` + weakKeySQL + `, false), coalesce(` + legacyAlgorithmSQL + `, false)
+		FROM finding f JOIN artifact a ON a.id = f.artifact_id JOIN asset h ON h.id = f.asset_id
+		LEFT JOIN observation o ON o.id = f.last_observation_id`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY " + order + " LIMIT $1"
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return FindingPage{}, err
 	}
+	defer rows.Close()
 	page := FindingPage{Items: []Finding{}}
-	var lastFP []byte
+	var last findingPosition
 	for rows.Next() {
 		var (
 			f                   Finding
@@ -128,23 +296,24 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 			e                   FindingEvidence
 			keyBits             *int32
 			observedAt          *time.Time
+			weak, legacy        bool
 		)
 		if err := rows.Scan(&f.AssetID, &f.ScopeID, &fp, &f.State, &lastSeen, &f.ObservationID,
-			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen,
+			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen, &f.AssetName,
 			&hasEvidence, &e.DetectorVersion, &e.Source, &e.Confidence, &e.Line,
-			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt); err != nil {
-			rows.Close()
+			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt,
+			&weak, &legacy); err != nil {
 			return FindingPage{}, err
 		}
-		if len(page.Items) == limit {
-			last := page.Items[limit-1]
-			next := encodeCursor(last.AssetID, last.ScopeID, lastFP)
+		if len(page.Items) == q.Limit {
+			next := encodeCursor(q.Sort, last)
 			page.NextCursor = &next
 			break
 		}
 		f.Fingerprint = hex.EncodeToString(fp)
 		f.LastSeen = timestamp(lastSeen)
 		f.FirstSeen = timestamp(firstSeen)
+		f.Concerns = []string{}
 		if hasEvidence && observedAt != nil {
 			if keyBits != nil {
 				bits := int64(*keyBits)
@@ -152,12 +321,87 @@ func (s *Store) ListFindings(ctx context.Context, cursor string, limit int) (Fin
 			}
 			e.ObservedAt = timestamp(*observedAt)
 			f.Evidence = &e
+			if weak {
+				f.Concerns = append(f.Concerns, ConcernWeakKey)
+			}
+			if legacy {
+				f.Concerns = append(f.Concerns, ConcernLegacyAlgorithm)
+			}
 		}
 		page.Items = append(page.Items, f)
-		lastFP = fp
+		last = findingPosition{assetID: f.AssetID, scopeID: f.ScopeID, fingerprint: fp, name: f.AssetName}
+		if q.Sort == SortRecent {
+			last.at = lastSeen
+		} else {
+			last.at = firstSeen
+		}
 	}
-	rows.Close()
 	return page, rows.Err()
+}
+
+// Count is one bucket of a summary.
+type Count struct {
+	Key   string `json:"key"`
+	Name  string `json:"name,omitempty"`
+	Count int64  `json:"count"`
+}
+
+// FindingSummary counts current findings (new, changed or present).
+type FindingSummary struct {
+	Total            int64   `json:"total"`
+	New              int64   `json:"new"`
+	Changed          int64   `json:"changed"`
+	Stale            int64   `json:"stale"`
+	WeakKeys         int64   `json:"weakKeys"`
+	LegacyAlgorithms int64   `json:"legacyAlgorithms"`
+	ByAlgorithm      []Count `json:"byAlgorithm"`
+	ByAsset          []Count `json:"byAsset"`
+	AsOf             string  `json:"asOf"`
+}
+
+// summaryTop bounds the algorithm and asset buckets.
+const summaryTop = 8
+
+// SummarizeFindings counts current findings in total, by concern, by
+// algorithm and by host, largest first. Stale findings are counted apart:
+// they are not current, but they may still be there.
+func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
+	out := FindingSummary{AsOf: timestamp(s.now()), ByAlgorithm: []Count{}, ByAsset: []Count{}}
+	const current = `f.status IN ('new', 'changed', 'present')`
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+current+`),
+			count(*) FILTER (WHERE f.status = 'new'), count(*) FILTER (WHERE f.status = 'changed'),
+			count(*) FILTER (WHERE f.status = 'stale'),
+			count(*) FILTER (WHERE `+current+` AND `+weakKeySQL+`),
+			count(*) FILTER (WHERE `+current+` AND `+legacyAlgorithmSQL+`)
+		FROM finding f LEFT JOIN observation o ON o.id = f.last_observation_id`).
+		Scan(&out.Total, &out.New, &out.Changed, &out.Stale, &out.WeakKeys, &out.LegacyAlgorithms)
+	if err != nil {
+		return FindingSummary{}, err
+	}
+	collect := func(query string, into *[]Count) error {
+		rows, err := s.pool.Query(ctx, query, summaryTop)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c Count
+			if err := rows.Scan(&c.Key, &c.Name, &c.Count); err != nil {
+				return err
+			}
+			*into = append(*into, c)
+		}
+		return rows.Err()
+	}
+	if err := collect(`SELECT upper(o.algorithm), '', count(*) FROM finding f JOIN observation o ON o.id = f.last_observation_id
+		WHERE `+current+` AND o.algorithm IS NOT NULL GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT $1`, &out.ByAlgorithm); err != nil {
+		return FindingSummary{}, err
+	}
+	if err := collect(`SELECT f.asset_id::text, h.display_handle, count(*) FROM finding f JOIN asset h ON h.id = f.asset_id
+		WHERE `+current+` GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT $1`, &out.ByAsset); err != nil {
+		return FindingSummary{}, err
+	}
+	return out, nil
 }
 
 // Coverage summarizes active expected scopes. Every scope is counted in
@@ -224,37 +468,81 @@ func (s *Store) Coverage(ctx context.Context) (Coverage, error) {
 
 // ScanStatus is a scan's lifecycle state as reported to operators.
 type ScanStatus struct {
-	ID          string  `json:"id"`
-	AssetID     string  `json:"assetId"`
+	ID          string `json:"id"`
+	AssetID     string `json:"assetId"`
+	AssetName   string `json:"assetName"`
+	CollectorID string `json:"collectorId"`
+	Mode        string `json:"mode"`
+	Source      string `json:"source"`
+	// StartedAt and FinishedAt are the collector's own clock; ReceivedAt
+	// is when the server opened the scan.
+	StartedAt   string  `json:"startedAt"`
+	ReceivedAt  string  `json:"receivedAt"`
+	FinishedAt  *string `json:"finishedAt"`
 	State       string  `json:"state"`
 	Outcome     *string `json:"outcome"`
 	ProjectedAt *string `json:"projectedAt"`
 	// Projection is pending, projected or failed for a sealed scan, and
 	// null for one that is open or expired.
-	Projection *string                  `json:"projection"`
-	Coverage   []contracts.CoverageUnit `json:"coverage"`
+	Projection *string `json:"projection"`
+	// Batches and Observations count what the server has accepted so far,
+	// the only progress known while a scan is open.
+	Batches      int64 `json:"batches"`
+	Observations int64 `json:"observations"`
+	// Visited sums the items the scan's detectors read; Eligible sums the
+	// items they were to read, or is null when any detector did not know
+	// its count. The rest of Eligible was skipped, inaccessible,
+	// unsupported or over budget. Both come from the sealed coverage, so
+	// they are zero and null while the scan is open.
+	Visited  int64                    `json:"visited"`
+	Eligible *int64                   `json:"eligible"`
+	Coverage []contracts.CoverageUnit `json:"coverage"`
 }
 
-// GetScan returns one scan's status.
-func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
-	if !contracts.ValidUUID(id) {
-		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
-	}
+// ScanPage is one newest-first keyset page of scans.
+type ScanPage struct {
+	Items      []ScanStatus `json:"items"`
+	NextCursor *string      `json:"nextCursor"`
+}
+
+// ScanQuery selects one page of scans, newest received first. AssetID
+// and State narrow it when set.
+type ScanQuery struct {
+	Cursor  string
+	Limit   int
+	AssetID string
+	State   string
+}
+
+var scanStates = map[string]bool{"open": true, "sealed": true, "expired": true}
+
+// scanCursorLen is the receipt time in Unix microseconds and the scan ID.
+const scanCursorLen = 8 + 16
+
+const scanColumns = `SELECT s.id::text, s.asset_id::text, h.display_handle, s.collector_id::text, s.mode, s.source,
+		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage,
+		EXISTS (SELECT 1 FROM job j WHERE j.kind = $1 AND j.dedupe_key = s.id::text AND j.state = 'failed'),
+		(SELECT count(*) FROM scan_batch b WHERE b.scan_id = s.id),
+		(SELECT coalesce(sum(b.observation_count), 0) FROM scan_batch b WHERE b.scan_id = s.id)
+	FROM scan s JOIN asset h ON h.id = s.asset_id`
+
+func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 	var (
-		st        ScanStatus
-		coverage  []byte
-		projected *time.Time
-		jobFailed bool
+		st                ScanStatus
+		coverage          []byte
+		started, received time.Time
+		finished          *time.Time
+		projected         *time.Time
+		jobFailed         bool
 	)
-	err := s.pool.QueryRow(ctx, `SELECT id::text, asset_id::text, state, outcome, projected_at, coverage,
-			EXISTS (SELECT 1 FROM job j WHERE j.kind = $2 AND j.dedupe_key = $1::text AND j.state = 'failed')
-		FROM scan WHERE id = $1::uuid`, id, ProjectJob).
-		Scan(&st.ID, &st.AssetID, &st.State, &st.Outcome, &projected, &coverage, &jobFailed)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	if err := row.Scan(&st.ID, &st.AssetID, &st.AssetName, &st.CollectorID, &st.Mode, &st.Source, &started, &received,
+		&finished, &st.State, &st.Outcome, &projected, &coverage, &jobFailed, &st.Batches, &st.Observations); err != nil {
+		return ScanStatus{}, time.Time{}, err
 	}
-	if err != nil {
-		return ScanStatus{}, err
+	st.StartedAt, st.ReceivedAt = timestamp(started), timestamp(received)
+	if finished != nil {
+		f := timestamp(*finished)
+		st.FinishedAt = &f
 	}
 	if projected != nil {
 		p := timestamp(*projected)
@@ -273,10 +561,93 @@ func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
 	st.Coverage = []contracts.CoverageUnit{}
 	if coverage != nil {
 		if err := json.Unmarshal(coverage, &st.Coverage); err != nil {
-			return ScanStatus{}, err
+			return ScanStatus{}, time.Time{}, err
 		}
 	}
-	return st, nil
+	var eligible int64
+	known := len(st.Coverage) > 0
+	for _, u := range st.Coverage {
+		st.Visited += u.Visited
+		if u.Eligible == nil {
+			known = false
+		} else {
+			eligible += *u.Eligible
+		}
+	}
+	if known {
+		st.Eligible = &eligible
+	}
+	return st, received, nil
+}
+
+// GetScan returns one scan's status.
+func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
+	if !contracts.ValidUUID(id) {
+		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	}
+	st, _, err := scanStatus(s.pool.QueryRow(ctx, scanColumns+` WHERE s.id = $2::uuid`, ProjectJob, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	}
+	return st, err
+}
+
+// ListScans returns one page of the scans q selects, newest received
+// first.
+func (s *Store) ListScans(ctx context.Context, q ScanQuery) (ScanPage, error) {
+	if q.Limit < 1 || q.Limit > MaxPageSize {
+		return ScanPage{}, fail(KindInvalid, "invalid_limit")
+	}
+	if q.AssetID != "" && !contracts.ValidUUID(q.AssetID) || q.State != "" && !scanStates[q.State] {
+		return ScanPage{}, fail(KindInvalid, "invalid_filter")
+	}
+	args := []any{ProjectJob}
+	var where []string
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	if q.AssetID != "" {
+		where = append(where, "s.asset_id = "+arg(q.AssetID)+"::uuid")
+	}
+	if q.State != "" {
+		where = append(where, "s.state = "+arg(q.State))
+	}
+	if q.Cursor != "" {
+		b, err := cursorBytes(q.Cursor)
+		if err != nil || len(b) != scanCursorLen || b[0]&0x80 != 0 {
+			return ScanPage{}, fail(KindInvalid, "invalid_cursor")
+		}
+		at := time.UnixMicro(int64(binary.BigEndian.Uint64(b[:8]))).UTC() //nolint:gosec // the top bit is checked above.
+		where = append(where, "(s.received_at, s.id) < ("+arg(at)+", "+arg(uuidString(b[8:]))+"::uuid)")
+	}
+	query := scanColumns
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY s.received_at DESC, s.id DESC LIMIT " + arg(q.Limit+1)
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return ScanPage{}, err
+	}
+	defer rows.Close()
+	page := ScanPage{Items: []ScanStatus{}}
+	var lastAt time.Time
+	for rows.Next() {
+		st, at, err := scanStatus(rows)
+		if err != nil {
+			return ScanPage{}, err
+		}
+		if len(page.Items) == q.Limit {
+			b := binary.BigEndian.AppendUint64(nil, uint64(lastAt.UnixMicro()))
+			next := base64.RawURLEncoding.EncodeToString(append(b, uuidBytes(page.Items[q.Limit-1].ID)...))
+			page.NextCursor = &next
+			break
+		}
+		page.Items = append(page.Items, st)
+		lastAt = at
+	}
+	return page, rows.Err()
 }
 
 // AuditEvent is one audited decision as reported to administrators.
@@ -308,7 +679,7 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) (AuditP
 	query := cols + ` ORDER BY at DESC, id DESC LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+		b, err := cursorBytes(cursor)
 		if err != nil || len(b) != auditCursorLen || b[0]&0x80 != 0 {
 			return AuditPage{}, fail(KindInvalid, "invalid_cursor")
 		}

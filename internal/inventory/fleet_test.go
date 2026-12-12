@@ -256,6 +256,21 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 		_, err = f.store.ListCollectors(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
+	// A well-formed cursor with a line break inside is refused, though Go's
+	// base64 decoder would skip it: each position has one cursor.
+	audit, collector := base64.RawURLEncoding.EncodeToString(make([]byte, 24)), base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	if _, err := f.store.ListAudit(ctx, audit, 10); err != nil {
+		t.Fatalf("well-formed audit cursor: %v", err)
+	}
+	if _, err := f.store.ListCollectors(ctx, collector, 10); err != nil {
+		t.Fatalf("well-formed collector cursor: %v", err)
+	}
+	for _, br := range []string{"\n", "\r"} {
+		_, err := f.store.ListAudit(ctx, audit[:8]+br+audit[8:], 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+		_, err = f.store.ListCollectors(ctx, collector[:8]+br+collector[8:], 10)
+		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
+	}
 	// A time past the int64 range is refused rather than wrapped negative.
 	negative := make([]byte, 24)
 	negative[0] = 0x80
@@ -397,7 +412,11 @@ func TestListAssetsWithScopesAndAssignments(t *testing.T) {
 		t.Fatalf("retired asset: %+v", h)
 	}
 
-	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 15))} {
+	zero := base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	if _, err := f.store.ListAssets(ctx, zero, 10); err != nil {
+		t.Fatalf("well-formed asset cursor: %v", err)
+	}
+	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 15)), zero[:4] + "\n" + zero[4:]} {
 		_, err := f.store.ListAssets(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
@@ -456,5 +475,68 @@ func TestEnrollmentStatus(t *testing.T) {
 	f.clock.advance(time.Second)
 	if st := state(late.EnrollmentID); st.State != "expired" {
 		t.Fatalf("at expiry: %+v", st)
+	}
+}
+
+func TestListCollectorsNamesTheirAssets(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c1, _ := f.enroll(t, hostAsset)
+	c2, _ := f.enroll(t, hostAsset)
+	expires := f.clock.now().Add(time.Hour)
+	_, err := f.store.AssignCollector(ctx, operator, c1, repoAsset, &expires)
+	must(t, err)
+	_, err = f.store.AssignCollector(ctx, operator, c2, repoAsset, nil)
+	must(t, err)
+	_, err = f.store.UnassignCollector(ctx, operator, c2, repoAsset)
+	must(t, err)
+
+	byID := func() map[string]inventory.Collector {
+		page, err := f.store.ListCollectors(ctx, "", 10)
+		must(t, err)
+		m := map[string]inventory.Collector{}
+		for _, c := range page.Items {
+			m[c.ID] = c
+		}
+		return m
+	}
+	got := byID()
+	one, two := got[c1], got[c2]
+	// In name order, with each assignment's end, or none.
+	if len(one.Assets) != 2 || one.Assets[0].Name != "host-1" || one.Assets[0].AssetID != hostAsset || one.Assets[0].ExpiresAt != nil ||
+		one.Assets[1].Name != "repo-1" || one.Assets[1].AssetID != repoAsset || one.Assets[1].ExpiresAt == nil ||
+		*one.Assets[1].ExpiresAt != expires.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano) || one.AssetsTruncated {
+		t.Fatalf("c1: %+v", one.Assets)
+	}
+	// An ended assignment is not listed.
+	if len(two.Assets) != 1 || two.Assets[0].AssetID != hostAsset {
+		t.Fatalf("c2: %+v", two.Assets)
+	}
+	f.clock.advance(2 * time.Hour)
+	if got := byID()[c1]; len(got.Assets) != 1 || got.Assets[0].AssetID != hostAsset {
+		t.Fatalf("expired assignment listed: %+v", got.Assets)
+	}
+
+	// Past the bound, a collector's assets are cut off and flagged.
+	_, err = f.pool.Exec(ctx, `WITH a AS (INSERT INTO asset (id, kind, namespace, external_identity, display_handle, created_at)
+		SELECT gen_random_uuid(), 'host', 'bulk', 'h' || n, 'bulk ' || lpad(n::text, 3, '0'), now() FROM generate_series(1, $2) n RETURNING id)
+		INSERT INTO collector_assignment (collector_id, asset_id, valid_from) SELECT $1, id, now() FROM a`, c1, inventory.MaxAssetChildren+5)
+	must(t, err)
+	got = byID()
+	one = got[c1]
+	// The first by name are kept: bulk 001 to bulk 100, before host-1.
+	if len(one.Assets) != inventory.MaxAssetChildren || !one.AssetsTruncated || one.Assets[0].Name != "bulk 001" ||
+		one.Assets[inventory.MaxAssetChildren-1].Name != "bulk 100" || got[c2].AssetsTruncated {
+		t.Fatalf("bounded: %d (%v), first %q", len(one.Assets), one.AssetsTruncated, one.Assets[0].Name)
+	}
+	// A collector with no assignment lists none, as an empty list.
+	lone := "dddddddd-0000-4000-8000-000000000001"
+	_, err = f.pool.Exec(ctx, `INSERT INTO collector (id, status, version, created_at) VALUES ($1, 'active', '0.1.0', now())`, lone)
+	must(t, err)
+	if c := byID()[lone]; c.Assets == nil || len(c.Assets) != 0 || c.AssetsTruncated {
+		t.Fatalf("unassigned: %+v", c)
+	}
+	if empty, err := f.store.ListCollectors(ctx, "zzzz", 1); err == nil || len(empty.Items) != 0 {
+		t.Fatalf("bad cursor: %+v %v", empty, err)
 	}
 }

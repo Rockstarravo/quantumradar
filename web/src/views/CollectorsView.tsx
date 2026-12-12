@@ -1,18 +1,51 @@
-import { useId, useState, type FormEvent } from "react";
+import { useCallback, useId, useState, type FormEvent } from "react";
 import { api, isToken, type Collector, type CollectorState } from "../api";
-import { Id, Status, Time } from "../Status";
+import { Ago, Id, Status, useNow } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
+import { usePoll } from "../usePoll";
+import { refreshMs } from "./ScanView";
 import { OutcomeLine, saved, useAction } from "../useAction";
 import { NextStep } from "./HomeView";
+import { detectorLabel } from "../labels";
+import { Drawer } from "../Drawer";
+
+// onlineWithinMs is how recent a heartbeat must be for a collector to count
+// as online. A collector reports once a run, every 15 minutes by default,
+// so an hour allows for a slow run or a missed one; a collector installed
+// with a longer --interval shows as offline between its runs.
+export const onlineWithinMs = 60 * 60 * 1000;
+
+// connection says whether a collector has been heard from lately.
+export function connection(heartbeat: string | null, now: number): "online" | "offline" | "never" {
+  if (!heartbeat) return "never";
+  // An unreadable time compares false, so it reads as offline.
+  return now - new Date(heartbeat).getTime() <= onlineWithinMs ? "online" : "offline";
+}
+
+const statusText: Record<string, string> = { active: "Active", suspended: "Suspended", revoked: "Revoked" };
+
+// capabilityLabel names a reported detector, such as x509-certificate:1,
+// in words; the exact report stays on hover.
+export function capabilityLabel(capability: string): string {
+  return detectorLabel(capability.split(":")[0] ?? capability);
+}
+
+const connectionText = { online: "Online", offline: "Offline", never: "Never connected" };
+const connectionTone = { online: "ok", offline: "bad", never: "muted" };
 
 export function CollectorsView() {
   const pager = usePager();
-  const [load, retry] = useLoad(() => api.collectors(pager.cursor), `collectors:${pager.cursor ?? ""}`);
+  const cursor = pager.cursor;
+  const fetcher = useCallback((background: boolean) => api.collectors(cursor, background), [cursor]);
+  const [load, retry, refresh] = useLoad(fetcher, `collectors:${cursor ?? ""}`);
+  usePoll(refresh, refreshMs);
+  const now = useNow();
   const [selected, setSelected] = useState<Collector | null>(null);
   return (
     <section aria-labelledby="collectors-title">
       <h1 id="collectors-title">Collectors</h1>
+      <p className="muted live">Updates every {refreshMs / 1000} seconds while this page is open.</p>
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
@@ -23,13 +56,15 @@ export function CollectorsView() {
           />
         ) : (
           <>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th scope="col">Collector</th>
+                  <th scope="col">Assigned to</th>
+                  <th scope="col">Connection</th>
                   <th scope="col">Status</th>
                   <th scope="col">Version</th>
-                  <th scope="col">Last heartbeat</th>
+                  <th scope="col">Last heard from</th>
                   <th scope="col">Last scan</th>
                   <th scope="col">Detectors</th>
                   <th scope="col">
@@ -40,24 +75,36 @@ export function CollectorsView() {
               <tbody>
                 {load.value.items.map((c) => (
                   <tr key={c.id}>
-                    <td>
-                      <Id value={c.id} />
+                    <td data-label="Collector">
+                      <Id value={c.id} copy />
                     </td>
-                    <td>
-                      <span className={`state state-${c.status}`}>{c.status}</span>
+                    <td data-label="Assigned to">
+                      <AssetNames collector={c} />
                     </td>
-                    <td>{c.version || <span className="muted">unknown</span>}</td>
-                    <td>
-                      <Time value={c.heartbeat} />
+                    <td data-label="Connection">
+                      <span className={`chip chip-${connectionTone[connection(c.heartbeat, now)]}`}>
+                        {connectionText[connection(c.heartbeat, now)]}
+                      </span>
                     </td>
-                    <td>
+                    <td data-label="Status">
+                      <span className={`state state-${c.status}`}>{statusText[c.status] ?? c.status}</span>
+                    </td>
+                    <td data-label="Version">{c.version || <span className="muted">unknown</span>}</td>
+                    <td data-label="Last heard from">
+                      <Ago value={c.heartbeat} />
+                    </td>
+                    <td data-label="Last scan">
                       {c.lastScanId ? (
-                        <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`}>{c.lastScanId.slice(0, 8)}…</a>
+                        <a href={`#/scan/${encodeURIComponent(c.lastScanId)}`} aria-label={`Latest scan by collector ${c.id.slice(0, 8)}`}>
+                          Latest scan
+                        </a>
                       ) : (
                         <span className="muted">none</span>
                       )}
                     </td>
-                    <td>{c.capabilities.length ? c.capabilities.join(", ") : <span className="muted">none reported</span>}</td>
+                    <td data-label="Detectors" title={c.capabilities.join(", ")}>
+                      {c.capabilities.length ? c.capabilities.map(capabilityLabel).join(", ") : <span className="muted">none reported</span>}
+                    </td>
                     <td>
                       {c.status !== "revoked" && (
                         <button type="button" onClick={() => setSelected(c)} aria-label={`Change status of ${c.id}`}>
@@ -80,8 +127,30 @@ export function CollectorsView() {
             </nav>
           </>
         ))}
-      {selected && <StatusForm key={selected.id} collector={selected} onChanged={retry} onClose={() => setSelected(null)} />}
+      {selected && <StatusForm key={selected.id} collector={selected} onChanged={refresh} onClose={() => setSelected(null)} />}
     </section>
+  );
+}
+
+// AssetNames lists the hosts a collector is assigned to, each linked to
+// its scans, and says when an assignment ends.
+function AssetNames({ collector: c }: { collector: Collector }) {
+  if (c.assets.length === 0) return <span className="muted">no host</span>;
+  return (
+    <ul className="plain">
+      {c.assets.map((a) => (
+        <li key={a.assetId}>
+          <a href={`#/scan?assetId=${encodeURIComponent(a.assetId)}`}>{a.name}</a>
+          {a.expiresAt && (
+            <span className="muted">
+              {" "}
+              · assignment ends <Ago value={a.expiresAt} />
+            </span>
+          )}
+        </li>
+      ))}
+      {c.assetsTruncated && <li className="muted">and more not shown</li>}
+    </ul>
   );
 }
 
@@ -105,13 +174,14 @@ function StatusForm({ collector, onChanged, onClose }: { collector: Collector; o
     if (await run(async () => saved(await api.setCollectorStatus(collector.id, status, reason)))) onChanged();
   };
   return (
-    <section className="panel" aria-labelledby="status-title">
-      <h2 id="status-title">
-        Change status of <Id value={collector.id} />
-      </h2>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+    <Drawer
+      title={
+        <>
+          Change status of <Id value={collector.id} />
+        </>
+      }
+      onClose={onClose}
+    >
       <form className="grid" onSubmit={submit} noValidate>
         <label>
           <span>New status</span>
@@ -160,6 +230,6 @@ function StatusForm({ collector, onChanged, onClose }: { collector: Collector; o
         )}
       </form>
       <OutcomeLine outcome={outcome} />
-    </section>
+    </Drawer>
   );
 }

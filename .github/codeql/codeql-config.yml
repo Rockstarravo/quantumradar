@@ -1,0 +1,11 @@
+# CodeQL configuration for codeql.yml.
+name: QuantumRadar
+queries:
+  - uses: security-extended
+paths-ignore:
+  # Detector fixtures are deliberately weak keys and odd files.
+  - testdata
+  # Semgrep rule examples are deliberately bad code. paths-ignore does not
+  # apply to Go, so the Go examples also carry a go:build ignore constraint.
+  - tools/semgrep/rules
+  - web/dist

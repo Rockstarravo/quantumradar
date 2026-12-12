@@ -33,6 +33,14 @@ func runWithParsers(ctx context.Context, args []string, output, diagnostics io.W
 			return runManagedScan(ctx, args[1:], output, diagnostics, parsers)
 		case "managed-run":
 			return runManaged(ctx, args[1:], output, diagnostics, parsers)
+		case "check":
+			return runCheck(ctx, args[1:], output, diagnostics)
+		case "version":
+			if len(args) != 1 {
+				return usage(diagnostics, "collector version")
+			}
+			fmt.Fprintln(output, collectorVersion)
+			return exitOK
 		case "source-key":
 			return runSourceKey(args[1:], output, diagnostics)
 		case "source-upload":

@@ -21,6 +21,9 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     // Check labels' text through the <span><strong> the check boxes use.
     "jsx-a11y/label-has-associated-control": ["error", { "depth": 3 }],
+    // A code block wider than the screen is a named region that a keyboard
+    // can focus to scroll (WCAG 2.1.1); axe requires it.
+    "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "region"], "tags": [] }],
     // The stylesheet import has no binding by design.
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     // Style, not correctness.

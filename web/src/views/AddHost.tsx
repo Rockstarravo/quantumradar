@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { api, isToken } from "../api";
+import { api, isDisplayName, isToken, tidyName } from "../api";
 import { Field } from "../Field";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
@@ -23,6 +23,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const [step, setStep] = useState(0);
   const [ids] = useState(() => ({ asset: crypto.randomUUID(), scope: crypto.randomUUID() }));
   const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
   const [group, setGroup] = useState("default");
   const [detectors, setDetectors] = useState(() => new Set(hostDetectors.filter((d) => d.byDefault).map((d) => d.id)));
   const [freshness, setFreshness] = useState(24);
@@ -44,12 +45,18 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
     heading.current?.focus();
   }, [step]);
 
+  // The display name falls back to the host name, which is always a valid
+  // name once the host name itself is.
+  const displayName = tidyName(title) || name;
+  const badTitle = !isDisplayName(displayName);
   const problems = [
     !isToken(name)
       ? "Enter the host's name: letters, digits and _ . : - only."
-      : !isToken(group)
-        ? "The group uses letters, digits and _ . : - only."
-        : "",
+      : badTitle
+        ? "The display name has a character it may not hold, or is too long."
+        : !isToken(group)
+          ? "The group uses letters, digits and _ . : - only."
+          : "",
     detectors.size === 0 ? "Choose at least one thing to look for." : "",
     foldersProblem(folders),
     "",
@@ -69,7 +76,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const create = () =>
     run(async () => {
       if (!registered) {
-        await api.registerAsset(ids.asset, { kind: "host", namespace: group, externalIdentity: name, displayHandle: name });
+        await api.registerAsset(ids.asset, { kind: "host", namespace: group, externalIdentity: name, displayHandle: displayName });
         setRegistered(true);
       }
       await api.reviseScope(ids.asset, ids.scope, {
@@ -117,7 +124,15 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
             value={name}
             onChange={setName}
             invalid={tried && !isToken(name)}
-            hint="How the host appears in QuantumRadar, such as web-1."
+            hint="The machine's own name, such as web-1."
+            disabled={registered}
+          />
+          <Field
+            label="Display name (optional)"
+            value={title}
+            onChange={setTitle}
+            invalid={tried && badTitle}
+            hint="How it appears in QuantumRadar; spaces are fine, such as Web server 1. Left empty, the host name is used."
             disabled={registered}
           />
           <Field
@@ -181,7 +196,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
           <dl>
             <dt>Host</dt>
             <dd>
-              {name} <span className="muted">in group {group}</span>
+              {displayName} <span className="muted">{displayName === name ? `in group ${group}` : `(${name}, in group ${group})`}</span>
             </dd>
             <dt>Looks for</dt>
             <dd>
@@ -210,7 +225,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
       {step === 4 && (
         <div>
           <p role="status">
-            <strong>{name}</strong> is added. Install a collector on it to start scanning.
+            <strong>{displayName}</strong> is added. Install a collector on it to start scanning.
           </p>
           <Enrollment assetId={ids.asset} selectors={selectorFlags(folders)} onEnrolled={onChanged} heading={false} />
         </div>
@@ -321,7 +336,8 @@ function PolicyPreview({ folders }: { folders: Folder[] }) {
         </span>
         <CopyButton text={text} />
       </div>
-      <pre className="code" aria-label="policy.json">
+      {/* Focusable, so a keyboard can scroll a line wider than the screen. */}
+      <pre className="code" role="region" aria-label="policy.json" tabIndex={0}>
         {text}
       </pre>
     </div>

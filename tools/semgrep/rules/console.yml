@@ -1,0 +1,44 @@
+# Project rules for the console: it runs under a strict content security
+# policy and handles sessions, so these never appear. Examples in
+# console.tsx (semgrep --test).
+rules:
+  - id: html-from-strings
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      The console never turns strings into HTML or code: render text with
+      React, which escapes it.
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $X.innerHTML = $V
+      - pattern: $X.outerHTML = $V
+      - pattern: $X.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)
+
+  - id: inline-style
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Styles live in styles.css. The console's policy allows only its own
+      stylesheet; use a class.
+    pattern: <$EL style={...} />
+
+  - id: persistent-browser-storage
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Nothing is kept in localStorage or IndexedDB: they outlive the session
+      and every script on the origin can read them. Only signin.tsx keeps the
+      return place, in this tab's sessionStorage.
+    pattern-either:
+      - pattern: localStorage
+      - pattern: window.localStorage
+      - pattern: indexedDB
+      - pattern: window.indexedDB
+    paths:
+      # Tests may look into storage to prove nothing was kept there.
+      exclude:
+        - '*.test.ts'
+        - '*.test.tsx'

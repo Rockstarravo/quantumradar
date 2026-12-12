@@ -127,7 +127,7 @@ func (s *Store) PutAsset(ctx context.Context, p Principal, id string, in AssetIn
 // under the same ID conflicts.
 func (s *Store) RegisterAsset(ctx context.Context, p Principal, id string, in AssetInput) (replayed bool, err error) {
 	if !contracts.ValidUUID(id) || (in.Kind != "host" && in.Kind != "repository") ||
-		!validCode(in.Namespace) || !validCode(in.ExternalIdentity) || !validCode(in.DisplayHandle) {
+		!validCode(in.Namespace) || !validCode(in.ExternalIdentity) || !contracts.ValidDisplayName(in.DisplayHandle) {
 		return false, fail(KindInvalid, "invalid_request")
 	}
 	now := s.now()

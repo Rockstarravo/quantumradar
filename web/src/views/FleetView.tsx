@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, isToken, type Asset, type AssetInput, type Collector } from "../api";
+import { api, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector } from "../api";
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
+import { Drawer } from "../Drawer";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
 import { AddHost, freshnessChoices } from "./AddHost";
 import { Enrollment } from "./Enrollment";
 import { NextStep } from "./HomeView";
+import { Confirm } from "../Confirm";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
@@ -17,7 +19,7 @@ import { NextStep } from "./HomeView";
 // host wizard opens.
 export function FleetView({ add = false }: { add?: boolean }) {
   const pager = usePager();
-  const [load, retry] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
+  const [load, retry, refresh] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
   // The managed asset is kept apart from the page, so reloading the list
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
@@ -61,7 +63,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
           )
         ) : (
           <>
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th scope="col">Asset</th>
@@ -78,26 +80,33 @@ export function FleetView({ add = false }: { add?: boolean }) {
               <tbody>
                 {load.value.items.map((a) => (
                   <tr key={a.id}>
-                    <td>
-                      {a.displayHandle} <Id value={a.id} />
+                    <td data-label="Asset">
+                      <span>
+                        {a.displayHandle} <Id value={a.id} copy />
+                      </span>
                     </td>
-                    <td>{a.kind}</td>
-                    <td>
-                      {a.namespace} / {a.externalIdentity}
+                    <td data-label="Kind">{kindText[a.kind] ?? a.kind}</td>
+                    <td data-label="Identity">
+                      <span>
+                        {a.namespace} / {a.externalIdentity}
+                      </span>
                     </td>
-                    <td>
-                      <span className={`state state-${a.status}`}>{a.status}</span>
+                    <td data-label="Status">
+                      <span className={`state state-${a.status}`}>{assetStatusText[a.status] ?? a.status}</span>
                     </td>
-                    <td>
+                    <td data-label="Scopes">
                       <ScopeList asset={a} />
                     </td>
-                    <td>
+                    <td data-label="Collectors">
                       <CollectorList asset={a} />
                     </td>
-                    <td>
+                    <td className="row-actions">
                       <button type="button" onClick={() => setSelected(a)} aria-label={`Manage ${a.displayHandle}`}>
                         Manage
                       </button>
+                      <a href={`#/scan?assetId=${encodeURIComponent(a.id)}`} aria-label={`Scans of ${a.displayHandle}`}>
+                        Scans
+                      </a>
                     </td>
                   </tr>
                 ))}
@@ -114,11 +123,17 @@ export function FleetView({ add = false }: { add?: boolean }) {
             </nav>
           </>
         ))}
-      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={retry} onClose={() => setSelected(null)} />}
+      {/* A save reloads the list quietly, so the table behind the drawer, and
+          the button focus returns to, stay in place. */}
+      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={refresh} onClose={() => setSelected(null)} />}
       <RegisterAsset onSaved={retry} />
     </section>
   );
 }
+
+const kindText: Record<string, string> = { host: "Host", repository: "Repository" };
+// The schema allows only these two; Coverage counts "expected" assets too.
+const assetStatusText: Record<string, string> = { expected: "Expected", retired: "Retired" };
 
 function ScopeList({ asset }: { asset: Asset }) {
   if (asset.scopes.length === 0) return <span className="muted">none</span>;
@@ -156,6 +171,7 @@ function CollectorList({ asset }: { asset: Asset }) {
 }
 
 const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
+export const nameHint = "How it appears in QuantumRadar. Spaces are fine, such as Web server 1.";
 
 // RegisterAsset registers any kind of asset by its raw fields, for
 // repositories and for hosts the wizard does not fit.
@@ -166,12 +182,16 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
   const [form, setForm] = useState<AssetInput>({ kind: "host", namespace: "", externalIdentity: "", displayHandle: "" });
   const [tried, setTried] = useState(false);
   const [outcome, run] = useAction();
-  const bad = { namespace: !isToken(form.namespace), externalIdentity: !isToken(form.externalIdentity), displayHandle: !isToken(form.displayHandle) };
+  const bad = {
+    namespace: !isToken(form.namespace),
+    externalIdentity: !isToken(form.externalIdentity),
+    displayHandle: !isDisplayName(tidyName(form.displayHandle)),
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (bad.namespace || bad.externalIdentity || bad.displayHandle) return;
-    const ok = await run(async () => saved(await api.registerAsset(id, form)));
+    const ok = await run(async () => saved(await api.registerAsset(id, { ...form, displayHandle: tidyName(form.displayHandle) })));
     if (ok) {
       onSaved();
       setId(crypto.randomUUID());
@@ -198,16 +218,18 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
           hint={tokenHint}
         />
         <Field
-          label="External identity"
+          label="Identifier"
           value={form.externalIdentity}
           onChange={(v) => setForm({ ...form, externalIdentity: v })}
           invalid={tried && bad.externalIdentity}
+          hint={`Unique within the namespace, such as the repository's path. ${tokenHint}`}
         />
         <Field
-          label="Display handle"
+          label="Display name"
           value={form.displayHandle}
           onChange={(v) => setForm({ ...form, displayHandle: v })}
           invalid={tried && bad.displayHandle}
+          hint={nameHint}
         />
         <div>
           <button type="submit" disabled={outcome.busy}>
@@ -217,7 +239,9 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
       </form>
       {tried && (bad.namespace || bad.externalIdentity || bad.displayHandle) && (
         <p className="error" role="alert">
-          Fix the marked fields. {tokenHint}
+          {bad.namespace || bad.externalIdentity
+            ? `The namespace and identifier use letters, digits and _ . : - only, up to 96 characters.`
+            : "The display name has a character it may not hold, or is too long."}
         </p>
       )}
       <OutcomeLine outcome={outcome} />
@@ -227,17 +251,18 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
 
 function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: () => void; onClose: () => void }) {
   return (
-    <section className="panel" aria-labelledby="manage-title">
-      <h2 id="manage-title">
-        Manage {asset.displayHandle} <Id value={asset.id} />
-      </h2>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+    <Drawer
+      title={
+        <>
+          Manage {asset.displayHandle} <Id value={asset.id} />
+        </>
+      }
+      onClose={onClose}
+    >
       <ScopeForm asset={asset} onChanged={onChanged} />
       <Assignments asset={asset} onChanged={onChanged} />
       <Enrollment assetId={asset.id} onEnrolled={onChanged} />
-    </section>
+    </Drawer>
   );
 }
 
@@ -420,9 +445,14 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
               ) : (
                 "with no end"
               )}{" "}
-              <button type="button" disabled={outcome.busy} onClick={() => unassign(c.collectorId)} aria-label={`End assignment of ${c.collectorId}`}>
-                End assignment
-              </button>
+              <Confirm
+                label="End assignment"
+                ariaLabel={`End assignment of ${c.collectorId}`}
+                question={`Stop collector ${c.collectorId.slice(0, 8)} from scanning ${asset.displayHandle}? A scan it is sending now is refused.`}
+                action="End assignment"
+                disabled={outcome.busy}
+                onConfirm={() => void unassign(c.collectorId)}
+              />
             </li>
           ))}
         </ul>

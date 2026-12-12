@@ -389,6 +389,16 @@ func TestRegistryIdempotenceAndConflicts(t *testing.T) {
 		t.Fatalf("expected 2 asset audit events, got %d", events)
 	}
 	wantCode(t, f.store.PutAsset(ctx, admin, "not-a-uuid", inventory.AssetInput{}), inventory.KindInvalid, "invalid_request")
+	// Names may hold single spaces; identifiers may not.
+	spaced := "aaaaaaaa-0000-4000-8000-00000000000a"
+	must(t, f.store.PutAsset(ctx, admin, spaced, inventory.AssetInput{Kind: "host", Namespace: "site", ExternalIdentity: "web-9", DisplayHandle: "Web server 9"}))
+	for _, in := range []inventory.AssetInput{
+		{Kind: "host", Namespace: "site", ExternalIdentity: "web 10", DisplayHandle: "Web server 10"},
+		{Kind: "host", Namespace: "site", ExternalIdentity: "web-10", DisplayHandle: "Web  server 10"},
+		{Kind: "host", Namespace: "site", ExternalIdentity: "web-10", DisplayHandle: "Web\u202eserver"},
+	} {
+		wantCode(t, f.store.PutAsset(ctx, admin, "aaaaaaaa-0000-4000-8000-00000000000b", in), inventory.KindInvalid, "invalid_request")
+	}
 }
 
 func ptr(s string) *string { return &s }

@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { ApiError, api, logout, roleRank, type Session } from "./api";
 import { Status } from "./Status";
 import { useLoad } from "./useLoad";
+import { ToastProvider } from "./Toast";
 import { CoverageView } from "./views/CoverageView";
 import { FindingsView } from "./views/FindingsView";
 import { ScanView } from "./views/ScanView";
 import { CollectorsView } from "./views/CollectorsView";
 import { FleetView } from "./views/FleetView";
 import { HomeView } from "./views/HomeView";
+import { SignInLink, takePlace } from "./signin";
 
 interface Route {
   path: string;
@@ -19,20 +21,34 @@ const routes: Route[] = [
   { path: "home", label: "Home", minRole: "viewer" },
   { path: "coverage", label: "Coverage", minRole: "viewer" },
   { path: "findings", label: "Findings", minRole: "viewer" },
-  { path: "scan", label: "Scan status", minRole: "viewer" },
+  { path: "scan", label: "Scans", minRole: "viewer" },
   { path: "fleet", label: "Fleet", minRole: "operator" },
   { path: "collectors", label: "Collectors", minRole: "operator" },
 ];
 
 // The route lives in the fragment, so the server only ever serves the page
-// itself and the console needs no server-side routes.
-function currentRoute(): { path: string; arg: string } {
-  const [path = "", arg = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
-  return { path, arg: decodeURIComponent(arg) };
+// itself and the console needs no server-side routes. A view's own state,
+// such as the findings filters, follows a "?" in the fragment.
+function currentRoute(): { path: string; arg: string; query: string } {
+  const [route = "", query = ""] = window.location.hash.replace(/^#\/?/, "").split("?", 2);
+  const [path = "", arg = ""] = route.split("/");
+  let decoded = "";
+  try {
+    decoded = decodeURIComponent(arg);
+  } catch {
+    decoded = "";
+  }
+  return { path, arg: decoded, query };
 }
 
 function useHashRoute() {
-  const [route, setRoute] = useState(currentRoute);
+  // Back from signing in, start where the user was, before anything
+  // renders or loads. A link opened to a particular page wins.
+  const [route, setRoute] = useState(() => {
+    const back = takePlace();
+    if (back && window.location.hash === "") window.history.replaceState(window.history.state, "", back);
+    return currentRoute();
+  });
   useEffect(() => {
     const onChange = () => setRoute(currentRoute());
     window.addEventListener("hashchange", onChange);
@@ -46,9 +62,7 @@ function SignIn() {
     <main className="signin">
       <h1>QuantumRadar</h1>
       <p>Sign in with your organization's account to see the inventory.</p>
-      <a className="button" href="/auth/login">
-        Sign in
-      </a>
+      <SignInLink className="button" label="Sign in" />
     </main>
   );
 }
@@ -104,14 +118,16 @@ export function App() {
           {signOutError}
         </p>
       )}
-      <main>
-        {active?.path === "home" && <HomeView role={me.role} />}
-        {active?.path === "coverage" && <CoverageView />}
-        {active?.path === "findings" && <FindingsView />}
-        {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
-        {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
-        {active?.path === "collectors" && <CollectorsView />}
-      </main>
+      <ToastProvider>
+        <main>
+          {active?.path === "home" && <HomeView role={me.role} />}
+          {active?.path === "coverage" && <CoverageView />}
+          {active?.path === "findings" && <FindingsView query={route.query} />}
+          {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
+          {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
+          {active?.path === "collectors" && <CollectorsView />}
+        </main>
+      </ToastProvider>
     </>
   );
 }

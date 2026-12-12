@@ -1,0 +1,21 @@
+{
+  "name": "quantumradar-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Browser tests against a running quickstart. Test tooling only: nothing here ships.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "format": "prettier --write playwright.config.ts state.ts tests package.json .prettierrc.json README.md",
+    "format:check": "prettier --check playwright.config.ts state.ts tests package.json .prettierrc.json README.md"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "prettier": "3.10.2"
+  }
+}

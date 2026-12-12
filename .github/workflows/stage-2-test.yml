@@ -1,8 +1,8 @@
 name: 2 · Test
 
 # Go tests against PostgreSQL 16 on amd64 and arm64, the coverage floor, the
-# collector's resource profile and the console. Locally: make test, make cover,
-# make web
+# collector's resource profile, a short run of every fuzz target and the
+# console. Locally: make test, make cover, make fuzz, make web
 on:
   workflow_call:
 
@@ -81,7 +81,18 @@ jobs:
       - name: Coverage across packages, against .github/coverage-floor
         run: |
           go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./...
+          mkdir -p "$RUNNER_TEMP/coverage-total"
+          go tool cover -func="$RUNNER_TEMP/cover.out" \
+            | awk '/^total:/ { sub("%", "", $NF); print $NF }' > "$RUNNER_TEMP/coverage-total/total.txt"
           scripts/ci/coverage-gate.sh "$RUNNER_TEMP/cover.out"
+      # The pull request summary comment (pr-summary.yml) shows this number.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-total
+          path: ${{ runner.temp }}/coverage-total/total.txt
+          if-no-files-found: ignore
+          retention-days: 3
 
   collector-profile:
     name: 2 · Test · Collector resource profile (arm64)
@@ -102,6 +113,23 @@ jobs:
           sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=4G -- \
             /usr/bin/python3 "$GITHUB_WORKSPACE/testdata/host/resource_benchmark.py" \
             "$RUNNER_TEMP/collector" --cpu "$cpu"
+
+  fuzz:
+    name: 2 · Test · Fuzz (every target, 20 s each)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      # A failing input is printed in the log; Go also writes it under the
+      # package's testdata/fuzz/, which is lost with the runner, so copy it
+      # from the log into a seed file with the fix.
+      - name: Fuzz the request decoders, the cursor and the host parsers
+        run: scripts/ci/fuzz.sh 20
 
   console:
     name: 2 · Test · Console

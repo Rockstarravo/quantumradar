@@ -1,0 +1,43 @@
+# Browser tests
+
+Playwright drives the console in Chromium against a running quickstart: the real server, worker, Keycloak and demo collector. Each test also
+fails on a Content-Security-Policy violation or an error in the page.
+
+- **Sign-in** (`tests/sign-in.setup.ts`): the first administrator signs in with the generated password and sets a new one, as Keycloak requires.
+- **Console** (`tests/console.spec.ts`), on a desktop in light mode and on a phone in dark mode with reduced motion:
+  - the demo findings arrive and open in a drawer that takes and returns focus;
+  - every page meets WCAG 2.2 A and AA as far as axe can check;
+  - the Add a host wizard adds a host and issues an enrollment, which the test then revokes;
+  - signing in from a deep link returns to the same page.
+
+## Run them
+
+Start a fresh quickstart from the repository root, then point the tests at its CA and the admin's first password:
+
+```sh
+docker compose up -d
+docker compose cp server:/config/public/ca.pem /tmp/qr-ca.pem
+(umask 077; docker compose exec -T server cat /config/server/admin-initial-password > /tmp/qr-admin)
+cd e2e && npm ci --ignore-scripts && npx playwright install chromium
+QR_E2E_CA=/tmp/qr-ca.pem QR_E2E_ADMIN_PASSWORD_FILE=/tmp/qr-admin npx playwright test
+```
+
+| Variable                     | Meaning                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `QR_E2E_CA`                  | The quickstart's development root. Required.                                                           |
+| `QR_E2E_ADMIN_PASSWORD_FILE` | The admin's generated first password. Required.                                                        |
+| `QR_E2E_STATE`               | A private folder for the new password, the signed-in state and results. Default `test-results/.state`. |
+| `QR_E2E_URL`                 | The console. Default `https://localhost:10443`.                                                        |
+| `QR_E2E_KEYCLOAK_URL`        | Keycloak. Default `https://localhost:8843`.                                                            |
+
+The first run changes the admin's password and keeps the new one in `QR_E2E_STATE`, so a second run against the same quickstart signs in
+with it. To start over, run `docker compose down -v` and remove that folder.
+
+## Security
+
+- **Certificates are verified.** Node checks each server's certificate against `QR_E2E_CA`, and Chromium is then told to accept only those
+  verified keys. Nothing is added to a system trust store.
+- **Secrets stay private.** The new password and the browser state are written with owner-only permissions. Traces, screenshots and videos
+  are off. A failure's page snapshot can show an enrollment authorization, so results go to `QR_E2E_STATE` and CI never uploads them.
+- **Not shipped.** This folder is test tooling and is never shipped. `@axe-core/playwright` and `axe-core` are MPL-2.0, which is outside the
+  allowlist for shipped code. OSV-Scanner checks this lockfile for vulnerabilities with the other tools (`scripts/ci/osv.sh --tools`).

@@ -27,7 +27,7 @@ func TestListFindingsPagesInStableOrder(t *testing.T) {
 	var all []inventory.Finding
 	cursor, pages := "", 0
 	for {
-		page, err := f.store.ListFindings(ctx, cursor, 3)
+		page, err := f.store.ListFindings(ctx, inventory.FindingQuery{Cursor: cursor, Limit: 3})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestListFindingsPagesInStableOrder(t *testing.T) {
 	lc, _ := lib.enroll(t, hostAsset)
 	lib.scan(t, lc, scanSpec{seen: []sighting{{detector: "dpkg", kind: "package", locator: "p", library: "openssl"}}})
 	lib.drain(t)
-	if page, err := lib.store.ListFindings(ctx, "", 10); err != nil || len(page.Items) != 1 || page.Items[0].Identity == nil ||
+	if page, err := lib.store.ListFindings(ctx, inventory.FindingQuery{Limit: 10}); err != nil || len(page.Items) != 1 || page.Items[0].Identity == nil ||
 		*page.Items[0].Identity != "openssl" || page.Items[0].ArtifactKind != "package" || page.Items[0].Evidence == nil ||
 		page.Items[0].Evidence.Library == nil || *page.Items[0].Evidence.Library != "openssl" || page.Items[0].Evidence.KeyBits != nil {
 		t.Fatalf("package finding: %+v %v", page.Items, err)
@@ -83,13 +83,13 @@ func TestListFindingsPagesInStableOrder(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `UPDATE finding SET last_observation_id = NULL, first_seen = last_seen - interval '1 day' WHERE fingerprint = decode($1, 'hex')`, all[0].Fingerprint); err != nil {
 		t.Fatal(err)
 	}
-	if page, err := f.store.ListFindings(ctx, "", 1); err != nil || page.Items[0].Evidence != nil || page.Items[0].ObservationID != nil || page.Items[0].Detector != "x509" ||
+	if page, err := f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 1}); err != nil || page.Items[0].Evidence != nil || page.Items[0].ObservationID != nil || page.Items[0].Detector != "x509" ||
 		page.Items[0].FirstSeen >= page.Items[0].LastSeen {
 		t.Fatalf("finding without its observation: %+v %v", page.Items, err)
 	}
 
 	// An exact page boundary ends with a null cursor, not an empty page.
-	page, err := f.store.ListFindings(ctx, "", 7)
+	page, err := f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 7})
 	if err != nil || len(page.Items) != 7 || page.NextCursor != nil {
 		t.Fatalf("exact page: %d items, cursor %v, %v", len(page.Items), page.NextCursor, err)
 	}
@@ -102,16 +102,16 @@ func TestListFindingsPagesInStableOrder(t *testing.T) {
 		base64.StdEncoding.EncodeToString(append(valid[:61], 0xfb, 0xff, 0xff)),
 		base64.RawURLEncoding.EncodeToString(valid)[:85] + "B", // non-canonical trailing bits
 	} {
-		_, err := f.store.ListFindings(ctx, bad, 10)
+		_, err := f.store.ListFindings(ctx, inventory.FindingQuery{Cursor: bad, Limit: 10})
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
 	for _, limit := range []int{0, -1, inventory.MaxPageSize + 1} {
-		_, err := f.store.ListFindings(ctx, "", limit)
+		_, err := f.store.ListFindings(ctx, inventory.FindingQuery{Limit: limit})
 		wantCode(t, err, inventory.KindInvalid, "invalid_limit")
 	}
 	// An empty inventory returns an empty array, not null.
 	empty := setup(t)
-	if page, err := empty.store.ListFindings(ctx, "", 10); err != nil || page.Items == nil || len(page.Items) != 0 || page.NextCursor != nil {
+	if page, err := empty.store.ListFindings(ctx, inventory.FindingQuery{Limit: 10}); err != nil || page.Items == nil || len(page.Items) != 0 || page.NextCursor != nil {
 		t.Fatalf("empty: %+v %v", page, err)
 	}
 }

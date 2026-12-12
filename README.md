@@ -1,4 +1,10 @@
 # quantumradar
+
+[![CI](https://github.com/Rockstarravo/quantumradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rockstarravo/quantumradar/actions/workflows/ci.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/Rockstarravo/quantumradar/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Rockstarravo/quantumradar/actions/workflows/codeql.yml?query=branch%3Amain)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Rockstarravo/quantumradar/badge)](https://scorecard.dev/viewer/?uri=github.com/Rockstarravo/quantumradar)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 An open-source, vendor-agnostic platform for cryptographic discovery, inventory, quantum vulnerability assessment, and post-quantum readiness.
 
 ## Quickstart
@@ -18,7 +24,7 @@ The first start runs `server init`. It generates the following into a Docker vol
 
 The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
 
-To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a `SHA256SUMS` file.
+To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
 ### Add a host
 
@@ -38,7 +44,29 @@ sudo sh install.sh --server SERVER-HOST --ca quantumradar-ca.pem --authorization
 - creates the `quantumradar-collector` system user and its private state directory;
 - writes `/etc/quantumradar/policy.json` from the `--selector handle=root` options;
 - enrolls once, reading the authorization from its file or the terminal, never from the command line;
-- installs a hardened systemd service with a timer that runs `managed-run` every 15 minutes (`--interval`).
+- installs a hardened systemd service with a timer that runs `managed-run` every 15 minutes (`--interval`);
+- checks the result before starting the timer, and exits non-zero if the check finds a problem.
+
+The same script looks after the collector afterwards:
+
+| Command | What it does |
+| --- | --- |
+| `sudo sh install.sh --check` | Tests the installed collector without scanning or changing anything: its enrollment and certificate, the CA, `policy.json` and each folder, and that the server answers it. It also tests each assigned scope against the policy. Each line starts with `ok`, `warn` or `FAIL` and says what to do. Exit status 0 means ready to scan (warnings allowed), 1 means problems to fix, and 3 means the server refused this collector. |
+| `sudo sh install.sh --upgrade --version vX.Y.Z` | Replaces the binary, checked against the release's `SHA256SUMS` (or `--binary FILE --sha256 HEX`), keeps the enrollment, settings and spool, then runs the check. |
+| `sudo sh install.sh --uninstall` | Stops and removes the service, timer, binary and `/etc/quantumradar`. The enrollment and spool stay in `/var/lib/quantumradar`, so installing again needs no new enrollment. |
+| `sudo sh install.sh --uninstall --purge` | Also deletes the enrollment, the spool and the `quantumradar-collector` account. Revoke the collector in the console (Collectors) too, so its certificate is no longer accepted. |
+
+These modes keep the installed settings and refuse options that would change them.
+
+To check a server, run `server doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server server doctor`). It starts nothing and changes nothing. It checks:
+- the issuer, TLS and client CA files, and when each expires;
+- whether collectors' certificates will verify;
+- the database and its schema version;
+- whether the worker is keeping up, and any scans whose findings could not be updated;
+- collectors that have not been heard from in a day;
+- Keycloak's key set.
+
+Each line starts with `ok`, `warn` or `FAIL`, and the command exits 1 if any check failed.
 
 By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
 
@@ -180,8 +208,29 @@ Every pull request, and every push to `main`, runs the CI workflow once. Its sta
 - **Checks**: formatting, module hygiene, `go vet`, `staticcheck`, `golangci-lint`, console lint and formatting, `gitleaks` over the history, and lint for workflows (`actionlint`, `zizmor`), shell scripts and the Dockerfile.
 - **Tests**: the Go suite against PostgreSQL 16 on amd64 and arm64, the coverage floor, the collector's resource profile, and the console.
 - **Security**: `govulncheck`, OSV-Scanner with the license allowlist, `go-licenses`, and Trivy for secrets and configuration.
-- **Build**: binaries for both architectures, and the scanner image with its Trivy scan.
-
-- **End to end**: `docker compose up` from a clean checkout; a scripted sign-in as the first administrator that reads the demo findings; a second start that must change nothing; and `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan. The server image is scanned with Trivy.
+- **Build**: the release binaries for both architectures with GoReleaser, built twice to prove them reproducible and checked to be exactly what a release publishes; and the scanner image with its acceptance run and Trivy scan.
+- **End to end**: `docker compose up` from a clean checkout; browser tests in Chromium through the real Keycloak (`e2e/`), with axe accessibility checks and a fail on any CSP violation; a second start that must change nothing; `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan, followed by its check, upgrade and uninstall; and a one-minute load smoke. The server image is scanned with Trivy.
 
 Branch protection needs only **✅ All required checks**. A daily vulnerability watch opens an issue when a new advisory affects `main`, without turning `main` red. [CONTRIBUTING.md](CONTRIBUTING.md) lists every check, why it exists and the `make` target that runs it locally. `make ci` runs them all.
+
+## Releases
+
+A version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`. It publishes:
+
+- `server`, `worker` and `collector` for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
+- `SHA256SUMS`, which lists every file, and its Sigstore signature `SHA256SUMS.sigstore.json`;
+- `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages;
+- the images `ghcr.io/rockstarravo/quantumradar-server` and `ghcr.io/rockstarravo/quantumradar-scanner`, for amd64 and arm64 under one tag, each signed with Sigstore.
+
+Every binary and image also has attested build provenance and an SBOM. Signing uses the workflow's short-lived GitHub identity, so there is no key to keep or leak. To check a download:
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify collector-linux-amd64 --repo Rockstarravo/quantumradar
+```
+
+The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; the collector embeds its version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
+

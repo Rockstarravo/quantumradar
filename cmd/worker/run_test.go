@@ -91,7 +91,7 @@ func TestRunMigratesAndProjectsSealedScans(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	page, err := store.ListFindings(context.Background(), "", 10)
+	page, err := store.ListFindings(context.Background(), inventory.FindingQuery{Limit: 10})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("findings after projection: %+v %v", page, err)
 	}
