@@ -3,13 +3,17 @@ import { describe } from "./api";
 import type { Load } from "./useLoad";
 
 // Status renders the loading and error states of a Load, or nothing once
-// it has a value.
+// it has a value. Loading shows placeholder lines, which fade in only after
+// a moment so a quick answer does not flash them.
 export function Status<T>({ load, retry }: { load: Load<T>; retry?: () => void }) {
   if (load.state === "loading")
     return (
-      <p className="muted" role="status">
-        Loading…
-      </p>
+      <div className="skeleton" role="status">
+        <span className="visually-hidden">Loading…</span>
+        <span className="skeleton-line" aria-hidden="true" />
+        <span className="skeleton-line" aria-hidden="true" />
+        <span className="skeleton-line" aria-hidden="true" />
+      </div>
     );
   if (load.state === "error") {
     return (

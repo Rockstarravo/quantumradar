@@ -7,6 +7,7 @@ import { usePoll } from "../usePoll";
 import { refreshMs } from "./ScanView";
 import { OutcomeLine, saved, useAction } from "../useAction";
 import { NextStep } from "./HomeView";
+import { Drawer } from "../Drawer";
 
 // onlineWithinMs is how recent a heartbeat must be for a collector to count
 // as online. A collector reports once a run, every 15 minutes by default,
@@ -109,7 +110,7 @@ export function CollectorsView() {
             </nav>
           </>
         ))}
-      {selected && <StatusForm key={selected.id} collector={selected} onChanged={retry} onClose={() => setSelected(null)} />}
+      {selected && <StatusForm key={selected.id} collector={selected} onChanged={refresh} onClose={() => setSelected(null)} />}
     </section>
   );
 }
@@ -134,13 +135,14 @@ function StatusForm({ collector, onChanged, onClose }: { collector: Collector; o
     if (await run(async () => saved(await api.setCollectorStatus(collector.id, status, reason)))) onChanged();
   };
   return (
-    <section className="panel" aria-labelledby="status-title">
-      <h2 id="status-title">
-        Change status of <Id value={collector.id} />
-      </h2>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+    <Drawer
+      title={
+        <>
+          Change status of <Id value={collector.id} />
+        </>
+      }
+      onClose={onClose}
+    >
       <form className="grid" onSubmit={submit} noValidate>
         <label>
           <span>New status</span>
@@ -189,6 +191,6 @@ function StatusForm({ collector, onChanged, onClose }: { collector: Collector; o
         )}
       </form>
       <OutcomeLine outcome={outcome} />
-    </section>
+    </Drawer>
   );
 }

@@ -12,7 +12,8 @@ import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { words } from "./useAction";
 import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
 import { connection, onlineWithinMs } from "./views/CollectorsView";
-import { relativeTime } from "./Status";
+import { Status, relativeTime } from "./Status";
+import { ToastProvider, toastMs, useToast } from "./Toast";
 import type { ScanStatus } from "./api";
 
 type Reply = { status: number; body: unknown };
@@ -563,7 +564,9 @@ group("fleet", () => {
     const form = screen.getByRole("button", { name: "Register" }).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    // The same words are announced once, in a toast that goes after a while.
+    expect(within(screen.getByRole("status")).getByText("Saved.")).toBeTruthy();
     const sent = writes();
     expect(sent.length).toBe(2);
     for (const w of sent) {
@@ -600,7 +603,9 @@ group("fleet", () => {
     });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    const manage = await screen.findByRole("button", { name: "Manage web-1" });
+    manage.focus();
+    fireEvent.click(manage);
 
     // An existing scope is prefilled; its revision is the active one plus one, never typed.
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: scopeS } });
@@ -611,7 +616,7 @@ group("fleet", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /^Installed crypto packages/ }));
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({
       method: "PUT",
       url: `/v1/assets/${assetA}/scopes/${scopeS}`,
@@ -676,7 +681,7 @@ group("fleet", () => {
 
     replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(assetA, true);
     fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    expect(await screen.findByText("No change: it was already so.")).toBeTruthy();
+    expect(await screen.findByText("No change: it was already so.", { selector: ".saved" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
 
     // An enrollment's authorization is shown once and can be revoked.
@@ -701,8 +706,12 @@ group("fleet", () => {
 
     // The panel stays open while the list reloads, and closes on request.
     expect(screen.getByRole("heading", { name: /Manage web-1/ })).toBeTruthy();
+    // Saves reload the list quietly: the table never left, so focus goes
+    // back to the very button that opened the drawer.
+    expect(manage.isConnected).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("heading", { name: /Manage web-1/ })).toBeNull();
+    expect(document.activeElement).toBe(manage);
   });
 
   it("changes a collector's status, and asks before revoking", async () => {
@@ -729,9 +738,12 @@ group("fleet", () => {
     const path = `/v1/collectors/${collectorC}/status`;
     replies[path] = ack(collectorC);
     fireEvent.change(screen.getByLabelText("Reason code"), { target: { value: "maintenance" } });
+    const listed = requests.filter((r) => r.url.startsWith("/v1/collectors?")).length;
     fireEvent.click(screen.getByRole("button", { name: "Change status" }));
-    expect(await screen.findByText("Saved.")).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
     expect(writes()).toMatchObject([{ method: "PUT", url: path, body: { status: "suspended", reasonCode: "maintenance" } }]);
+    // The list reads again, so the new status shows behind the drawer.
+    await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/collectors?")).length).toBe(listed + 1));
 
     fireEvent.change(select, { target: { value: "revoked" } });
     fireEvent.click(screen.getByRole("button", { name: "Revoke for good" }));
@@ -855,7 +867,7 @@ group("fleet", () => {
     replies[scope!.url] = ack("x");
     fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
     // The retry sends only the scope again, to the same URL.
-    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(await wiz().findByRole("status")).toBeTruthy();
     expect(
       writes()
         .slice(2)
@@ -1560,5 +1572,75 @@ group("live views", () => {
     const later = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(later[0]!.querySelector(".chip")?.textContent).toBe("Offline");
     expect(within(later[0]!).getByText("1 hour ago")).toBeTruthy();
+  });
+});
+
+group("feedback", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("confirms in a toast that goes after a while, three at most", () => {
+    vi.useFakeTimers();
+    let show: (t: string) => void = () => undefined;
+    function Probe() {
+      show = useToast();
+      return null;
+    }
+    render(
+      <ToastProvider>
+        <Probe />
+      </ToastProvider>,
+    );
+    const region = screen.getByRole("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    act(() => show("one"));
+    act(() => vi.advanceTimersByTime(toastMs / 2));
+    act(() => ["two", "three", "four"].forEach((t) => show(t)));
+    expect([...region.querySelectorAll(".toast")].map((t) => t.textContent)).toEqual(["two", "three", "four"]);
+    act(() => vi.advanceTimersByTime(toastMs - 1));
+    expect(region.querySelectorAll(".toast")).toHaveLength(3);
+    act(() => vi.advanceTimersByTime(1));
+    expect(region.querySelectorAll(".toast")).toHaveLength(0);
+  });
+
+  it("does nothing outside a provider", () => {
+    let show: (t: string) => void = () => undefined;
+    function Probe() {
+      show = useToast();
+      return null;
+    }
+    render(<Probe />);
+    expect(() => show("nobody listens")).not.toThrow();
+    expect(screen.queryByText("nobody listens")).toBeNull();
+  });
+
+  it("shows placeholders while loading, still saying so to screen readers", () => {
+    render(<Status load={{ state: "loading" }} />);
+    const status = screen.getByRole("status");
+    expect(within(status).getByText("Loading…").className).toBe("visually-hidden");
+    expect(status.querySelectorAll('.skeleton-line[aria-hidden="true"]')).toHaveLength(3);
+  });
+
+  it("changes a collector's status in a drawer that keeps and returns focus", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(200, {
+      items: [{ id: "cccccccc-0000-4000-8000-000000000009", status: "active", heartbeat: null, version: "1", capabilities: [], lastScanId: null }],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    const open = await screen.findByRole("button", { name: /Change status of/ });
+    open.focus();
+    fireEvent.click(open);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement?.textContent).toMatch(/^Change status of cccccccc/);
+    expect(document.body.classList.contains("modal-open")).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(open);
+    expect(document.body.classList.contains("modal-open")).toBe(false);
   });
 });

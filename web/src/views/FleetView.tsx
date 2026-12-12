@@ -3,6 +3,7 @@ import { api, isToken, type Asset, type AssetInput, type Collector } from "../ap
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
+import { Drawer } from "../Drawer";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
@@ -17,7 +18,7 @@ import { NextStep } from "./HomeView";
 // host wizard opens.
 export function FleetView({ add = false }: { add?: boolean }) {
   const pager = usePager();
-  const [load, retry] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
+  const [load, retry, refresh] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
   // The managed asset is kept apart from the page, so reloading the list
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
@@ -117,7 +118,9 @@ export function FleetView({ add = false }: { add?: boolean }) {
             </nav>
           </>
         ))}
-      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={retry} onClose={() => setSelected(null)} />}
+      {/* A save reloads the list quietly, so the table behind the drawer, and
+          the button focus returns to, stay in place. */}
+      {managed && <AssetPanel key={managed.id} asset={managed} onChanged={refresh} onClose={() => setSelected(null)} />}
       <RegisterAsset onSaved={retry} />
     </section>
   );
@@ -230,17 +233,18 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
 
 function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: () => void; onClose: () => void }) {
   return (
-    <section className="panel" aria-labelledby="manage-title">
-      <h2 id="manage-title">
-        Manage {asset.displayHandle} <Id value={asset.id} />
-      </h2>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+    <Drawer
+      title={
+        <>
+          Manage {asset.displayHandle} <Id value={asset.id} />
+        </>
+      }
+      onClose={onClose}
+    >
       <ScopeForm asset={asset} onChanged={onChanged} />
       <Assignments asset={asset} onChanged={onChanged} />
       <Enrollment assetId={asset.id} onEnrolled={onChanged} />
-    </section>
+    </Drawer>
   );
 }
 

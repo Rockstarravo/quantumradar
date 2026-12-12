@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, logout, roleRank, type Session } from "./api";
 import { Status } from "./Status";
 import { useLoad } from "./useLoad";
+import { ToastProvider } from "./Toast";
 import { CoverageView } from "./views/CoverageView";
 import { FindingsView } from "./views/FindingsView";
 import { ScanView } from "./views/ScanView";
@@ -112,14 +113,16 @@ export function App() {
           {signOutError}
         </p>
       )}
-      <main>
-        {active?.path === "home" && <HomeView role={me.role} />}
-        {active?.path === "coverage" && <CoverageView />}
-        {active?.path === "findings" && <FindingsView query={route.query} />}
-        {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} />}
-        {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
-        {active?.path === "collectors" && <CollectorsView />}
-      </main>
+      <ToastProvider>
+        <main>
+          {active?.path === "home" && <HomeView role={me.role} />}
+          {active?.path === "coverage" && <CoverageView />}
+          {active?.path === "findings" && <FindingsView query={route.query} />}
+          {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} />}
+          {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
+          {active?.path === "collectors" && <CollectorsView />}
+        </main>
+      </ToastProvider>
     </>
   );
 }

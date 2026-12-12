@@ -6,7 +6,7 @@ const focusable =
 // Drawer is a modal side panel. It moves focus to its heading when it
 // opens, keeps Tab inside, closes on Escape or a click outside, and gives
 // focus back to whatever opened it.
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Drawer({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -16,6 +16,8 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     heading.current?.focus();
+    // The page behind does not scroll while the drawer is open.
+    document.body.classList.add("modal-open");
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -38,6 +40,7 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("modal-open");
       if (opener?.isConnected) opener.focus();
     };
   }, []);

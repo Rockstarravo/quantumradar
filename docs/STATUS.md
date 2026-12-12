@@ -1225,3 +1225,34 @@ Work is on `ci-restructure`.
   - **Flaky test fixed before commit**: one test waited a fixed two ticks for the browser's address change; it now waits for the request itself, and passed 12 runs in a row.
   - **Real browser** (Chromium, light, dark and phone, under the production CSP): no overflow, no console or CSP errors, host links narrow the list, and a page left open made its first background read at 15 seconds.
   - Go: golangci-lint, staticcheck and vet clean; `go test -race -shuffle=on ./...` passes; coverage 85.8%. Console: oxlint, Prettier, typecheck, build and the CSP check pass.
+
+## UX review, items 7 and 8: Drawers, loading and feedback
+
+- **Drawers**: "Manage" on a host and "Change status" on a collector now open in the same modal drawer as a finding's details, instead of a panel added at the bottom of the page. The drawer:
+  - takes focus on its heading and keeps Tab inside;
+  - closes on Escape, the Close button or a click outside;
+  - returns focus to the button that opened it;
+  - stops the page behind it from scrolling.
+- **Saves reload the list quietly**: after a save in a drawer, the list behind it is read again without the loading state. The table stays in place, so focus can return to the button that opened the drawer, and the drawer keeps showing the latest revision.
+  - If that quiet reload fails, the list keeps what it had; a later save that needed the new revision is refused by the server as a conflict and explained.
+- **Toasts**: a successful save is confirmed in a toast at the bottom right for 5 seconds, at most three at a time, in one polite live region. The same words stay next to the form, so nothing is lost when the toast goes. **Decision**: errors are never toasts; they stay next to the form, as alerts, until the next try.
+- **Loading**: three placeholder lines replace "Loading…" on every page. They fade in only after a quarter of a second, so a quick answer does not flash them. Screen readers still hear "Loading…".
+- **Spinners**: "Saving…" now has a spinner beside it.
+- **Transitions**: drawers slide in over a fading backdrop and toasts rise in. With the system's reduced-motion setting, none of them moves.
+- **Verified**:
+  - **Console tests** (59 pass):
+    - toasts expiring and capped at three;
+    - nothing shown outside a provider;
+    - placeholders still saying "Loading…" to screen readers;
+    - the collector status drawer taking and returning focus and locking page scroll;
+    - the Manage drawer returning focus to its own button after saves;
+    - the collector list read again after a status change.
+  - **Mutations**: 13 applied. Two survived until the last two tests above were added. One survivor remains: the spinner, which is decoration hidden from screen readers.
+  - **Real browser** (Chromium, light, dark with reduced motion, and phone, under the production CSP):
+    - focus moves into the drawer and back after Escape;
+    - the page does not scroll behind it;
+    - no overflow inside the drawer on a phone;
+    - no console or CSP errors.
+  - **Two bugs found in screenshots and fixed**:
+    - the placeholders never became visible, because the shared fade-in animation had no end state;
+    - in dark mode the drawer had no visible edge against the dimmed page.
