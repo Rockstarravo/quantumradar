@@ -458,37 +458,81 @@ func (s *Store) Coverage(ctx context.Context) (Coverage, error) {
 
 // ScanStatus is a scan's lifecycle state as reported to operators.
 type ScanStatus struct {
-	ID          string  `json:"id"`
-	AssetID     string  `json:"assetId"`
+	ID          string `json:"id"`
+	AssetID     string `json:"assetId"`
+	AssetName   string `json:"assetName"`
+	CollectorID string `json:"collectorId"`
+	Mode        string `json:"mode"`
+	Source      string `json:"source"`
+	// StartedAt and FinishedAt are the collector's own clock; ReceivedAt
+	// is when the server opened the scan.
+	StartedAt   string  `json:"startedAt"`
+	ReceivedAt  string  `json:"receivedAt"`
+	FinishedAt  *string `json:"finishedAt"`
 	State       string  `json:"state"`
 	Outcome     *string `json:"outcome"`
 	ProjectedAt *string `json:"projectedAt"`
 	// Projection is pending, projected or failed for a sealed scan, and
 	// null for one that is open or expired.
-	Projection *string                  `json:"projection"`
-	Coverage   []contracts.CoverageUnit `json:"coverage"`
+	Projection *string `json:"projection"`
+	// Batches and Observations count what the server has accepted so far,
+	// the only progress known while a scan is open.
+	Batches      int64 `json:"batches"`
+	Observations int64 `json:"observations"`
+	// Visited sums the items the scan's detectors read; Eligible sums the
+	// items they were to read, or is null when any detector did not know
+	// its count. The rest of Eligible was skipped, inaccessible,
+	// unsupported or over budget. Both come from the sealed coverage, so
+	// they are zero and null while the scan is open.
+	Visited  int64                    `json:"visited"`
+	Eligible *int64                   `json:"eligible"`
+	Coverage []contracts.CoverageUnit `json:"coverage"`
 }
 
-// GetScan returns one scan's status.
-func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
-	if !contracts.ValidUUID(id) {
-		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
-	}
+// ScanPage is one newest-first keyset page of scans.
+type ScanPage struct {
+	Items      []ScanStatus `json:"items"`
+	NextCursor *string      `json:"nextCursor"`
+}
+
+// ScanQuery selects one page of scans, newest received first. AssetID
+// and State narrow it when set.
+type ScanQuery struct {
+	Cursor  string
+	Limit   int
+	AssetID string
+	State   string
+}
+
+var scanStates = map[string]bool{"open": true, "sealed": true, "expired": true}
+
+// scanCursorLen is the receipt time in Unix microseconds and the scan ID.
+const scanCursorLen = 8 + 16
+
+const scanColumns = `SELECT s.id::text, s.asset_id::text, h.display_handle, s.collector_id::text, s.mode, s.source,
+		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage,
+		EXISTS (SELECT 1 FROM job j WHERE j.kind = $1 AND j.dedupe_key = s.id::text AND j.state = 'failed'),
+		(SELECT count(*) FROM scan_batch b WHERE b.scan_id = s.id),
+		(SELECT coalesce(sum(b.observation_count), 0) FROM scan_batch b WHERE b.scan_id = s.id)
+	FROM scan s JOIN asset h ON h.id = s.asset_id`
+
+func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 	var (
-		st        ScanStatus
-		coverage  []byte
-		projected *time.Time
-		jobFailed bool
+		st                ScanStatus
+		coverage          []byte
+		started, received time.Time
+		finished          *time.Time
+		projected         *time.Time
+		jobFailed         bool
 	)
-	err := s.pool.QueryRow(ctx, `SELECT id::text, asset_id::text, state, outcome, projected_at, coverage,
-			EXISTS (SELECT 1 FROM job j WHERE j.kind = $2 AND j.dedupe_key = $1::text AND j.state = 'failed')
-		FROM scan WHERE id = $1::uuid`, id, ProjectJob).
-		Scan(&st.ID, &st.AssetID, &st.State, &st.Outcome, &projected, &coverage, &jobFailed)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	if err := row.Scan(&st.ID, &st.AssetID, &st.AssetName, &st.CollectorID, &st.Mode, &st.Source, &started, &received,
+		&finished, &st.State, &st.Outcome, &projected, &coverage, &jobFailed, &st.Batches, &st.Observations); err != nil {
+		return ScanStatus{}, time.Time{}, err
 	}
-	if err != nil {
-		return ScanStatus{}, err
+	st.StartedAt, st.ReceivedAt = timestamp(started), timestamp(received)
+	if finished != nil {
+		f := timestamp(*finished)
+		st.FinishedAt = &f
 	}
 	if projected != nil {
 		p := timestamp(*projected)
@@ -507,10 +551,93 @@ func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
 	st.Coverage = []contracts.CoverageUnit{}
 	if coverage != nil {
 		if err := json.Unmarshal(coverage, &st.Coverage); err != nil {
-			return ScanStatus{}, err
+			return ScanStatus{}, time.Time{}, err
 		}
 	}
-	return st, nil
+	var eligible int64
+	known := len(st.Coverage) > 0
+	for _, u := range st.Coverage {
+		st.Visited += u.Visited
+		if u.Eligible == nil {
+			known = false
+		} else {
+			eligible += *u.Eligible
+		}
+	}
+	if known {
+		st.Eligible = &eligible
+	}
+	return st, received, nil
+}
+
+// GetScan returns one scan's status.
+func (s *Store) GetScan(ctx context.Context, id string) (ScanStatus, error) {
+	if !contracts.ValidUUID(id) {
+		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	}
+	st, _, err := scanStatus(s.pool.QueryRow(ctx, scanColumns+` WHERE s.id = $2::uuid`, ProjectJob, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ScanStatus{}, fail(KindNotFound, "scan_not_found")
+	}
+	return st, err
+}
+
+// ListScans returns one page of the scans q selects, newest received
+// first.
+func (s *Store) ListScans(ctx context.Context, q ScanQuery) (ScanPage, error) {
+	if q.Limit < 1 || q.Limit > MaxPageSize {
+		return ScanPage{}, fail(KindInvalid, "invalid_limit")
+	}
+	if q.AssetID != "" && !contracts.ValidUUID(q.AssetID) || q.State != "" && !scanStates[q.State] {
+		return ScanPage{}, fail(KindInvalid, "invalid_filter")
+	}
+	args := []any{ProjectJob}
+	var where []string
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	if q.AssetID != "" {
+		where = append(where, "s.asset_id = "+arg(q.AssetID)+"::uuid")
+	}
+	if q.State != "" {
+		where = append(where, "s.state = "+arg(q.State))
+	}
+	if q.Cursor != "" {
+		b, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
+		if err != nil || len(b) != scanCursorLen || b[0]&0x80 != 0 {
+			return ScanPage{}, fail(KindInvalid, "invalid_cursor")
+		}
+		at := time.UnixMicro(int64(binary.BigEndian.Uint64(b[:8]))).UTC() //nolint:gosec // the top bit is checked above.
+		where = append(where, "(s.received_at, s.id) < ("+arg(at)+", "+arg(uuidString(b[8:]))+"::uuid)")
+	}
+	query := scanColumns
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY s.received_at DESC, s.id DESC LIMIT " + arg(q.Limit+1)
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return ScanPage{}, err
+	}
+	defer rows.Close()
+	page := ScanPage{Items: []ScanStatus{}}
+	var lastAt time.Time
+	for rows.Next() {
+		st, at, err := scanStatus(rows)
+		if err != nil {
+			return ScanPage{}, err
+		}
+		if len(page.Items) == q.Limit {
+			b := binary.BigEndian.AppendUint64(nil, uint64(lastAt.UnixMicro()))
+			next := base64.RawURLEncoding.EncodeToString(append(b, uuidBytes(page.Items[q.Limit-1].ID)...))
+			page.NextCursor = &next
+			break
+		}
+		page.Items = append(page.Items, st)
+		lastAt = at
+	}
+	return page, rows.Err()
 }
 
 // AuditEvent is one audited decision as reported to administrators.

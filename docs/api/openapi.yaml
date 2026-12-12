@@ -300,6 +300,52 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Finalize'
+  /v1/scans:
+    get:
+      operationId: listScans
+      summary: Scans newest received first, for every asset or one
+      security:
+      - operatorOIDC: []
+      x-minimum-role: viewer
+      parameters:
+      - name: cursor
+        in: query
+        description: A cursor from a previous page with the same filters.
+        schema:
+          type: string
+          maxLength: 512
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: assetId
+        in: query
+        schema: *id001
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum: [open, sealed, expired]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/scans/{scanId}:
     get:
       operationId: getScan
@@ -2187,14 +2233,68 @@ components:
       required:
       - id
       - assetId
+      - assetName
+      - collectorId
+      - mode
+      - source
+      - startedAt
+      - receivedAt
+      - finishedAt
       - state
       - outcome
       - projectedAt
       - projection
+      - batches
+      - observations
+      - visited
+      - eligible
       - coverage
       properties:
         id: *id001
         assetId: *id001
+        assetName:
+          description: The asset's display handle.
+          type: string
+          maxLength: 96
+        collectorId: *id001
+        mode:
+          type: string
+          enum: [full, incremental]
+        source:
+          type: string
+          enum: [host, git]
+        startedAt:
+          description: When the collector started the scan, by its own clock.
+          type: string
+          format: date-time
+        receivedAt:
+          description: When the server opened the scan.
+          type: string
+          format: date-time
+        finishedAt:
+          description: When the collector finished the scan, by its own clock, or null until it is sealed.
+          oneOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        batches:
+          description: Batches accepted so far; with observations, the only progress known while a scan is open.
+          type: integer
+          minimum: 0
+        observations:
+          description: Observations accepted so far.
+          type: integer
+          minimum: 0
+        visited:
+          description: Items the detectors read, summed from the sealed coverage; 0 while the scan is open.
+          type: integer
+          minimum: 0
+        eligible:
+          description: Items the detectors were to read, summed from the sealed coverage; null while the scan is open or when any detector did not know its count.
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
         state:
           type: string
           enum:
@@ -2360,6 +2460,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Finding'
+          maxItems: 100
+        nextCursor:
+          oneOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+    ScanPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScanStatus'
           maxItems: 100
         nextCursor:
           oneOf:

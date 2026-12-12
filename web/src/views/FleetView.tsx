@@ -94,10 +94,13 @@ export function FleetView({ add = false }: { add?: boolean }) {
                     <td>
                       <CollectorList asset={a} />
                     </td>
-                    <td>
+                    <td className="row-actions">
                       <button type="button" onClick={() => setSelected(a)} aria-label={`Manage ${a.displayHandle}`}>
                         Manage
                       </button>
+                      <a href={`#/scan?assetId=${encodeURIComponent(a.id)}`} aria-label={`Scans of ${a.displayHandle}`}>
+                        Scans
+                      </a>
                     </td>
                   </tr>
                 ))}

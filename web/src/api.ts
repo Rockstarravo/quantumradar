@@ -95,14 +95,32 @@ export interface CoverageUnit {
   budgetExceeded: number;
 }
 
+export type ScanState = "open" | "sealed" | "expired";
+
 export interface ScanStatus {
   id: string;
   assetId: string;
-  state: string;
-  outcome: string | null;
+  assetName: string;
+  collectorId: string;
+  mode: "full" | "incremental";
+  source: "host" | "git";
+  startedAt: string;
+  receivedAt: string;
+  finishedAt: string | null;
+  state: ScanState;
+  outcome: "complete" | "partial" | "failed" | null;
   projectedAt: string | null;
-  projection: string | null;
-  coverage: CoverageUnit[] | null;
+  projection: "pending" | "projected" | "failed" | null;
+  batches: number;
+  observations: number;
+  visited: number;
+  eligible: number | null;
+  coverage: CoverageUnit[];
+}
+
+export interface ScanFilters {
+  assetId: string;
+  state: ScanState | "";
 }
 
 export interface Collector {
@@ -301,8 +319,15 @@ export const api = {
     return getJSON<Page<Finding>>("/v1/findings", query);
   },
   findingSummary: () => getJSON<FindingSummary>("/v1/findings/summary"),
-  scan: (id: string) => getJSON<ScanStatus>(`/v1/scans/${encodeURIComponent(id)}`),
-  collectors: (cursor?: string) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }),
+  // Scans and collectors refresh on a timer; those reads are background.
+  scan: (id: string, background = false) => getJSON<ScanStatus>(`/v1/scans/${seg(id)}`, undefined, { background }),
+  scans: (filters: Partial<ScanFilters> = {}, cursor?: string, background = false) =>
+    getJSON<Page<ScanStatus>>(
+      "/v1/scans",
+      { cursor, limit: "25", assetId: filters.assetId || undefined, state: filters.state || undefined },
+      { background },
+    ),
+  collectors: (cursor?: string, background = false) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }, { background }),
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),

@@ -702,3 +702,66 @@ button.card[aria-pressed="true"] {
     color: var(--muted);
   }
 }
+
+/* State chips: a word with a tone, never a colour alone. */
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.chip-ok {
+  color: var(--ok);
+}
+
+.chip-warn {
+  color: var(--warn);
+}
+
+.chip-bad {
+  color: var(--danger);
+}
+
+.chip-running {
+  color: var(--accent);
+}
+
+.chip-muted {
+  color: var(--muted);
+}
+
+.scan-progress {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 10rem;
+}
+
+.scan-progress progress {
+  width: 100%;
+  max-width: 14rem;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+
+p.live {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.row-actions {
+  white-space: nowrap;
+}
+
+.row-actions > * + * {
+  margin-left: 0.75rem;
+}

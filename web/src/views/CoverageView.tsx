@@ -1,5 +1,5 @@
 import { api } from "../api";
-import { Status, Time } from "../Status";
+import { Ago, Status } from "../Status";
 import { useLoad } from "../useLoad";
 import { NextStep } from "./HomeView";
 
@@ -29,8 +29,8 @@ export function CoverageView() {
       {load.state === "ok" && load.value.expected > 0 && (
         <>
           <p>
-            <strong>{load.value.registered}</strong> of <strong>{load.value.expected}</strong> expected scopes are registered. As of{" "}
-            <Time value={load.value.asOf} />.
+            <strong>{load.value.registered}</strong> of <strong>{load.value.expected}</strong> expected scopes are registered. Counted{" "}
+            <Ago value={load.value.asOf} />.
           </p>
           <p className="muted">Coverage counts scopes that were scanned. It is not a measure of how much cryptography was found.</p>
           <table>

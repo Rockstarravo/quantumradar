@@ -19,7 +19,7 @@ const routes: Route[] = [
   { path: "home", label: "Home", minRole: "viewer" },
   { path: "coverage", label: "Coverage", minRole: "viewer" },
   { path: "findings", label: "Findings", minRole: "viewer" },
-  { path: "scan", label: "Scan status", minRole: "viewer" },
+  { path: "scan", label: "Scans", minRole: "viewer" },
   { path: "fleet", label: "Fleet", minRole: "operator" },
   { path: "collectors", label: "Collectors", minRole: "operator" },
 ];
@@ -116,7 +116,7 @@ export function App() {
         {active?.path === "home" && <HomeView role={me.role} />}
         {active?.path === "coverage" && <CoverageView />}
         {active?.path === "findings" && <FindingsView query={route.query} />}
-        {active?.path === "scan" && <ScanView scanId={route.path === "scan" ? route.arg : ""} />}
+        {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} />}
         {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
         {active?.path === "collectors" && <CollectorsView />}
       </main>

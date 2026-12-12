@@ -6,9 +6,14 @@ import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isToken } from "./api";
 import { usePoll } from "./usePoll";
+import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { words } from "./useAction";
+import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
+import { connection, onlineWithinMs } from "./views/CollectorsView";
+import { relativeTime } from "./Status";
+import type { ScanStatus } from "./api";
 
 type Reply = { status: number; body: unknown };
 
@@ -416,35 +421,6 @@ group("console", () => {
     // Unknown codes are shown as they are.
     expect(d.getByText("made-up (made-up)")).toBeTruthy();
     expect(d.getByText("odd")).toBeTruthy();
-  });
-
-  it("checks a scan ID before asking the server, and shows unknown counts as unknown", async () => {
-    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
-    const id = "33333333-3333-4333-8333-333333333333";
-    replies[`/v1/scans/${id}`] = json(200, {
-      id,
-      assetId: "11111111-1111-4111-8111-111111111111",
-      state: "sealed",
-      outcome: "partial",
-      projectedAt: null,
-      projection: "pending",
-      coverage: [
-        { detector: "go-stdlib", detectorVersion: "1", eligible: null, visited: 3, skipped: 0, inaccessible: 0, unsupported: 1, budgetExceeded: 0 },
-      ],
-    });
-    window.location.hash = "#/scan";
-    render(<App />);
-    const input = await screen.findByLabelText("Scan ID");
-    fireEvent.change(input, { target: { value: "../v1/audit" } });
-    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-    expect(await screen.findByText(/A scan ID is a UUID/)).toBeTruthy();
-    expect(requests.some((r) => r.url.startsWith("/v1/scans") || r.url.startsWith("/v1/audit"))).toBe(false);
-
-    fireEvent.change(input, { target: { value: id.toUpperCase() } });
-    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-    expect(await screen.findByText("go-stdlib@1")).toBeTruthy();
-    expect(screen.getByText("unknown")).toBeTruthy();
-    expect(screen.getByText("partial")).toBeTruthy();
   });
 
   it("signs out with the CSRF token", async () => {
@@ -1332,5 +1308,257 @@ group("enrollment", () => {
     expect(screen.getByText(/First copy the server's CA certificate to the host as ca\.pem/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Server address"), { target: { value: "qr.example; id" } });
     expect(screen.queryByLabelText("Install command")).toBeNull();
+  });
+});
+
+group("live views", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const host = "11111111-1111-4111-8111-111111111111";
+  const scanA = "33333333-3333-4333-8333-333333333333";
+  const scanB = "44444444-4444-4444-8444-444444444444";
+  const scan = (over: Partial<ScanStatus> = {}): ScanStatus => ({
+    id: scanA,
+    assetId: host,
+    assetName: "web-01",
+    collectorId: "cccccccc-0000-4000-8000-000000000001",
+    mode: "full",
+    source: "host",
+    startedAt: "2026-12-12T11:58:00Z",
+    receivedAt: "2026-12-12T11:58:00Z",
+    finishedAt: null,
+    state: "open",
+    outcome: null,
+    projectedAt: null,
+    projection: null,
+    batches: 2,
+    observations: 140,
+    visited: 0,
+    eligible: null,
+    coverage: [],
+    ...over,
+  });
+  const sealed = (over: Partial<ScanStatus> = {}) =>
+    scan({
+      id: scanB,
+      assetName: "db-01",
+      assetId: "22222222-2222-4222-8222-222222222222",
+      receivedAt: "2026-12-12T09:00:00Z",
+      finishedAt: "2026-12-12T09:05:00Z",
+      state: "sealed",
+      outcome: "partial",
+      projection: "projected",
+      visited: 5,
+      eligible: 8,
+      coverage: [
+        {
+          detector: "x509-certificate",
+          detectorVersion: "1",
+          eligible: 8,
+          visited: 5,
+          skipped: 1,
+          inaccessible: 2,
+          unsupported: 0,
+          budgetExceeded: 0,
+        },
+      ],
+      ...over,
+    });
+  beforeEach(() => {
+    vi.useFakeTimers({ now });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const reads = (prefix: string) => requests.filter((r) => r.url.startsWith(prefix));
+  const background = (r: { init: RequestInit | undefined }) => new Headers(r.init?.headers).get("QR-Background") === "1";
+
+  it("says where a scan is, in words", () => {
+    expect(scanChips(scan())).toEqual([{ text: "Running", tone: "running" }]);
+    expect(scanChips(scan({ state: "expired" }))).toEqual([{ text: "Timed out", tone: "bad" }]);
+    expect(scanChips(sealed({ outcome: "complete" })).map((c) => c.text)).toEqual(["Complete"]);
+    expect(scanChips(sealed({ projection: "pending" })).map((c) => c.text)).toEqual(["Partial", "Updating findings"]);
+    expect(scanChips(sealed({ outcome: "failed", projection: "failed" }))).toEqual([
+      { text: "Failed", tone: "bad" },
+      { text: "Findings not updated", tone: "bad" },
+    ]);
+    expect(progressText(scan())).toBe("2 batches and 140 items received so far");
+    expect(progressText(scan({ batches: 1, observations: 1 }))).toBe("1 batch and 1 item received so far");
+    expect(progressText(scan({ state: "expired", batches: 1 }))).toBe("Stopped after 1 batch; nothing from it was kept");
+    expect(progressText(sealed())).toBe("Read 5 of 8");
+    expect(progressText(sealed({ visited: 1200, eligible: 15000 }))).toBe("Read 1,200 of 15,000");
+    expect(progressText(sealed({ eligible: null }))).toBe("Read 5; the total was not known");
+  });
+
+  it("reads list filters from a link, dropping what it does not know", () => {
+    expect(scanFiltersFrom(`assetId=${host.toUpperCase()}&state=open`)).toEqual({ assetId: host, state: "open" });
+    expect(scanFiltersFrom("assetId=../v1/audit&state=done&sort=x")).toEqual({ assetId: "", state: "" });
+    expect(listHash({ assetId: "", state: "" })).toBe("#/scan");
+    expect(listHash({ assetId: host, state: "expired" })).toBe(`#/scan?assetId=${host}&state=expired`);
+  });
+
+  it("tells times relative to now, and collectors online from their heartbeat", () => {
+    expect(relativeTime("2026-12-12T11:59:30Z", now)).toBe("just now");
+    expect(relativeTime("2026-12-12T11:59:15Z", now)).toBe("1 minute ago");
+    expect(relativeTime("2026-12-12T11:15:00Z", now)).toBe("45 minutes ago");
+    expect(relativeTime("2026-12-12T09:00:00Z", now)).toBe("3 hours ago");
+    expect(relativeTime("2026-12-12T11:00:00Z", now)).toBe("1 hour ago");
+    expect(relativeTime("2026-12-11T12:00:00Z", now)).toBe("yesterday");
+    expect(relativeTime("2026-12-10T12:00:00Z", now)).toBe("2 days ago");
+    expect(relativeTime("2026-12-12T14:00:00Z", now)).toBe("in 2 hours");
+    expect(relativeTime("not a time", now)).toBe("not a time");
+    expect(connection(null, now)).toBe("never");
+    expect(connection(new Date(now - onlineWithinMs).toISOString(), now)).toBe("online");
+    expect(connection(new Date(now - onlineWithinMs - 1000).toISOString(), now)).toBe("offline");
+    expect(connection("garbage", now)).toBe("offline");
+  });
+
+  it("never lets a late background answer replace a newer read", async () => {
+    const pending: ((v: string) => void)[] = [];
+    const fetcher = vi.fn(() => new Promise<string>((resolve) => pending.push(resolve)));
+    const { result } = renderHook(() => useLoad(fetcher, "k"));
+    await act(async () => pending[0]!("first"));
+    act(() => result.current[2]());
+    expect(fetcher).toHaveBeenLastCalledWith(true);
+    act(() => result.current[1]());
+    expect(fetcher).toHaveBeenLastCalledWith(false);
+    await act(async () => pending[2]!("retried"));
+    await act(async () => pending[1]!("late refresh"));
+    expect(result.current[0]).toEqual({ state: "ok", value: "retried" });
+  });
+
+  it("lists scans with names, states and progress, and keeps them fresh in the background", async () => {
+    const empty = "55555555-5555-4555-8555-555555555555";
+    let items = [scan(), sealed(), sealed({ id: empty, assetName: "empty-01", outcome: "complete", visited: 0, eligible: 0 })];
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/scans"] = () => json(200, { items, nextCursor: null });
+    window.location.hash = "#/scan";
+    render(<App />);
+    await tick(0);
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("web-01")).toBeTruthy();
+    expect(within(table).getByText("Running")).toBeTruthy();
+    expect(within(table).getByText("2 minutes ago")).toBeTruthy();
+    expect(within(table).getByText("Partial")).toBeTruthy();
+    expect(within(table).getByRole("progressbar", { name: "Read 5 of 8" })).toBeTruthy();
+    expect(within(table).getByRole("progressbar", { name: "2 batches and 140 items received so far" })).toBeTruthy();
+    // A scan with nothing to read is done, not empty.
+    const none = within(table).getByRole("progressbar", { name: "Read 0 of 0" }) as HTMLProgressElement;
+    expect([none.value, none.max]).toEqual([1, 1]);
+    expect(within(table).getByRole("link", { name: "db-01" }).getAttribute("href")).toBe("#/scan?assetId=22222222-2222-4222-8222-222222222222");
+    expect(within(table).getByRole("link", { name: "Details of the scan of web-01" }).getAttribute("href")).toBe(`#/scan/${scanA}`);
+    const first = reads("/v1/scans");
+    expect(first).toHaveLength(1);
+    expect(background(first[0]!)).toBe(false);
+
+    // The running scan finishes; the page follows without a reload.
+    items = [sealed({ id: scanA, assetName: "web-01", outcome: "complete", projection: "pending" }), sealed()];
+    await tick(refreshMs - 1);
+    expect(reads("/v1/scans")).toHaveLength(1);
+    await tick(1);
+    expect(reads("/v1/scans")).toHaveLength(2);
+    expect(background(reads("/v1/scans")[1]!)).toBe(true);
+    expect(within(screen.getByRole("table")).getByText("Updating findings")).toBeTruthy();
+    expect(within(screen.getByRole("table")).queryByText("Running")).toBeNull();
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    // A refresh that fails keeps what the page shows.
+    replies["/v1/scans"] = json(503, { code: "unavailable", requestId: "req-9" });
+    await tick(refreshMs);
+    expect(within(screen.getByRole("table")).getByText("Updating findings")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // One that finds the session over says so.
+    replies["/v1/scans"] = json(401, { code: "unauthenticated", requestId: "req-10" });
+    await tick(refreshMs);
+    expect(screen.getByRole("alert").textContent).toMatch(/Your session has ended/);
+  });
+
+  it("narrows the list to a host and a state from the address", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/scans"] = (url) => json(200, { items: url.includes("state=expired") ? [] : [scan()], nextCursor: null });
+    window.location.hash = `#/scan?assetId=${host}`;
+    render(<App />);
+    await tick(0);
+    const q = () => new URLSearchParams(reads("/v1/scans?").at(-1)!.url.split("?")[1]);
+    expect(q().get("assetId")).toBe(host);
+    expect(q().has("state")).toBe(false);
+    expect(screen.getByText("web-01", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show all hosts" }).getAttribute("href")).toBe("#/scan");
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "expired" } });
+    expect(window.location.hash).toBe(`#/scan?assetId=${host}&state=expired`);
+    // The browser announces the new address on its own schedule.
+    await vi.waitFor(() => expect(q().get("state")).toBe("expired"));
+    await tick(0);
+    expect(screen.getByText("No scans match. Show all scans to see the rest.")).toBeTruthy();
+  });
+
+  it("shows one scan, refreshing only while it can still change", async () => {
+    let current = scan();
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies[`/v1/scans/${scanA}`] = () => json(200, current);
+    window.location.hash = `#/scan/${scanA.toUpperCase()}`;
+    render(<App />);
+    await tick(0);
+    expect(screen.getByRole("heading", { name: "Scan" })).toBeTruthy();
+    expect(screen.getByText("still running")).toBeTruthy();
+    expect(screen.getByText(/Updates every 15 seconds/)).toBeTruthy();
+    current = sealed({ id: scanA, assetName: "web-01", projection: "pending", coverage: sealed().coverage });
+    await tick(refreshMs);
+    expect(screen.getByText("Certificates")).toBeTruthy();
+    expect(screen.getByText("Read 5 of 8")).toBeTruthy();
+    expect(screen.getByText("Updating findings")).toBeTruthy();
+    current = { ...current, projection: "projected" };
+    await tick(refreshMs);
+    expect(screen.queryByText("Updating findings")).toBeNull();
+    expect(screen.queryByText(/Updates every 15 seconds/)).toBeNull();
+    const seen = reads(`/v1/scans/${scanA}`).length;
+    expect(seen).toBe(3);
+    await tick(refreshMs * 4);
+    expect(reads(`/v1/scans/${scanA}`)).toHaveLength(seen);
+  });
+
+  it("refuses a link that does not name a scan, without asking the server", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    window.location.hash = "#/scan/..%2Fv1%2Faudit";
+    render(<App />);
+    await tick(0);
+    expect(screen.getByRole("alert").textContent).toMatch(/does not name a scan/);
+    expect(requests.some((r) => r.url.startsWith("/v1/scans") || r.url.startsWith("/v1/audit"))).toBe(false);
+  });
+
+  it("shows collectors online or offline, and refreshes them in the background", async () => {
+    const collector = (id: string, heartbeat: string | null) => ({
+      id,
+      status: "active",
+      heartbeat,
+      version: "0.3.0",
+      capabilities: [],
+      lastScanId: null,
+    });
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(200, {
+      items: [
+        collector("aaaaaaaa-0000-4000-8000-000000000001", "2026-12-12T11:50:00Z"),
+        collector("aaaaaaaa-0000-4000-8000-000000000002", "2026-12-12T08:00:00Z"),
+        collector("aaaaaaaa-0000-4000-8000-000000000003", null),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    await tick(0);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector(".chip")?.textContent)).toEqual(["Online", "Offline", "Never connected"]);
+    expect(within(rows[0]!).getByText("10 minutes ago")).toBeTruthy();
+    expect(within(rows[1]!).getByText("4 hours ago").getAttribute("title")).toBeTruthy();
+    // An hour later, without a new heartbeat, the first one is offline.
+    await tick(onlineWithinMs);
+    expect(reads("/v1/collectors").length).toBeGreaterThan(1);
+    expect(reads("/v1/collectors").slice(1).every(background)).toBe(true);
+    const later = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(later[0]!.querySelector(".chip")?.textContent).toBe("Offline");
+    expect(within(later[0]!).getByText("1 hour ago")).toBeTruthy();
   });
 });

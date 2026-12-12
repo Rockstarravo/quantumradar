@@ -24,6 +24,7 @@ type OperatorService interface {
 	SummarizeFindings(ctx context.Context) (inventory.FindingSummary, error)
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
+	ListScans(ctx context.Context, q inventory.ScanQuery) (inventory.ScanPage, error)
 	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
 	ListAssets(ctx context.Context, cursor string, limit int) (inventory.AssetPage, error)
 	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
@@ -75,6 +76,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/findings", a.require(oidc.RoleViewer, "", a.listFindings))
 	routes.Handle("GET /v1/findings/summary", a.require(oidc.RoleViewer, "", a.summarizeFindings))
 	routes.Handle("GET /v1/coverage", a.require(oidc.RoleViewer, "", a.coverage))
+	routes.Handle("GET /v1/scans", a.require(oidc.RoleViewer, "", a.listScans))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
 	routes.Handle("GET /v1/assets", a.require(oidc.RoleOperator, "asset.list", a.listAssets))
@@ -295,6 +297,20 @@ func (a *operatorAPI) coverage(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func (a *operatorAPI) listScans(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	cursor, limit, ok := page(w, r, id, "assetId", "state")
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	out, err := a.svc.ListScans(r.Context(), inventory.ScanQuery{Cursor: cursor, Limit: limit, AssetID: q.Get("assetId"), State: q.Get("state")})
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *operatorAPI) getScan(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {

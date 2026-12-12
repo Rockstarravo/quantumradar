@@ -1,18 +1,41 @@
-import { useId, useState, type FormEvent } from "react";
+import { useCallback, useId, useState, type FormEvent } from "react";
 import { api, isToken, type Collector, type CollectorState } from "../api";
-import { Id, Status, Time } from "../Status";
+import { Ago, Id, Status, useNow } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
+import { usePoll } from "../usePoll";
+import { refreshMs } from "./ScanView";
 import { OutcomeLine, saved, useAction } from "../useAction";
 import { NextStep } from "./HomeView";
 
+// onlineWithinMs is how recent a heartbeat must be for a collector to count
+// as online. A collector reports once a run, every 15 minutes by default,
+// so an hour allows for a slow run or a missed one; a collector installed
+// with a longer --interval shows as offline between its runs.
+export const onlineWithinMs = 60 * 60 * 1000;
+
+// connection says whether a collector has been heard from lately.
+export function connection(heartbeat: string | null, now: number): "online" | "offline" | "never" {
+  if (!heartbeat) return "never";
+  // An unreadable time compares false, so it reads as offline.
+  return now - new Date(heartbeat).getTime() <= onlineWithinMs ? "online" : "offline";
+}
+
+const connectionText = { online: "Online", offline: "Offline", never: "Never connected" };
+const connectionTone = { online: "ok", offline: "bad", never: "muted" };
+
 export function CollectorsView() {
   const pager = usePager();
-  const [load, retry] = useLoad(() => api.collectors(pager.cursor), `collectors:${pager.cursor ?? ""}`);
+  const cursor = pager.cursor;
+  const fetcher = useCallback((background: boolean) => api.collectors(cursor, background), [cursor]);
+  const [load, retry, refresh] = useLoad(fetcher, `collectors:${cursor ?? ""}`);
+  usePoll(refresh, refreshMs);
+  const now = useNow();
   const [selected, setSelected] = useState<Collector | null>(null);
   return (
     <section aria-labelledby="collectors-title">
       <h1 id="collectors-title">Collectors</h1>
+      <p className="muted live">Updates every {refreshMs / 1000} seconds while this page is open.</p>
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
@@ -27,9 +50,10 @@ export function CollectorsView() {
               <thead>
                 <tr>
                   <th scope="col">Collector</th>
+                  <th scope="col">Connection</th>
                   <th scope="col">Status</th>
                   <th scope="col">Version</th>
-                  <th scope="col">Last heartbeat</th>
+                  <th scope="col">Last heard from</th>
                   <th scope="col">Last scan</th>
                   <th scope="col">Detectors</th>
                   <th scope="col">
@@ -44,11 +68,16 @@ export function CollectorsView() {
                       <Id value={c.id} />
                     </td>
                     <td>
+                      <span className={`chip chip-${connectionTone[connection(c.heartbeat, now)]}`}>
+                        {connectionText[connection(c.heartbeat, now)]}
+                      </span>
+                    </td>
+                    <td>
                       <span className={`state state-${c.status}`}>{c.status}</span>
                     </td>
                     <td>{c.version || <span className="muted">unknown</span>}</td>
                     <td>
-                      <Time value={c.heartbeat} />
+                      <Ago value={c.heartbeat} />
                     </td>
                     <td>
                       {c.lastScanId ? (

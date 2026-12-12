@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
@@ -29,6 +30,38 @@ func (f fakeVerifier) Verify(_ context.Context, raw string) (oidc.Principal, err
 	return oidc.Principal{}, oidc.ErrUnauthenticated
 }
 
+func TestOperatorScanList(t *testing.T) {
+	svc := &fakeOperatorService{}
+	srv := operatorServer(t, svc)
+	r := call(t, srv, http.MethodGet, "/v1/scans", "Bearer viewer")
+	if r.status != http.StatusOK || svc.scanQuery != (inventory.ScanQuery{Limit: 50}) || r.body["nextCursor"] != nil {
+		t.Fatalf("default: %d %v %+v", r.status, r.body, svc.scanQuery)
+	}
+	if items, _ := r.body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != scanID {
+		t.Fatalf("items: %v", r.body["items"])
+	}
+	// Filters reach the store as given; it validates them.
+	if r := call(t, srv, http.MethodGet, "/v1/scans?assetId="+assetID+"&state=open&limit=10&cursor=abc", "Bearer viewer"); r.status != http.StatusOK ||
+		svc.scanQuery != (inventory.ScanQuery{Cursor: "abc", Limit: 10, AssetID: assetID, State: "open"}) {
+		t.Fatalf("filters: %d %+v", r.status, svc.scanQuery)
+	}
+	before := svc.calls
+	for query, code := range map[string]string{
+		"?state=a&state=b": "invalid_query", "?assetId=a&assetId=b": "invalid_query", "?sort=recent": "invalid_query",
+		"?limit=0": "invalid_limit", "?cursor=": "invalid_cursor",
+	} {
+		expectError(t, call(t, srv, http.MethodGet, "/v1/scans"+query, "Bearer viewer"), http.StatusBadRequest, code)
+	}
+	expectError(t, call(t, srv, http.MethodGet, "/v1/scans", ""), http.StatusUnauthorized, "unauthenticated")
+	if svc.calls != before {
+		t.Fatal("service called for a refused request")
+	}
+	svc.err = &inventory.Error{Kind: inventory.KindInvalid, Code: "invalid_filter"}
+	expectError(t, call(t, srv, http.MethodGet, "/v1/scans?state=done", "Bearer viewer"), http.StatusBadRequest, "invalid_filter")
+	svc.err = errors.New("down")
+	expectError(t, call(t, srv, http.MethodGet, "/v1/scans", "Bearer viewer"), http.StatusServiceUnavailable, "unavailable")
+}
+
 // fakeOperatorService implements the read routes; the embedded nil
 // interface makes any other call panic, which fails the test.
 type fakeOperatorService struct {
@@ -37,6 +70,7 @@ type fakeOperatorService struct {
 	cursor       string
 	limit        int
 	findingQuery inventory.FindingQuery
+	scanQuery    inventory.ScanQuery
 	scanID       string
 	err          error
 }
@@ -64,6 +98,13 @@ func (f *fakeOperatorService) GetScan(_ context.Context, id string) (inventory.S
 	f.calls++
 	f.scanID = id
 	return inventory.ScanStatus{ID: id, AssetID: assetID, State: "open"}, f.err
+}
+
+func (f *fakeOperatorService) ListScans(_ context.Context, q inventory.ScanQuery) (inventory.ScanPage, error) {
+	f.calls++
+	f.scanQuery = q
+	return inventory.ScanPage{Items: []inventory.ScanStatus{{ID: scanID, AssetID: assetID, State: "open",
+		Coverage: []contracts.CoverageUnit{}}}}, f.err
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

@@ -1189,3 +1189,28 @@ Work is on `ci-restructure`.
     - the card click sets the address;
     - the drawer takes focus, and Escape returns it to the Details button.
   - Coverage is 85.7%.
+
+## UX review, item 6: Live views
+
+- **API**:
+  - New `GET /v1/scans` lists scans newest received first, 25 to a page in the console. It takes `assetId` and `state` (`open`, `sealed`, `expired`). Viewer role. Unknown values are refused with `invalid_filter`. Cursors carry the receipt time and scan ID; a time with the top bit set is refused.
+  - Each scan, here and in `GET /v1/scans/{scanId}`, now carries the host name, collector, mode, source, start and finish times (the collector's clock), receipt time (the server's), batches and observations accepted so far, and `visited` and `eligible` summed from the sealed coverage.
+  - Migration 0006 adds the two indexes the list reads in order: all scans, and one asset's scans.
+- **Decision: what "progress" means.** The server learns how many items a scan has to read only when the scan is sealed, and it then requires every item to have an outcome. So:
+  - while a scan runs, the console shows a moving bar and the batches and items received so far, not a percentage it cannot know;
+  - once sealed, the bar is items read of items to read (`Read 510 of 800`), and the rest are skipped, inaccessible, unsupported or over budget, shown per detector on the scan's page;
+  - when any detector did not know its total, the console says so instead of drawing a bar.
+- **Decision: online means a heartbeat within the last hour.** A collector reports once a run, every 15 minutes by default, so an hour allows for slow or missed runs. A collector installed with a longer `--interval` shows as offline between runs; a server-side expected interval would fix that and is left for later.
+- **Console**:
+  - **Scans** replaces "Scan status": no more pasting a scan ID. The list shows host, start time, state chips (Running, Complete, Partial, Failed, Timed out, plus Updating findings or Findings not updated) and progress. Host names narrow the list to that host; Fleet has a Scans link for each host. Filters live in the address (`#/scan?assetId=…&state=open`).
+  - **A scan's page** shows the same facts, what it read, and a per-detector table in plain words. A link that does not name a scan is refused without a request.
+  - **Refresh**: the scans list and Collectors refresh every 15 seconds; a scan's page refreshes only while it runs or its findings are being updated. Refreshes are background reads (they never keep a session alive), stop in a hidden tab, keep what the page shows until the answer arrives, and keep it if a refresh fails, except when the session has ended, which the page says. A late refresh never replaces a newer read.
+  - **Collectors** show Online, Offline or Never connected, and when they were last heard from.
+  - **Relative times** ("4 minutes ago", exact time on hover) on scans, collectors, the findings list and coverage. They keep counting while the page is open.
+- **Verified**:
+  - **Store tests**, against PostgreSQL: order, paging one at a time, progress for open, sealed and unknown-total scans, an expired scan with no projection, each filter and a combination, seven invalid queries, an empty list. 15 store mutations, all caught after adding the expired case and the finish time.
+  - **HTTP tests**: filters reach the store, refused queries never call it, errors map as elsewhere.
+  - **Console tests**: chips and progress text, link filters, relative times and the online boundary, the list refreshing in the background (and keeping its content on failure, and reporting an ended session), narrowing from the address, a scan page that stops refreshing once nothing can change, a link that is not a scan, collectors going offline as time passes, and a late refresh losing to a newer read. 24 console mutations: all caught, except two equivalent ones (a sealed scan always has a projection; an unreadable time already compares as offline, so that check was removed).
+  - **Flaky test fixed before commit**: one test waited a fixed two ticks for the browser's address change; it now waits for the request itself, and passed 12 runs in a row.
+  - **Real browser** (Chromium, light, dark and phone, under the production CSP): no overflow, no console or CSP errors, host links narrow the list, and a page left open made its first background read at 15 seconds.
+  - Go: golangci-lint, staticcheck and vet clean; `go test -race -shuffle=on ./...` passes; coverage 85.8%. Console: oxlint, Prettier, typecheck, build and the CSP check pass.

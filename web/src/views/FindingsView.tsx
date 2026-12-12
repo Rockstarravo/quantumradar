@@ -3,7 +3,7 @@ import { api, type Finding, type FindingEvidence, type FindingFilters, type Find
 import { CopyButton } from "../CopyButton";
 import { Drawer } from "../Drawer";
 import { concernHelp, concernLabel, detectorLabel, kindLabel, stateLabel } from "../labels";
-import { Status, Time } from "../Status";
+import { Ago, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
@@ -210,7 +210,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
                       <span className={`state state-${f.state}`}>{stateLabel(f.state)}</span>
                     </td>
                     <td data-label="Last seen">
-                      <Time value={f.lastSeen} />
+                      <Ago value={f.lastSeen} />
                     </td>
                     <td>
                       <button type="button" onClick={() => setOpen(f)} aria-label={`Details: ${kindLabel(f.artifactKind)} on ${f.assetName}`}>
