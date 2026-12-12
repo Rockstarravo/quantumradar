@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rockstarravo/quantumradar/internal/doctor"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/identity/identitytest"
@@ -45,9 +46,17 @@ func newWriteEnv(t *testing.T) *writeEnv {
 		"odd":      {Subject: "CN=Some User,O=Example", Role: oidc.RoleOperator},
 		"long":     {Subject: strings.Repeat("s", 90), Role: oidc.RoleOperator},
 	}
-	srv := httptest.NewServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil), nil))
+	srv := httptest.NewServer(httpapi.OperatorHandler(withHealth{store}, v, slog.New(slog.NewTextHandler(io.Discard, nil)), httpapi.DefaultLimits(nil), nil))
 	t.Cleanup(srv.Close)
 	return &writeEnv{store: store, srv: srv, pool: pool}
+}
+
+// withHealth gives the store the checks cmd/server adds to it.
+type withHealth struct{ *inventory.Store }
+
+func (withHealth) Health(context.Context) []doctor.Check {
+	return []doctor.Check{{Area: "database", Status: doctor.StatusOK, Message: "connected, schema version 6"},
+		{Area: "worker", Status: doctor.StatusWarn, Message: "1 job waiting for more than 5 minutes; check that the worker is running"}}
 }
 
 func (e *writeEnv) do(t *testing.T, token, method, path, contentType, body string) reply {
@@ -116,6 +125,7 @@ func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors", "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "analyst", http.MethodGet, "/v1/assets", "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/audit", "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/system/health", "", ""), http.StatusForbidden, "forbidden")
 	// A denied write never reaches the store.
 	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.status != http.StatusOK || r.body["expected"] != 0.0 {
 		t.Fatalf("asset registered by a denied write: %v", r.body)
@@ -125,6 +135,7 @@ func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 
 	events := e.auditEvents(t, 10)
 	want := []string{
+		"operator:oidc:operator-1 health.read none denied",
 		"operator:oidc:operator-1 audit.list none denied",
 		"operator:oidc:analyst-1 asset.list none denied",
 		"operator:oidc:viewer-1 collector.list none denied",
@@ -328,4 +339,22 @@ func TestOperatorRetriesFailedProjection(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("audit events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+// System health is for administrators: the overall status is the worst
+// check's, and a stray query parameter is refused.
+func TestSystemHealthForAdministrators(t *testing.T) {
+	e := newWriteEnv(t)
+	r := e.do(t, "admin", http.MethodGet, "/v1/system/health", "", "")
+	checks, _ := r.body["checks"].([]any)
+	if r.status != http.StatusOK || r.body["status"] != "warn" || len(checks) != 2 || len(r.body) != 3 {
+		t.Fatalf("%d %v", r.status, r.body)
+	}
+	if c := checks[1].(map[string]any); c["area"] != "worker" || c["status"] != "warn" || !strings.HasPrefix(c["message"].(string), "1 job waiting") {
+		t.Fatalf("%v", c)
+	}
+	if _, err := time.Parse(time.RFC3339, r.body["asOf"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	expectError(t, e.do(t, "admin", http.MethodGet, "/v1/system/health?verbose=1", "", ""), http.StatusBadRequest, "invalid_query")
 }

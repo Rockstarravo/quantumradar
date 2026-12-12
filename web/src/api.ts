@@ -199,6 +199,14 @@ export interface EnrollmentGrant {
   expiresAt: string;
 }
 
+export type HealthStatus = "ok" | "warn" | "fail";
+
+export interface SystemHealth {
+  status: HealthStatus;
+  checks: { area: string; status: HealthStatus; message: string }[];
+  asOf: string;
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
@@ -353,6 +361,7 @@ export const api = {
   enrollment: (assetId: string, enrollmentId: string) =>
     getJSON<EnrollmentStatus>(`/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`, undefined, { background: true }),
   installSettings: () => getJSON<InstallSettings>("/v1/install"),
+  health: () => getJSON<SystemHealth>("/v1/system/health"),
   revokeEnrollment: (assetId: string, enrollmentId: string) => send<Ack>("DELETE", `/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`),
   assign: (collectorId: string, assetId: string, expiresAt: string | null) =>
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`, { expiresAt }),

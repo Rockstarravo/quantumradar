@@ -10,6 +10,7 @@ const pages = [
   { hash: "#/scan", title: "Scans" },
   { hash: "#/fleet", title: "Fleet" },
   { hash: "#/collectors", title: "Collectors" },
+  { hash: "#/health", title: "System health" },
 ];
 
 test("the demo collector's findings arrive and open in a drawer", async ({ page }) => {
@@ -41,6 +42,15 @@ for (const { hash, title } of pages) {
     await expectAccessible(page);
   });
 }
+
+test("System health shows the server's own checks", async ({ page }) => {
+  await page.goto("/#/health");
+  const table = page.getByRole("table");
+  for (const area of ["Collector issuer", "TLS certificate", "Database", "Worker", "Collectors"]) {
+    await expect(table.getByRole("rowheader", { name: area })).toBeVisible();
+  }
+  await expect(table.getByRole("row", { name: /^Database OK connected, schema version \d+/ })).toBeVisible();
+});
 
 test("a host added with the wizard gets an enrollment to install with", async ({ page }) => {
   const host = `e2e-${randomBytes(3).toString("hex")}`;

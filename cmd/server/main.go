@@ -226,6 +226,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	store := inventory.New(pool, issuer, nil)
 	limits := httpapi.DefaultLimits(nil)
+	operators := operatorStore{Store: store, pool: pool, now: time.Now, certs: []namedCertificate{
+		{"collector issuer", issuer.Certificate()}, {"TLS certificate", serverCert.Leaf}}}
 
 	servers := []*http.Server{
 		newServer(*c.EnrollAddr, httpapi.EnrollmentHandler(store, logger, limits), httpapi.EnrollmentTLS(serverCert)),
@@ -233,7 +235,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	listening := []any{"enroll", *c.EnrollAddr, "collector", *c.CollectorAddr}
 	if verifier != nil {
-		servers = append(servers, newServer(*c.OperatorAddr, httpapi.OperatorHandler(store, verifier, logger, limits, browser), httpapi.OperatorTLS(serverCert)))
+		servers = append(servers, newServer(*c.OperatorAddr, httpapi.OperatorHandler(operators, verifier, logger, limits, browser), httpapi.OperatorTLS(serverCert)))
 		listening = append(listening, "operator", *c.OperatorAddr)
 	}
 	errs := make(chan error, len(servers))

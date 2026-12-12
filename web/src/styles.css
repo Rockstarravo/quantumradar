@@ -198,6 +198,38 @@ thead th {
   color: var(--muted);
 }
 
+/* System health: the overall line and each check's status. */
+.health-ok {
+  color: var(--ok);
+}
+
+.health-warn {
+  color: var(--warn);
+}
+
+.health-fail {
+  color: var(--danger);
+}
+
+.health-summary {
+  color: var(--fg);
+  border-left: 4px solid currentColor;
+  padding: 0.5rem 0.75rem;
+  background: var(--panel);
+}
+
+.health-summary.health-ok {
+  border-left-color: var(--ok);
+}
+
+.health-summary.health-warn {
+  border-left-color: var(--warn);
+}
+
+.health-summary.health-fail {
+  border-left-color: var(--danger);
+}
+
 .pager {
   display: flex;
   align-items: center;

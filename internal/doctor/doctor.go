@@ -59,6 +59,31 @@ func (r *doctorReport) fail(format string, args ...any) {
 	fmt.Fprintf(r.out, "FAIL  "+format+"\n", args...)
 }
 
+func (r *doctorReport) add(c Check) {
+	switch c.Status {
+	case StatusOK:
+		r.ok("%s: %s", c.Area, c.Message)
+	case StatusWarn:
+		r.warn("%s: %s", c.Area, c.Message)
+	default:
+		r.fail("%s: %s", c.Area, c.Message)
+	}
+}
+
+// Worst is the overall status of some checks: fail over warn over ok.
+func Worst(checks []Check) Status {
+	worst := StatusOK
+	for _, c := range checks {
+		switch {
+		case c.Status == StatusFail:
+			return StatusFail
+		case c.Status == StatusWarn:
+			worst = StatusWarn
+		}
+	}
+	return worst
+}
+
 // UsageError is a mistake in doctor's arguments.
 type UsageError string
 
@@ -136,15 +161,21 @@ func count(n int, one, many string) string {
 
 // expiry reports a certificate's validity: expired fails, soon warns.
 func expiry(r *doctorReport, what string, cert *x509.Certificate, now time.Time) {
+	r.add(Certificate(what, cert, now))
+}
+
+// Certificate checks a certificate's validity period: expired or not yet
+// valid fails, expiring within 30 days warns.
+func Certificate(area string, cert *x509.Certificate, now time.Time) Check {
 	switch until := cert.NotAfter.Format("2006-01-02"); {
 	case now.After(cert.NotAfter):
-		r.fail("%s: expired on %s; replace it", what, until)
+		return Check{area, StatusFail, fmt.Sprintf("expired on %s; replace it", until)}
 	case now.Before(cert.NotBefore):
-		r.fail("%s: not valid until %s; check this machine's clock", what, cert.NotBefore.Format("2006-01-02"))
+		return Check{area, StatusFail, fmt.Sprintf("not valid until %s; check this machine's clock", cert.NotBefore.Format("2006-01-02"))}
 	case cert.NotAfter.Sub(now) < expiryWarning:
-		r.warn("%s: expires on %s, %s; replace it soon", what, until, within(cert.NotAfter.Sub(now)))
+		return Check{area, StatusWarn, fmt.Sprintf("expires on %s, %s; replace it soon", until, within(cert.NotAfter.Sub(now)))}
 	default:
-		r.ok("%s: valid until %s", what, until)
+		return Check{area, StatusOK, "valid until " + until}
 	}
 }
 
@@ -249,14 +280,7 @@ func doctorDatabase(ctx context.Context, r *doctorReport, flagValue string, now 
 		return
 	}
 	for _, c := range Database(ctx, pool, now) {
-		switch c.Status {
-		case StatusOK:
-			r.ok("%s: %s", c.Area, c.Message)
-		case StatusWarn:
-			r.warn("%s: %s", c.Area, c.Message)
-		default:
-			r.fail("%s: %s", c.Area, c.Message)
-		}
+		r.add(c)
 	}
 }
 
