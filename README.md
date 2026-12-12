@@ -22,9 +22,9 @@ The first start runs `server init`. It generates the following into a Docker vol
 - the CA that issues collector certificates;
 - the database password, the console's client secret and the admin's first password.
 
-The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; in production, run the server with certificates, a database and a Keycloak that you manage.
+The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; for real use, see [Production](#production).
 
-To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker` and `collector` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
+To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker`, `collector` and `quantumradar` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
 ### Add a host
 
@@ -58,7 +58,7 @@ The same script looks after the collector afterwards:
 
 These modes keep the installed settings and refuse options that would change them.
 
-To check a server, run `server doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server server doctor`). It starts nothing and changes nothing. It checks:
+To check a server, run `quantumradar doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server quantumradar doctor`). It starts nothing and changes nothing. `server doctor` does the same and stays for existing scripts. It checks:
 - the issuer, TLS and client CA files, and when each expires;
 - whether collectors' certificates will verify;
 - the database and its schema version;
@@ -69,6 +69,51 @@ To check a server, run `server doctor` with the flags `server serve` is given (i
 Each line starts with `ok`, `warn` or `FAIL`, and the command exits 1 if any check failed.
 
 By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
+
+## Production
+
+In production, QuantumRadar runs the server and the worker from the signed release image with Docker Compose. You bring:
+- a DNS name for the server, with a TLS certificate, its key and the CA that signed it;
+- a CA for collector certificates: the issuing intermediate's chain and key, and the root;
+- PostgreSQL 16, and a file holding its URL;
+- a Keycloak realm made from `deploy/keycloak/quantumradar-realm.json`, and the `quantumradar-web` client's secret in a file.
+
+Download `quantumradar` for your machine from the release and check it, as in [Releases](#releases). Then run, as the user who will run the service:
+
+```sh
+quantumradar setup -dir quantumradar
+```
+
+It asks for each of these, one at a time, and checks each answer before the next question:
+- the certificate covers the name, is current and chains to the CA;
+- the key matches the certificate;
+- the collector issuer chains to the root;
+- the database URL does not point at the container itself;
+- Keycloak's discovery document names exactly that realm.
+
+A wrong answer is explained and asked again. Every answer can also be a flag; `quantumradar setup -h` lists them, and `-no-input` never asks. Setup then writes the folder, which must be new or empty, so that only you can read it. It holds `compose.yaml`, `.env`, and the server's and the worker's own files. It checks that folder with `quantumradar doctor` and prints the last steps:
+
+```sh
+cd quantumradar
+docker compose up -d
+docker compose exec server quantumradar doctor
+```
+
+In Keycloak, add `https://NAME:10443/auth/callback` to the `quantumradar-web` client's redirect URIs. Then sign in at `https://NAME:10443/`. A database or Keycloak on the same machine is reachable from the containers as `host.docker.internal`.
+
+The containers run as the user who ran setup, read-only, with no Linux capabilities. Each mounts only its own folder. The Compose project is `quantumradar-production`, so it never mixes with the quickstart. To upgrade:
+1. Set `QR_VERSION` in `.env`.
+2. Run `docker compose pull && docker compose up -d`.
+
+The server applies database migrations when it starts. To check the image before you run it:
+
+```sh
+cosign verify ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z \
+  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`scripts/ci/production-check.sh` installs this way end to end in CI: setup, `docker compose up`, then doctor inside the server.
 
 ## Standalone Linux collector (M1 development)
 
@@ -179,7 +224,7 @@ Browser login for the console is enabled with three more flags. Keycloak generat
 
 ### Console
 
-The web console in `web/` is a view over the operator API. It opens on a Home page with a "Get started" checklist that tracks setup from the inventory itself: register a host, choose what to scan, install a collector, the first scan, the first findings. The next step has a button that goes straight to it, and every empty page says what is missing and links to the step that fixes it. Fleet's "Add a host" wizard asks for the host's name, what to look for (checkboxes with plain descriptions, the usual ones ticked), and which folders to read. It shows the `policy.json` the host needs, then registers the host with its first scope and offers an enrollment. Scope revisions are numbered automatically, and collectors are assigned from a list of the enrolled ones. The console also shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory, until it is copied or for 60 seconds at most. Revoking a collector is final and asks for confirmation first. Build it once, then point the server at the build:
+The web console in `web/` is a view over the operator API. It opens on a Home page with a "Get started" checklist that tracks setup from the inventory itself: register a host, choose what to scan, install a collector, the first scan, the first findings. The next step has a button that goes straight to it, and every empty page says what is missing and links to the step that fixes it. Fleet's "Add a host" wizard asks for the host's name, what to look for (checkboxes with plain descriptions, the usual ones ticked), and which folders to read. It shows the `policy.json` the host needs, then registers the host with its first scope and offers an enrollment. Scope revisions are numbered automatically, and collectors are assigned from a list of the enrolled ones. The console also shows coverage, findings and scan status. Operators also get a Fleet section, to register assets, add and revise scopes, assign collectors and issue or revoke enrollments, and can change a collector's status. Every write sends the session's CSRF token, and the server checks it again with the request's origin and the caller's role. An enrollment's authorization is shown once and kept only in the page's memory, until it is copied or for 60 seconds at most. Revoking a collector is final and asks for confirmation first. Administrators also get System health (`GET /v1/system/health`). It shows the checks `quantumradar doctor` makes from inside the server: when its certificates expire, the database schema, whether the worker keeps up, and collectors that have gone quiet. Each check says what to do. Build it once, then point the server at the build:
 
 ```sh
 (cd web && npm ci --ignore-scripts && npm run build)
@@ -217,7 +262,7 @@ Branch protection needs only **✅ All required checks**. A daily vulnerability 
 
 A version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`. It publishes:
 
-- `server`, `worker` and `collector` for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
+- `server`, `worker`, `collector` and `quantumradar` (the admin tool) for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
 - `SHA256SUMS`, which lists every file, and its Sigstore signature `SHA256SUMS.sigstore.json`;
 - `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages;
 - the images `ghcr.io/rockstarravo/quantumradar-server` and `ghcr.io/rockstarravo/quantumradar-scanner`, for amd64 and arm64 under one tag, each signed with Sigstore.
@@ -232,5 +277,5 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify collector-linux-amd64 --repo Rockstarravo/quantumradar
 ```
 
-The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; the collector embeds its version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
+The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; `collector` and `quantumradar` embed their version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
 

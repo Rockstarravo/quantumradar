@@ -202,3 +202,26 @@ func TestConsoleAssets(t *testing.T) {
 		t.Fatalf("index.html: %q %v", data, err)
 	}
 }
+
+// The doctor's checks are tested in internal/doctor; here, how the server
+// command reports them: a healthy report exits 0, a failed one exits 1 with
+// nothing more than the report, and bad flags are a usage error.
+func TestDoctorExitStatus(t *testing.T) {
+	pool := pgtest.New(t)
+	files := serveFiles(t, identitytest.New(t))
+	var stdout, stderr bytes.Buffer
+	args := append(append([]string{"doctor"}, files...), "-database-url", pool.Config().ConnString())
+	if code := run(context.Background(), args, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("healthy: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	bad := append(append([]string{"doctor"}, files...), "-database-url", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if code := run(context.Background(), bad, &stdout, &stderr); code != 1 || stderr.Len() != 0 ||
+		!strings.Contains(stdout.String(), "FAIL  database: cannot connect") || !strings.HasSuffix(stdout.String(), "\n1 problem to fix.\n") {
+		t.Fatalf("failing: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	if code := run(context.Background(), []string{"doctor", "-nonsense"}, &stdout, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "invalid doctor arguments") {
+		t.Fatalf("usage: %d %q", code, stderr.String())
+	}
+}

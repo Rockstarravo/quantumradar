@@ -89,7 +89,7 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 		"viewer":   {Subject: "viewer-1", Role: oidc.RoleViewer},
 		"no-role":  {Subject: "nobody", Role: oidc.RoleNone},
 	}
-	srv := httptest.NewTLSServer(httpapi.OperatorHandler(store, v, slog.New(slog.NewTextHandler(io.Discard, nil)),
+	srv := httptest.NewTLSServer(httpapi.OperatorHandler(withHealth{store}, v, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		httpapi.DefaultLimits(nil), &httpapi.BrowserLogin{Flow: flow, Origin: uiOrigin}))
 	t.Cleanup(srv.Close)
 	return &browserEnv{pool: pool, store: store, flow: flow, srv: srv}

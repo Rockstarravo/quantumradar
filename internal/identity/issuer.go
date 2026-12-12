@@ -127,6 +127,9 @@ func (i *Issuer) ID() string { return i.id }
 // NotAfter returns the issuing certificate's expiry.
 func (i *Issuer) NotAfter() time.Time { return i.cert.NotAfter }
 
+// Certificate returns the issuing certificate. Callers must not change it.
+func (i *Issuer) Certificate() *x509.Certificate { return i.cert }
+
 // Issued is a newly signed collector certificate.
 type Issued struct {
 	IssuerID        string

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
+	"github.com/Rockstarravo/quantumradar/internal/doctor"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 	"github.com/Rockstarravo/quantumradar/internal/ratelimit"
@@ -28,6 +29,9 @@ type OperatorService interface {
 	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
 	ListAssets(ctx context.Context, cursor string, limit int) (inventory.AssetPage, error)
 	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
+	// Health runs the server's own checks, as doctor would; it reads and
+	// never writes, and says what to do without paths or secrets.
+	Health(ctx context.Context) []doctor.Check
 
 	RegisterAsset(ctx context.Context, p inventory.Principal, id string, in inventory.AssetInput) (bool, error)
 	ReviseScope(ctx context.Context, p inventory.Principal, assetID, scopeID string, in inventory.ScopeInput) (bool, error)
@@ -84,6 +88,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/install", a.require(oidc.RoleOperator, "install.read", a.installSettings))
 	routes.Handle("GET /v1/assets/{assetId}/enrollments/{enrollmentId}", a.require(oidc.RoleOperator, "enrollment.read", a.getEnrollment))
 	routes.Handle("GET /v1/audit", a.require(oidc.RoleAdministrator, "audit.list", a.listAudit))
+	routes.Handle("GET /v1/system/health", a.require(oidc.RoleAdministrator, "health.read", a.systemHealth))
 	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
 	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
 	routes.Handle("POST /v1/assets/{assetId}/enrollments", a.require(oidc.RoleOperator, "enrollment.create", a.createEnrollment))
@@ -598,6 +603,23 @@ func (a *operatorAPI) listAudit(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// systemHealth reports the server's own checks for the System health page.
+func (a *operatorAPI) systemHealth(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	checks := a.svc.Health(r.Context())
+	writeJSON(w, http.StatusOK, systemHealth{Status: doctor.Worst(checks), Checks: checks,
+		AsOf: time.Now().UTC().Format(time.RFC3339)})
+}
+
+type systemHealth struct {
+	Status doctor.Status  `json:"status"`
+	Checks []doctor.Check `json:"checks"`
+	AsOf   string         `json:"asOf"`
 }
 
 // whoami reports the caller's identity, for a UI deciding what to offer.

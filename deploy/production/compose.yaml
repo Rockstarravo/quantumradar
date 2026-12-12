@@ -1,0 +1,72 @@
+# QuantumRadar in production. `quantumradar setup` writes this file next to
+# its configuration (.env, server/, worker/); see the README's "Production".
+#
+#   docker compose up -d                              start
+#   docker compose exec server quantumradar doctor    check
+#   set QR_VERSION in .env, then
+#   docker compose pull && docker compose up -d       upgrade
+#
+# It runs the server and the worker from the signed release image. The
+# database, Keycloak and the certificates are yours; setup checked each of
+# them. The containers run as the user who ran setup, read-only, with no
+# capabilities, and see only their own files.
+# Its own project name, so it never mixes with the quickstart on one machine.
+name: quantumradar-production
+
+x-quantumradar: &quantumradar
+  image: ghcr.io/rockstarravo/quantumradar-server:${QR_VERSION:?set QR_VERSION in .env}
+  user: ${QR_UID:?set QR_UID in .env}:${QR_GID:?set QR_GID in .env}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=64m
+  # A database on this machine is reachable as host.docker.internal.
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  restart: unless-stopped
+
+services:
+  server:
+    <<: *quantumradar
+    command:
+      - serve
+      - -issuer-chain=/config/server/issuer.pem
+      - -issuer-key=/config/server/issuer.key
+      - -tls-cert=/config/server/tls.pem
+      - -tls-key=/config/server/tls.key
+      - -client-ca=/config/server/client-ca.pem
+      - -oidc-issuer=${QR_OIDC_ISSUER:?set QR_OIDC_ISSUER in .env}
+      - -oidc-audience=${QR_OIDC_AUDIENCE:?set QR_OIDC_AUDIENCE in .env}
+      - -oidc-jwks-url=${QR_OIDC_JWKS_URL:?set QR_OIDC_JWKS_URL in .env}
+      - -oidc-ca=/config/server/oidc-ca.pem
+      - -oidc-client-id=${QR_OIDC_CLIENT_ID:?set QR_OIDC_CLIENT_ID in .env}
+      - -oidc-client-secret-file=/config/server/web-client-secret
+      - -public-origin=https://${QR_PUBLIC_NAME:?set QR_PUBLIC_NAME in .env}:10443
+      - -web-root=/usr/share/quantumradar/web
+      # Fills in the console's collector install command.
+      - -collector-host=${QR_PUBLIC_NAME}
+      - -collector-ca=/config/server/tls-ca.pem
+      - -collector-release=${QR_VERSION}
+    environment:
+      QR_DATABASE_URL_FILE: /config/server/database-url
+    # Enrollment, collectors and the console with its API.
+    ports:
+      - 8443:8443
+      - 9443:9443
+      - 10443:10443
+    volumes:
+      - ./server:/config/server:ro
+
+  worker:
+    <<: *quantumradar
+    entrypoint: [/usr/local/bin/worker]
+    environment:
+      QR_DATABASE_URL_FILE: /config/worker/database-url
+    volumes:
+      - ./worker:/config/worker:ro
+    # The server applies database migrations when it starts.
+    depends_on:
+      server:
+        condition: service_started

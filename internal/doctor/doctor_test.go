@@ -1,4 +1,4 @@
-package main
+package doctor
 
 import (
 	"bytes"
@@ -23,10 +23,34 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
 )
 
+// serveFiles writes the PEM files serve reads and returns its base flags.
+func serveFiles(t *testing.T, pki *identitytest.PKI) []string {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(pki.ServerCert.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []string{
+		"-issuer-chain", write("issuer.pem", pki.IntermediatePEM),
+		"-issuer-key", write("issuer.key", pki.IntermediateKey),
+		"-tls-cert", write("tls.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pki.ServerCert.Certificate[0]})),
+		"-tls-key", write("tls.key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})),
+		"-client-ca", write("root.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pki.Root.Raw})),
+	}
+}
+
 func runDoctor(t *testing.T, now time.Time, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := doctor(context.Background(), args, &out, now)
+	err := Run(context.Background(), args, &out, now)
 	return out.String(), err
 }
 
@@ -67,22 +91,6 @@ func TestDoctorReportsAHealthyServer(t *testing.T) {
 			t.Fatalf("line %d: got %q, want %q", i, got[i], want[i])
 		}
 	}
-
-	// Through run: a healthy report exits 0, and a failed one exits 1 with
-	// nothing more than the report.
-	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), append([]string{"doctor"}, args...), &stdout, &stderr); code != 0 || stderr.Len() != 0 {
-		t.Fatalf("run: %d %q", code, stderr.String())
-	}
-	stdout.Reset()
-	bad := append(append([]string{"doctor"}, files...), "-database-url", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
-	if code := run(context.Background(), bad, &stdout, &stderr); code != 1 || stderr.Len() != 0 ||
-		!strings.Contains(stdout.String(), "FAIL  database: cannot connect") || !strings.HasSuffix(stdout.String(), "\n1 problem to fix.\n") {
-		t.Fatalf("run, failing: %d %q %q", code, stdout.String(), stderr.String())
-	}
-	if code := run(context.Background(), []string{"doctor", "-nonsense"}, &stdout, &stderr); code != 2 {
-		t.Fatalf("usage: %d", code)
-	}
 }
 
 func TestDoctorFindsCertificateProblems(t *testing.T) {
@@ -92,7 +100,7 @@ func TestDoctorFindsCertificateProblems(t *testing.T) {
 	args := append(slices.Clone(files), "-database-url", pool.Config().ConnString())
 
 	out, err := runDoctor(t, time.Now().Add(48*time.Hour), args...)
-	if err != errDoctorFailed || !strings.Contains(out, "FAIL  TLS certificate: expired on ") || !strings.HasSuffix(out, "\n1 problem to fix.\n") {
+	if err != ErrFailed || !strings.Contains(out, "FAIL  TLS certificate: expired on ") || !strings.HasSuffix(out, "\n1 problem to fix.\n") {
 		t.Fatalf("expired: %v %q", err, out)
 	}
 	out, _ = runDoctor(t, time.Now().Add(-48*time.Hour), args...)
@@ -118,7 +126,7 @@ func TestDoctorFindsCertificateProblems(t *testing.T) {
 	}
 	mismatched := append(append([]string{}, args...), "-client-ca", other)
 	out, err = runDoctor(t, time.Now(), mismatched...)
-	if err != errDoctorFailed || !strings.Contains(out, "FAIL  client CA: does not trust the collector issuer") {
+	if err != ErrFailed || !strings.Contains(out, "FAIL  client CA: does not trust the collector issuer") {
 		t.Fatalf("mismatched client CA: %v %q", err, out)
 	}
 
@@ -213,7 +221,7 @@ func TestDoctorReadsTheDatabaseWithoutChangingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = runDoctor(t, now, args...)
-	if err != errDoctorFailed || !strings.Contains(out, "FAIL  database: schema version 9999 is newer than this server") {
+	if err != ErrFailed || !strings.Contains(out, "FAIL  database: schema version 9999 is newer than this server") {
 		t.Fatalf("newer schema: %v %q", err, out)
 	}
 
@@ -332,8 +340,8 @@ func TestDoctorBorrowsTheRunningServersFlags(t *testing.T) {
 	pool := pgtest.New(t)
 	files := serveFiles(t, identitytest.New(t))
 	cmdline := filepath.Join(t.TempDir(), "cmdline")
-	t.Cleanup(func() { pid1Cmdline = "/proc/1/cmdline" })
-	pid1Cmdline = cmdline
+	t.Cleanup(func() { PID1Cmdline = "/proc/1/cmdline" })
+	PID1Cmdline = cmdline
 
 	write := func(args ...string) {
 		if err := os.WriteFile(cmdline, []byte(strings.Join(args, "\x00")+"\x00"), 0o600); err != nil {
@@ -356,7 +364,7 @@ func TestDoctorBorrowsTheRunningServersFlags(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	pid1Cmdline = filepath.Join(t.TempDir(), "none")
+	PID1Cmdline = filepath.Join(t.TempDir(), "none")
 	if _, err := runDoctor(t, time.Now()); err == nil {
 		t.Fatal("no process 1 to read, yet doctor ran")
 	}

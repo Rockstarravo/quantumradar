@@ -33,7 +33,7 @@ fi
 expected=$(
   printf '%s\n' SHA256SUMS collector-install.sh
   if [ "$signed" = true ]; then echo SHA256SUMS.sigstore.json; fi
-  for cmd in collector server worker; do
+  for cmd in collector quantumradar server worker; do
     for arch in amd64 arm64; do printf '%s\n' "$cmd-linux-$arch"; done
   done
 )

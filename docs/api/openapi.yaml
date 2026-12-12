@@ -1003,6 +1003,32 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+  /v1/system/health:
+    get:
+      operationId: getSystemHealth
+      summary: getSystemHealth
+      description: The server's own checks, as `quantumradar doctor` reports
+        them, for the console's System health page. Reads and never writes.
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemHealth'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: administrator
   /v1/knowledge:
     get:
       operationId: getKnowledgeStatus
@@ -2581,6 +2607,44 @@ components:
           - type: string
             maxLength: 512
           - type: 'null'
+    HealthStatus:
+      type: string
+      enum:
+      - ok
+      - warn
+      - fail
+    SystemHealth:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - checks
+      - asOf
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        checks:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - area
+            - status
+            - message
+            properties:
+              area:
+                type: string
+                maxLength: 64
+              status:
+                $ref: '#/components/schemas/HealthStatus'
+              message:
+                type: string
+                maxLength: 512
+        asOf:
+          type: string
+          format: date-time
     AssessmentPage:
       type: object
       additionalProperties: false

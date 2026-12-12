@@ -2152,3 +2152,57 @@ group("feedback", () => {
     expect(document.body.classList.contains("modal-open")).toBe(false);
   });
 });
+
+group("System health", () => {
+  const health = {
+    status: "warn",
+    checks: [
+      { area: "TLS certificate", status: "warn", message: "expires on 2027-01-01, in 20 days; replace it soon" },
+      { area: "database", status: "ok", message: "connected, schema version 6" },
+      { area: "worker", status: "fail", message: "cannot read the job queue" },
+    ],
+    asOf: new Date().toISOString(),
+  };
+
+  it("is offered to administrators only", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    window.location.hash = "#/health";
+    render(<App />);
+    // A forbidden route falls back to Home.
+    await screen.findByRole("heading", { name: "Home" });
+    expect(screen.getByRole("link", { name: "Collectors" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "System health" })).toBeNull();
+    expect(requests.some((r) => r.url.startsWith("/v1/system/health"))).toBe(false);
+  });
+
+  it("shows each check in words, as cards on a phone, and checks again on request", async () => {
+    replies["/auth/session"] = json(200, { subject: "admin-1", role: "administrator" });
+    replies["/v1/system/health"] = json(200, health);
+    window.location.hash = "#/health";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    expect(screen.getByRole("link", { name: "System health" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText(/The server is running; some things need attention soon\./)).toBeTruthy();
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "TLS certificateNeeds attentionexpires on 2027-01-01, in 20 days; replace it soon",
+      "DatabaseOKconnected, schema version 6",
+      "WorkerFailingcannot read the job queue",
+    ]);
+    expectLabelledByColumn(table);
+    const before = requests.filter((r) => r.url === "/v1/system/health").length;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(requests.filter((r) => r.url === "/v1/system/health").length).toBe(before + 1));
+  });
+
+  it("explains a failed read", async () => {
+    replies["/auth/session"] = json(200, { subject: "admin-1", role: "administrator" });
+    replies["/v1/system/health"] = json(503, { code: "unavailable", requestId: "req-9" });
+    window.location.hash = "#/health";
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});

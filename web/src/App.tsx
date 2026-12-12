@@ -9,6 +9,7 @@ import { ScanView } from "./views/ScanView";
 import { CollectorsView } from "./views/CollectorsView";
 import { FleetView } from "./views/FleetView";
 import { HomeView } from "./views/HomeView";
+import { HealthView } from "./views/HealthView";
 import { SignInLink, takePlace } from "./signin";
 
 interface Route {
@@ -24,6 +25,7 @@ const routes: Route[] = [
   { path: "scan", label: "Scans", minRole: "viewer" },
   { path: "fleet", label: "Fleet", minRole: "operator" },
   { path: "collectors", label: "Collectors", minRole: "operator" },
+  { path: "health", label: "System health", minRole: "administrator" },
 ];
 
 // The route lives in the fragment, so the server only ever serves the page
@@ -126,6 +128,7 @@ export function App() {
           {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
           {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
           {active?.path === "collectors" && <CollectorsView />}
+          {active?.path === "health" && <HealthView />}
         </main>
       </ToastProvider>
     </>
