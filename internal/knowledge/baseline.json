@@ -1,0 +1,1721 @@
+{
+  "schemaVersion": 1,
+  "releaseVersion": "2026.12.0",
+  "releasedAt": "2026-12-13T00:00:00Z",
+  "aliases": [
+    {
+      "kind": "algorithm",
+      "name": "diffie-hellman-group14-sha256",
+      "canonical": "DH-MODP-2048"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ecdh-sha2-nistp256",
+      "canonical": "ECDH-P256"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ecdh-sha2-nistp384",
+      "canonical": "ECDH-P384"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ecdh-sha2-nistp521",
+      "canonical": "ECDH-P521"
+    },
+    {
+      "kind": "algorithm",
+      "name": "curve25519-sha256",
+      "canonical": "X25519"
+    },
+    {
+      "kind": "algorithm",
+      "name": "curve25519-sha256:libssh.org",
+      "canonical": "X25519"
+    },
+    {
+      "kind": "algorithm",
+      "name": "curve448-sha512",
+      "canonical": "X448"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-KEM-512",
+      "canonical": "ML-KEM"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-KEM-768",
+      "canonical": "ML-KEM"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-KEM-1024",
+      "canonical": "ML-KEM"
+    },
+    {
+      "kind": "algorithm",
+      "name": "MLKEM",
+      "canonical": "ML-KEM"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-DSA-44",
+      "canonical": "ML-DSA"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-DSA-65",
+      "canonical": "ML-DSA"
+    },
+    {
+      "kind": "algorithm",
+      "name": "ML-DSA-87",
+      "canonical": "ML-DSA"
+    },
+    {
+      "kind": "algorithm",
+      "name": "MLDSA",
+      "canonical": "ML-DSA"
+    },
+    {
+      "kind": "algorithm",
+      "name": "HSS",
+      "canonical": "LMS"
+    },
+    {
+      "kind": "algorithm",
+      "name": "mlkem768x25519-sha256",
+      "canonical": "ML-KEM-768+X25519"
+    },
+    {
+      "kind": "algorithm",
+      "name": "sntrup761x25519-sha512",
+      "canonical": "sntrup761+X25519"
+    },
+    {
+      "kind": "algorithm",
+      "name": "sntrup761x25519-sha512:openssh.com",
+      "canonical": "sntrup761+X25519"
+    },
+    {
+      "kind": "algorithm",
+      "name": "AES-128",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "AES-192",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "AES-256",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes128-ctr",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes192-ctr",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes256-ctr",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes128-gcm:openssh.com",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes256-gcm:openssh.com",
+      "canonical": "AES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "chacha20-poly1305:openssh.com",
+      "canonical": "ChaCha20-Poly1305"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA256",
+      "canonical": "SHA-256"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA384",
+      "canonical": "SHA-384"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA512",
+      "canonical": "SHA-512"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA-512/256",
+      "canonical": "SHA-512"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA3-256",
+      "canonical": "SHA-3"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA3-384",
+      "canonical": "SHA-3"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA3-512",
+      "canonical": "SHA-3"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA224",
+      "canonical": "SHA-224"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SHA1",
+      "canonical": "SHA-1"
+    },
+    {
+      "kind": "algorithm",
+      "name": "DESEDE",
+      "canonical": "3DES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "TRIPLEDES",
+      "canonical": "3DES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "TLSv1.0",
+      "canonical": "TLSv1"
+    },
+    {
+      "kind": "algorithm",
+      "name": "0",
+      "canonical": "x509-unknown-key"
+    },
+    {
+      "kind": "library",
+      "name": "libssl3",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libssl3t64",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libssl.so.3",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libcrypto.so.3",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libssl.so.1.1",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libcrypto.so.1.1",
+      "canonical": "OpenSSL"
+    },
+    {
+      "kind": "library",
+      "name": "libgnutls30",
+      "canonical": "GnuTLS"
+    },
+    {
+      "kind": "library",
+      "name": "libgnutls30t64",
+      "canonical": "GnuTLS"
+    },
+    {
+      "kind": "library",
+      "name": "libgnutls.so.30",
+      "canonical": "GnuTLS"
+    },
+    {
+      "kind": "library",
+      "name": "libgcrypt20",
+      "canonical": "Libgcrypt"
+    },
+    {
+      "kind": "library",
+      "name": "libgcrypt.so.20",
+      "canonical": "Libgcrypt"
+    },
+    {
+      "kind": "library",
+      "name": "libsodium23",
+      "canonical": "libsodium"
+    },
+    {
+      "kind": "library",
+      "name": "libsodium.so.23",
+      "canonical": "libsodium"
+    },
+    {
+      "kind": "library",
+      "name": "libmbedcrypto.so.7",
+      "canonical": "Mbed-TLS"
+    },
+    {
+      "kind": "library",
+      "name": "openssh-client",
+      "canonical": "OpenSSH"
+    },
+    {
+      "kind": "library",
+      "name": "openssh-server",
+      "canonical": "OpenSSH"
+    },
+    {
+      "kind": "library",
+      "name": "cryptography",
+      "canonical": "pyca-cryptography"
+    },
+    {
+      "kind": "library",
+      "name": "cryptography.hazmat.primitives.ciphers.aead",
+      "canonical": "pyca-cryptography"
+    },
+    {
+      "kind": "library",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "canonical": "Bouncy-Castle"
+    },
+    {
+      "kind": "library",
+      "name": "org.bouncycastle:bcprov-jdk15on",
+      "canonical": "Bouncy-Castle"
+    },
+    {
+      "kind": "library",
+      "name": "org.bouncycastle:bcpkix-jdk18on",
+      "canonical": "Bouncy-Castle"
+    },
+    {
+      "kind": "library",
+      "name": "org.bouncycastle:bctls-jdk18on",
+      "canonical": "Bouncy-Castle"
+    },
+    {
+      "kind": "library",
+      "name": "com.google.crypto.tink:tink",
+      "canonical": "Tink"
+    },
+    {
+      "kind": "library",
+      "name": "hashlib",
+      "canonical": "Python-hashlib"
+    },
+    {
+      "kind": "library",
+      "name": "ssl",
+      "canonical": "Python-ssl"
+    }
+  ],
+  "rules": [
+    {
+      "id": "rsa-below-2048",
+      "algorithm": "RSA",
+      "keyBits": {
+        "below": 2048
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "rsa-2048-and-up",
+      "algorithm": "RSA",
+      "keyBits": {
+        "atLeast": 2048
+      },
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "rsa-size-unknown",
+      "algorithm": "RSA",
+      "exposure": "vulnerable",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035"
+      ],
+      "missingFacts": [
+        "keyBits"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "dsa-below-2048",
+      "algorithm": "DSA",
+      "keyBits": {
+        "below": 2048
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "dsa-2048-and-up",
+      "algorithm": "DSA",
+      "keyBits": {
+        "atLeast": 2048
+      },
+      "exposure": "vulnerable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "dsa_signing_withdrawn"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ]
+    },
+    {
+      "id": "dsa-size-unknown",
+      "algorithm": "DSA",
+      "exposure": "vulnerable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "dsa_signing_withdrawn"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ]
+    },
+    {
+      "id": "dh-below-2048",
+      "algorithm": "DH",
+      "keyBits": {
+        "below": 2048
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "dh-2048-and-up",
+      "algorithm": "DH",
+      "keyBits": {
+        "atLeast": 2048
+      },
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "dh-size-unknown",
+      "algorithm": "DH",
+      "exposure": "vulnerable",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "missingFacts": [
+        "keyBits"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "dh-modp-2048",
+      "algorithm": "DH-MODP-2048",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdsa-below-224",
+      "algorithm": "ECDSA",
+      "keyBits": {
+        "below": 224
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "ecdsa-224-and-up",
+      "algorithm": "ECDSA",
+      "keyBits": {
+        "atLeast": 224
+      },
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdsa-size-unknown",
+      "algorithm": "ECDSA",
+      "exposure": "vulnerable",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "missingFacts": [
+        "keyBits"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ec-below-224",
+      "algorithm": "EC",
+      "keyBits": {
+        "below": 224
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "ec-224-and-up",
+      "algorithm": "EC",
+      "keyBits": {
+        "atLeast": 224
+      },
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ec-size-unknown",
+      "algorithm": "EC",
+      "exposure": "vulnerable",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "missingFacts": [
+        "keyBits"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdh-below-224",
+      "algorithm": "ECDH",
+      "keyBits": {
+        "below": 224
+      },
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "ecdh-224-and-up",
+      "algorithm": "ECDH",
+      "keyBits": {
+        "atLeast": 224
+      },
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdh-size-unknown",
+      "algorithm": "ECDH",
+      "exposure": "vulnerable",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "missingFacts": [
+        "keyBits"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdh-p256",
+      "algorithm": "ECDH-P256",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdh-p384",
+      "algorithm": "ECDH-P384",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ecdh-p521",
+      "algorithm": "ECDH-P521",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ed25519",
+      "algorithm": "Ed25519",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ]
+    },
+    {
+      "id": "ed448",
+      "algorithm": "Ed448",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ]
+    },
+    {
+      "id": "eddsa",
+      "algorithm": "EdDSA",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ]
+    },
+    {
+      "id": "x25519",
+      "algorithm": "X25519",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "x448",
+      "algorithm": "X448",
+      "exposure": "vulnerable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "ml-kem",
+      "algorithm": "ML-KEM",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "nist_pqc_standard"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/fips/203/final"
+      ]
+    },
+    {
+      "id": "ml-dsa",
+      "algorithm": "ML-DSA",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "nist_pqc_standard"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/fips/204/final"
+      ]
+    },
+    {
+      "id": "slh-dsa",
+      "algorithm": "SLH-DSA",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "nist_pqc_standard"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/fips/205/final"
+      ]
+    },
+    {
+      "id": "lms",
+      "algorithm": "LMS",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "stateful_hash_signature"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/208/final"
+      ]
+    },
+    {
+      "id": "xmss",
+      "algorithm": "XMSS",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "stateful_hash_signature"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/208/final"
+      ]
+    },
+    {
+      "id": "ml-kem-768-x25519",
+      "algorithm": "ML-KEM-768+X25519",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "hybrid_pq_key_exchange"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/fips/203/final",
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "sntrup761-x25519",
+      "algorithm": "sntrup761+X25519",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "hybrid_non_nist_pq"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "aes",
+      "algorithm": "AES",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "symmetric_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/197/final"
+      ]
+    },
+    {
+      "id": "chacha20-poly1305",
+      "algorithm": "ChaCha20-Poly1305",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "symmetric_no_transition",
+        "not_nist_approved"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "chacha20",
+      "algorithm": "ChaCha20",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "symmetric_no_transition",
+        "not_nist_approved"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+      ]
+    },
+    {
+      "id": "sha-256",
+      "algorithm": "SHA-256",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "hash_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      ]
+    },
+    {
+      "id": "sha-384",
+      "algorithm": "SHA-384",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "hash_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      ]
+    },
+    {
+      "id": "sha-512",
+      "algorithm": "SHA-512",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "hash_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      ]
+    },
+    {
+      "id": "sha-3",
+      "algorithm": "SHA-3",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "hash_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/fips/202/final"
+      ]
+    },
+    {
+      "id": "sha-224",
+      "algorithm": "SHA-224",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "not_classified_in_this_release"
+      ]
+    },
+    {
+      "id": "md5",
+      "algorithm": "MD5",
+      "exposure": "not_applicable",
+      "classical": "broken",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "sha-1",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "des",
+      "algorithm": "DES",
+      "exposure": "not_applicable",
+      "classical": "broken",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "key_too_short"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "3des",
+      "algorithm": "3DES",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "disallowed_for_encryption"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "rc2",
+      "algorithm": "RC2",
+      "exposure": "not_applicable",
+      "classical": "broken",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "not_nist_approved"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "rc4",
+      "algorithm": "RC4",
+      "exposure": "not_applicable",
+      "classical": "broken",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "not_nist_approved"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ]
+    },
+    {
+      "id": "tlsv1",
+      "algorithm": "TLSv1",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "deprecated_protocol_version"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ]
+    },
+    {
+      "id": "tlsv1-1",
+      "algorithm": "TLSv1.1",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "deprecated_protocol_version"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ]
+    },
+    {
+      "id": "tlsv1-2",
+      "algorithm": "TLSv1.2",
+      "exposure": "not_applicable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "protocol_version_informational"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ]
+    },
+    {
+      "id": "tlsv1-3",
+      "algorithm": "TLSv1.3",
+      "exposure": "not_applicable",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "protocol_version_informational"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ]
+    },
+    {
+      "id": "tls-version-unknown",
+      "algorithm": "TLS",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "protocol_version_unknown"
+      ],
+      "missingFacts": [
+        "protocol_version"
+      ]
+    },
+    {
+      "id": "x509-unknown-key",
+      "algorithm": "x509-unknown-key",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "unrecognized_key_algorithm"
+      ],
+      "missingFacts": [
+        "algorithm"
+      ]
+    },
+    {
+      "id": "library-openssl",
+      "library": "OpenSSL",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-gnutls",
+      "library": "GnuTLS",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-libgcrypt",
+      "library": "Libgcrypt",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-libsodium",
+      "library": "libsodium",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-mbed-tls",
+      "library": "Mbed-TLS",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-openssh",
+      "library": "OpenSSH",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-golang-org-x-crypto",
+      "library": "golang.org/x/crypto",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-pyca-cryptography",
+      "library": "pyca-cryptography",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-pycryptodome",
+      "library": "PyCryptodome",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-pynacl",
+      "library": "PyNaCl",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-bouncy-castle",
+      "library": "Bouncy-Castle",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-tink",
+      "library": "Tink",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-jca",
+      "library": "JCA",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-jce",
+      "library": "JCE",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-python-hashlib",
+      "library": "Python-hashlib",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    },
+    {
+      "id": "library-python-ssl",
+      "library": "Python-ssl",
+      "exposure": "unknown",
+      "classical": "unknown",
+      "defaultPurposes": {
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "library_presence_only"
+      ],
+      "missingFacts": [
+        "usage"
+      ]
+    }
+  ]
+}

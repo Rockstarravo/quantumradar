@@ -1632,3 +1632,54 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Console: statements 97.72%, branches 91.1%, functions 97.58%, lines 98.17%.
   - The tests pass race-enabled and shuffled, three times.
 - **The pull request summary** script now shows changed-lines and console coverage and the package table. That workflow runs the default branch's copy of the script, so the new lines appear only on pull requests opened after this one merges.
+
+## M4 piece 1: rules as data (`internal/knowledge`)
+
+- **Format**:
+  - A versioned JSON ruleset with `schemaVersion`, `releaseVersion`, `releasedAt`, `aliases` and `rules`.
+  - Each rule names one algorithm or one library, optionally a purpose and a key-size band. It gives:
+    - quantum exposure (`vulnerable`, `resistant`, `not_applicable`, `unknown`);
+    - classical standing (`acceptable`, `deprecated`, `broken`, `unknown`);
+    - default purposes by artifact kind, each marked as assumed when used;
+    - reason codes;
+    - missing facts;
+    - citations.
+- **Strict loading**:
+  - The loader refuses: more than 1 MiB, duplicate keys, depth over 16, non-integers, unknown fields, an unsupported schema version, over 2,000 rules or 4,000 aliases, and any name or code outside a fixed character set.
+  - Because of that character set, templates, expressions, regexes and shell text cannot appear in a value.
+  - Citations must be on `https://csrc.nist.gov/pubs/` or `https://nvlpubs.nist.gov/nistpubs/`, with no query, fragment or `..`.
+  - Aliases may not chain, cycle, repeat in any case, shadow a rule's name, or point at a name no rule uses.
+  - Rules that could match the same evidence at the same precedence are refused at load.
+  - Rule data is only compared, never evaluated.
+- **Precedence**: a rule with a purpose beats one without. A key-size band beats no band. A tie cannot happen, because load refuses it.
+- **Unknown input gives an explicit unknown**, with a reason code: `no_algorithm_or_library`, `unrecognized_algorithm`, `unrecognized_library` or `no_rule_for_these_facts`. It also names the missing fact.
+- **The baseline** (`baseline.json`, release 2026.12.0, 70 rules, 66 aliases) is embedded with `go:embed`. Its digest is the SHA-256 of the RFC 8785 canonical bytes, pinned in `baseline.sha256`.
+  - The server and the worker load it before anything else and refuse to start on any failure.
+  - `quantumradar rules` prints the release, schema, date, digest and counts.
+  - The current digest is `sha256:330029d07d9bb26fdddd9d2361db12ca48e759e11a4e59eeba1188a5e6f01cff`.
+- **Ready for signed updates later**:
+  - The digest is over canonical bytes, so a TUF target hash can be checked against the same value.
+  - The loader takes bytes and has no file or network access.
+  - `releaseVersion` and `releasedAt` give rollback checks something to compare.
+- **Tests**:
+  - unit tests;
+  - a refusal table of 57 cases, each checked to fail for its intended reason;
+  - precedence fixtures;
+  - a golden table of every algorithm a detector can emit, with its reviewed rule, exposure and standing. A new detector value fails the test until it is classified;
+  - every detector library is recognized and unknown;
+  - properties: reformatting and key order leave the digest unchanged; rule order leaves the index unchanged; Lookup is total and deterministic over 5,000 random inputs;
+  - `FuzzLoadRuleset` (picked up by `scripts/ci/fuzz.sh`);
+  - a PostgreSQL parity test.
+  - Results: 100% statement coverage and 100% of mutants killed.
+- **Parity with today's SQL concerns**: `weak_key` and `legacy_algorithm` from the inventory's SQL match the rules' `weak_key_size` and `legacy_algorithm` reason codes exactly. The test checks 2,262 name and key-size pairs against real PostgreSQL: every name either side knows, in three cases, at sizes around each edge, and with no size.
+- **Decisions that differ from or add to the plan** (for the owner to confirm):
+  1. RSA, DSA and DH under 2048 bits, and EC keys under 224 bits, have quantum exposure `not_applicable` with classical standing `deprecated` (`weak_key_size`, SP 800-131A r2). Such a key is already classically weak, so its quantum exposure is not what decides its fate. This follows the plan's wording and is **flagged**: if the owner prefers `vulnerable` for these, it is a data change.
+  2. DSA is `deprecated` in every band, because FIPS 186-5 withdrew DSA for signing.
+  3. SHA-224 is an explicit unknown (`not_classified_in_this_release`) until its classification is reviewed.
+  4. ChaCha20-Poly1305 is `resistant` and `acceptable`, but carries `not_nist_approved`. It is cited to IR 8547 for the symmetric argument only.
+  5. NIST IR 8547 is cited at its initial public draft URL (`/pubs/ir/8547/ipd`), its current form.
+  6. AES is `resistant` at every key size, following IR 8547's treatment of AES-128/192/256. KNOWLEDGE_BASE.md singles out AES-256, so this is noted here.
+  7. The aliases `rsaEncryption`, `RSASSA-PSS`, `RSAES-OAEP`, `DiffieHellman`, `FFDH`, `TDEA` and `ARCFOUR` were **left out**. With them the rules would call more names weak or legacy than today's SQL does, and the plan requires an exact match. No detector emits them. They can come back when assessment replaces the SQL concerns.
+  8. A key-size band with no upper bound takes every larger size. Before this, an RSA key over 65,536 bits came back unknown.
+  9. KNOWLEDGE_BASE.md proposes a separate rules repository. Per the owner's decision, the rules ship embedded for now. The rule output fields it lists (evidence IDs, release digest, policy version) belong to the assessment result in piece 2.
+- To support the golden test, the detectors' Java, Python and Maven vocabularies became lookup maps instead of `switch` statements. Behaviour did not change, and the detectors' tests pass unchanged.

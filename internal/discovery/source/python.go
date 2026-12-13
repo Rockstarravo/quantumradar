@@ -18,6 +18,17 @@ var pythonAST string
 
 var ErrPythonSource = errors.New("could not parse Python source candidate")
 
+// The values the Python parser may report; any other reply is refused.
+var (
+	pythonLibraries  = map[string]bool{"hashlib": true, "ssl": true, "cryptography.hazmat.primitives.ciphers.aead": true}
+	pythonAlgorithms = map[string]bool{
+		"TLS": true, "AES": true, "ChaCha20-Poly1305": true, "MD5": true,
+		"SHA-1": true, "SHA-224": true, "SHA-256": true, "SHA-384": true, "SHA-512": true,
+	}
+	// pythonManifestLibraries are also what requirements.txt reports.
+	pythonManifestLibraries = map[string]bool{"cryptography": true, "pycryptodome": true, "PyNaCl": true}
+)
+
 // InspectPythonSource runs a trusted, embedded syntax parser on bounded input.
 func InspectPythonSource(ctx context.Context, name string, data []byte) ([]Evidence, error) {
 	facts, err := invokePythonParser(ctx, data, "source")
@@ -36,18 +47,13 @@ func InspectPythonSource(ctx context.Context, name string, data []byte) ([]Evide
 			if fact.Kind != "import" || fact.Algorithm != "" {
 				return nil, ErrPythonSource
 			}
-			switch fact.Library {
-			case "hashlib", "ssl", "cryptography.hazmat.primitives.ciphers.aead":
-			default:
+			if !pythonLibraries[fact.Library] {
 				return nil, ErrPythonSource
 			}
 			fact.Test = test
 			continue
 		}
-		switch fact.Algorithm {
-		case "TLS", "AES", "ChaCha20-Poly1305", "MD5",
-			"SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512":
-		default:
+		if !pythonAlgorithms[fact.Algorithm] {
 			return nil, ErrPythonSource
 		}
 		fact.Test = test
@@ -67,9 +73,7 @@ func InspectPyProject(ctx context.Context, data []byte) ([]Evidence, error) {
 		if fact.Kind != "manifest" || fact.Algorithm != "" || fact.Test || fact.Line < 1 || fact.Line > lines {
 			return nil, ErrPythonSource
 		}
-		switch fact.Library {
-		case "cryptography", "pycryptodome", "PyNaCl":
-		default:
+		if !pythonManifestLibraries[fact.Library] {
 			return nil, ErrPythonSource
 		}
 	}

@@ -77,12 +77,12 @@ func InspectPublicKey(input io.Reader) (PublicKeyMetadata, error) {
 	switch key := key.(type) {
 	case *rsa.PublicKey:
 		bits := key.N.BitLen()
-		return PublicKeyMetadata{Algorithm: "RSA", KeyBits: &bits}, nil
+		return PublicKeyMetadata{Algorithm: publicKeyRSA, KeyBits: &bits}, nil
 	case *ecdsa.PublicKey:
 		bits, curve := key.Params().BitSize, key.Params().Name
-		return PublicKeyMetadata{Algorithm: "ECDSA", KeyBits: &bits, Curve: &curve}, nil
+		return PublicKeyMetadata{Algorithm: publicKeyECDSA, KeyBits: &bits, Curve: &curve}, nil
 	case ed25519.PublicKey:
-		return PublicKeyMetadata{Algorithm: "Ed25519"}, nil
+		return PublicKeyMetadata{Algorithm: publicKeyEd25519}, nil
 	default:
 		return PublicKeyMetadata{}, ErrPublicKeyFormat
 	}
