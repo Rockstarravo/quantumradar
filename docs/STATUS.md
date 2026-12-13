@@ -1683,3 +1683,7 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   8. A key-size band with no upper bound takes every larger size. Before this, an RSA key over 65,536 bits came back unknown.
   9. KNOWLEDGE_BASE.md proposes a separate rules repository. Per the owner's decision, the rules ship embedded for now. The rule output fields it lists (evidence IDs, release digest, policy version) belong to the assessment result in piece 2.
 - To support the golden test, the detectors' Java, Python and Maven vocabularies became lookup maps instead of `switch` statements. Behaviour did not change, and the detectors' tests pass unchanged.
+- **Load generator fix, found by this pull request's CI**: the lab test failed once on arm64, at 283.3 observations/s against a 297 minimum.
+  - Root cause: the test's fixed seed puts one collector's last scan 1.4 ms before its 3-second window closes. A wake-up delayed by more than that, which is ordinary under the race detector on a busy runner, made the generator drop that scan as "after the window". Losing one of 18 scans is 94.4%, a fail. The same edge exists on main, where the test passed by luck.
+  - Fix: a scan due inside the window is still sent when it starts up to one interval after its slot. A scan further behind is still not sent, so a server that cannot keep up still shows as a shortfall.
+  - `TestStartsInWindow` fails with the old rule and passes with the new one.
