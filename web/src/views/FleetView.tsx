@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector } from "../api";
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
@@ -24,9 +24,13 @@ export function FleetView({ add = false }: { add?: boolean }) {
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
   const [adding, setAdding] = useState(add);
-  useEffect(() => {
+  // Following the link again opens the wizard. This is done while rendering,
+  // not in an effect: an effect can run after a quick Cancel and reopen it.
+  const [linkOpen, setLinkOpen] = useState(add);
+  if (add !== linkOpen) {
+    setLinkOpen(add);
     if (add) setAdding(true);
-  }, [add]);
+  }
   const closeWizard = () => {
     setAdding(false);
     // Leave #/fleet/add, so the same link opens the wizard again.

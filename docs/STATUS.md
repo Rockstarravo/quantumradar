@@ -1716,3 +1716,7 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   1. SP 800-131A Rev. 2 says three-key 3DES encryption is "Disallowed after 2023". The scale has no "disallowed", so 3DES is `deprecated`. It could be rated `broken`, or a `disallowed` standing could be added.
   2. MD5, RC4 and RC2 are rated `broken`, but no NIST text says "broken"; NIST only says they are not approved. The IETF says it (RFC 6151, RFC 7465), but citations are limited to NIST. Allowing the IETF as a second source is a choice for the owner.
   3. IR 8547 final adds federal deadlines: key establishment moved by 31 December 2030, signatures by 31 December 2031. These belong in ranking, in the assessment piece.
+- **Console fix, found by this pull request's CI**: "opens the Add a host wizard from its link" failed once: after Cancel the link had moved to `#/fleet`, but the wizard was still open.
+  - Root cause: Fleet reopened the wizard from an effect whenever the link was `#/fleet/add`. Testing Library turns act off while it waits for an element, so on a slow runner the Cancel click could land before that effect ran; the effect then ran and reopened the wizard. A person clicking Cancel straight away could hit the same.
+  - Fix: the wizard opens while rendering, only when the link changes to `#/fleet/add`, so nothing runs late.
+  - A new test renders outside act and clicks Cancel the moment the wizard appears: it fails on the old code every time, and passes now. The existing test also checks that following the link again reopens the wizard.
