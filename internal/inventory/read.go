@@ -213,6 +213,8 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // ListFindings returns one page of the findings q selects, in its order.
+//
+//nolint:gocognit // builds one keyset-paginated query; each filter adds one clause.
 func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, error) {
 	if err := q.validate(); err != nil {
 		return FindingPage{}, err

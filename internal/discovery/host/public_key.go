@@ -28,6 +28,8 @@ type PublicKeyMetadata struct {
 }
 
 // InspectPublicKey accepts one public key. OpenSSH comments are discarded.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectPublicKey(input io.Reader) (PublicKeyMetadata, error) {
 	data, err := io.ReadAll(io.LimitReader(input, MaxPublicKeyInput+1))
 	if err != nil {

@@ -598,6 +598,7 @@ func runManaged(ctx context.Context, args []string, output, diagnostics io.Write
 	return finish(output, diagnostics, sp, &sum, runPlans(ctx, client, state, sp, &sum, policy, plans, output, diagnostics, parsers))
 }
 
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp *agent.Spool, sum *spoolSummary, policy *agent.Policy,
 	plans []contracts.Plan, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
 	code := exitOK

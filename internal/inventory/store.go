@@ -170,6 +170,8 @@ func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID stri
 // ReviseScope records a scope revision. A newer revision becomes the single
 // active revision; repeating the active revision with identical content is a
 // no-op reported as replayed; anything else conflicts.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID string, in ScopeInput) (replayed bool, err error) {
 	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(scopeID) || in.Revision < 0 || in.Revision > 100000000 ||
 		!validCodes(in.SelectorHandles) || !validCodes(in.Detectors) || in.FreshnessHours < 0 || in.FreshnessHours > 8760 ||
@@ -440,6 +442,8 @@ func record(ctx context.Context, tx pgx.Tx, collectorID, operation, key string, 
 
 // StartScan opens a scan for an assigned asset's active scope revision and
 // assigns the next generation for that asset and scope.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) StartScan(ctx context.Context, collectorID, scanID string, body []byte) (contracts.Ack, error) {
 	if !contracts.ValidUUID(scanID) {
 		return contracts.Ack{}, fail(KindInvalid, "invalid_request")
@@ -560,6 +564,8 @@ func checkOpen(state string) error {
 }
 
 // PutBatch stages one numbered batch of immutable observations.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) PutBatch(ctx context.Context, collectorID, scanID string, sequence int, body []byte) (contracts.Ack, error) {
 	if !contracts.ValidUUID(scanID) || sequence < 0 || sequence > contracts.MaxBatchSequence {
 		return contracts.Ack{}, fail(KindInvalid, "invalid_request")
@@ -637,6 +643,8 @@ func (s *Store) PutBatch(ctx context.Context, collectorID, scanID string, sequen
 
 // FinalizeScan checks batch contiguity and coverage against the expected
 // scope, seals the scan and schedules projection in one transaction.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, body []byte) (contracts.Ack, error) {
 	if !contracts.ValidUUID(scanID) {
 		return contracts.Ack{}, fail(KindInvalid, "invalid_request")

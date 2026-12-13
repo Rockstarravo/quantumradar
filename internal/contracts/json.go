@@ -43,6 +43,7 @@ func parseStrict(data []byte) (any, error) {
 	return value, nil
 }
 
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func parseValue(dec *json.Decoder, depth int) (any, error) {
 	if depth > maxJSONDepth {
 		return nil, invalid("JSON nesting too deep")
@@ -102,6 +103,8 @@ func parseValue(dec *json.Decoder, depth int) (any, error) {
 // collector contract only carries integers, so non-integer numbers and
 // integers beyond the IEEE 754 exact range are rejected rather than
 // approximated.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func canonicalize(buf *bytes.Buffer, value any) error {
 	switch v := value.(type) {
 	case nil:

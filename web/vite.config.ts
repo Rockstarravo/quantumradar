@@ -15,5 +15,16 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
+    // npm run coverage: every source file counts, tested or not, and the
+    // run fails below 90% on any of the four measures. Reports stay local
+    // or in the workflow's artifacts.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.{ts,tsx}"],
+      reporter: ["text-summary", "json-summary"],
+      reportsDirectory: "coverage",
+      thresholds: { statements: 90, branches: 90, functions: 90, lines: 90 },
+    },
   },
 });

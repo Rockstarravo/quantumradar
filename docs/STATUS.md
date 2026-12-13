@@ -1579,3 +1579,56 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - It checks the whole lockfile, not only what a pull request changes.
   - Dependabot alerts watch GitHub's advisories on `main` as well.
   - The first version tag will be the first real release run.
+
+## M4 piece 0: the testing standard and its gates
+
+- **Go coverage gate** (`tools/covergate`, run by `scripts/ci/coverage-gate.sh`):
+  - It counts shipped code only. It leaves out the test helpers `internal/loadgen`, `cmd/loadgen`, `internal/postgres/pgtest` and `internal/identity/identitytest`.
+  - It fails:
+    - below the floor in `.github/coverage-floor`, now **90.0** (was 83.0);
+    - when any shipped package is under 85%;
+    - when an M4 package (`internal/knowledge`, `internal/assessment`) is under 95%;
+    - when the pull request's changed shipped lines are under 90% covered.
+  - It writes a per-package table to the job summary and passes the figures to the pull request summary comment.
+  - The gate has its own tests in CI.
+  - The tool is a module of its own under `tools/`, so the shipped module gains no dependency.
+- **The gap to 90% was closed with real tests, not exclusions.** Two small refactors were needed, because a sandboxed child process cannot record coverage:
+  - The seccomp install step takes the built filter as an argument. A test installs an allow-all program in a locked thread and checks that seccomp mode is on.
+  - The collector's worker restriction is a package variable (`restrictWorker`). Tests replace it to prove an unrestricted worker serves nothing.
+- **Console coverage**: `@vitest/coverage-v8` 4.1.12 (MIT, a dev dependency only), with thresholds of 90 for statements, branches, functions and lines. Its new transitive packages are MIT, BSD-3-Clause and ISC.
+- **Coverage files stay in the workflow** as artifacts (`coverage-profile-go`, `coverage-total`, `coverage-console`). Nothing is uploaded anywhere else, and no token is used.
+- **Mutation testing**:
+  - Tool: gremlins **v0.6.0**, pinned in `tools/go.mod`. v0.7 and v0.8 need Go 1.27, which this repository does not use yet.
+  - It runs in `mutation.yml` weekly and on dispatch, one job per package. It fails under 80% killed.
+  - Packages: `internal/inventory`, `internal/agent` and `internal/knowledge`.
+  - Results measured here:
+
+    | Package | Killed | Lived | Not covered | Efficacy |
+    | --- | --- | --- | --- | --- |
+    | internal/inventory | 245 | 20 | 198 | 92.45% |
+    | internal/agent | 248 | 61 | 27 | 80.26% |
+    | internal/knowledge | 78 | 0 | 12 | 100% |
+
+  - **Survivors, explained** (counted, not each proved):
+    - Agent, 61 lived:
+      - 14 change the status code returned beside an error, or the index in an error message. These are probably equivalent, because callers read only the error. This has not been proved.
+      - 2 change connection-timeout constants, which no test can observe without waiting.
+      - 30 move a limit check by one (`<` against `<=`, `+1`). **These are real gaps**: no test sits exactly on the limit.
+      - 15 negate an error check on a filesystem or ownership call (rename, sync, write, file owner) that the tests cannot make fail. **These are real gaps too.**
+      - All are recorded as debt: edge tests are added when the code is next changed.
+    - Inventory, 20 lived, of the same kinds: 13 limit edges, 5 negated checks, 2 arithmetic.
+    - Gremlins reported 198 inventory mutants as "not covered". On 118 of the 127 lines that Go's profile records, Go's own coverage shows the line run. Gremlins' attribution is wrong there; the cause has not been found. The figure is therefore not a coverage gap.
+    - Knowledge: the 12 "not covered" are expressions inside `switch` cases, which Go's coverage shows run (100%).
+- **golangci-lint** adds `gocognit` (over 20), `dupl` (150 tokens) and `contextcheck`.
+  - 33 existing functions carry a `//nolint:gocognit` with a reason: transaction steps, query builders, parsers, scan loops, wire mappings and command steps.
+  - This is recorded debt. A function is split when it is next changed for another reason.
+  - New code has no suppressions.
+- **E2E**: the phone project was removed. A "desktop dark" project (Desktop Chrome, dark scheme, reduced motion) takes its place, so dark mode is still checked.
+- **`TestZeroFalseRemovals`** needed no change. It already uses `pgtest.RequireDatabase`: it skips without a database, and fails when `QR_REQUIRE_DATABASE=1` and none is reachable.
+- **Figures measured here** (all packages, race-free coverage run against PostgreSQL):
+  - Go, shipped code: **90.70%** (floor 90.00%).
+  - Changed lines: **99.2%** (382 of 385).
+  - Every package is at least 85%. The lowest are `internal/postgres` 85.5%, `cmd/worker` 86.0%, `internal/jobs` 87.2% and `internal/agent` 87.8%. `internal/knowledge` is 100%.
+  - Console: statements 97.72%, branches 91.1%, functions 97.58%, lines 98.17%.
+  - The tests pass race-enabled and shuffled, three times.
+- **The pull request summary** script now shows changed-lines and console coverage and the package table. That workflow runs the default branch's copy of the script, so the new lines appear only on pull requests opened after this one merges.

@@ -122,6 +122,7 @@ func (a *asker) value(flagValue, flagName, question string, check func(string) (
 	return "", fmt.Errorf("-%s: no usable answer", flagName)
 }
 
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

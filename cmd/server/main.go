@@ -146,6 +146,7 @@ func openDatabase(ctx context.Context, flagValue string) (*pgxpool.Pool, error) 
 	return pool, nil
 }
 
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs, c := serverconfig.New("serve")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
@@ -306,6 +307,8 @@ const maxCollectorCABytes = 64 << 10
 
 // installSettings checks what the console puts in its collector install
 // command. The host defaults to the public origin's host name.
+//
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func installSettings(origin, host, caFile, release string) (httpapi.InstallSettings, error) {
 	var out httpapi.InstallSettings
 	if host == "" {

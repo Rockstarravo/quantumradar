@@ -90,6 +90,8 @@ func SourceLocator(key [32]byte, path string) string {
 }
 
 // ScanSnapshot emits source evidence with opaque locators.
+//
+//nolint:gocognit // the scan loop applies every budget (files, bytes, findings, cancellation) at one point per candidate.
 func ScanSnapshot(ctx context.Context, root, commit string, opts Options) (report Report, err error) {
 	now := opts.Now
 	if now == nil {

@@ -5,17 +5,18 @@
 # whose role may create databases, and skip otherwise.
 
 BIN := $(CURDIR)/.bin
-GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint
+GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint $(BIN)/gremlins
 LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 
-.PHONY: help tools lint web-lint test cover fuzz security sbom build reproducible web ci e2e load-smoke clean
+.PHONY: help tools lint web-lint test cover mutation fuzz security sbom build reproducible web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
 	@echo "               actionlint, zizmor, shellcheck, hadolint (needs Docker), web-lint"
 	@echo "make web-lint  console: oxlint and Prettier; Prettier on the browser tests"
 	@echo "make test      Go tests with the race detector, shuffled"
-	@echo "make cover     coverage across packages against .github/coverage-floor"
+	@echo "make cover     coverage rules: shipped code, each package, changed lines (tools/covergate)"
+	@echo "make mutation  mutation testing (Gremlins), at least 80% of mutants killed"
 	@echo "make fuzz      every fuzz target for FUZZ_SECONDS each (default 20)"
 	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses,"
 	@echo "               Semgrep with the project rules"
@@ -54,8 +55,11 @@ lint: tools web-lint
 	for dir in tools tools/lint tools/gitleaks; do (cd $$dir && go mod tidy -diff) || exit 1; done
 	for dir in tools/osv tools/goreleaser; do (cd $$dir && GOTOOLCHAIN=auto go mod tidy -diff) || exit 1; done
 	go vet ./...
+	go vet -C tools ./covergate
 	$(BIN)/staticcheck -checks all ./...
+	cd tools && $(BIN)/staticcheck -checks all ./covergate
 	$(BIN)/golangci-lint run ./...
+	cd tools && $(BIN)/golangci-lint run --config ../.golangci.yml ./covergate
 	$(BIN)/gitleaks git --redact --no-banner --exit-code 1 .
 	$(BIN)/actionlint
 	scripts/ci/zizmor.sh $(BIN)
@@ -71,8 +75,14 @@ test:
 
 cover:
 	@mkdir -p $(BIN)
+	go test -C tools -count=1 ./covergate
 	go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile=$(BIN)/cover.out ./...
-	scripts/ci/coverage-gate.sh $(BIN)/cover.out
+	git diff -U0 "$$(git merge-base origin/main HEAD 2>/dev/null || echo HEAD)" -- '*.go' > $(BIN)/change.diff
+	scripts/ci/coverage-gate.sh $(BIN)/cover.out $(BIN)/change.diff
+
+# Weekly in CI (mutation.yml); needs QR_TEST_DATABASE_URL.
+mutation: tools
+	scripts/ci/mutation.sh $(BIN)
 
 FUZZ_SECONDS ?= 20
 fuzz:

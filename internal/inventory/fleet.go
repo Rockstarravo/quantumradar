@@ -348,6 +348,8 @@ type AssetPage struct {
 // ListAssets returns assets in ID order, starting after cursor. Each carries
 // at most MaxAssetChildren active scopes, in scope ID order, and as many
 // assignments in force, in collector ID order.
+//
+//nolint:gocognit // builds one keyset-paginated query; each filter adds one clause.
 func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (AssetPage, error) {
 	if limit < 1 || limit > MaxPageSize {
 		return AssetPage{}, fail(KindInvalid, "invalid_limit")

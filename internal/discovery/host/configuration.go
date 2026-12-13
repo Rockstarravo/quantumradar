@@ -55,6 +55,8 @@ func ConfigurationPurpose(directive string) string {
 
 // InspectConfiguration handles a bounded subset of literal, single-line
 // declarations. Returned values come only from the detector allowlist.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectConfiguration(input io.Reader, dialect string) ([]ConfigurationMetadata, bool, error) {
 	data, err := io.ReadAll(io.LimitReader(input, MaxConfigurationInput+1))
 	if err != nil {

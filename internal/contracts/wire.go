@@ -270,6 +270,8 @@ var blockingOmissions = []string{"inaccessible", "budget", "spool", "unstable", 
 
 // DecodeFinalize strictly decodes and validates a finalization, including
 // the coverage arithmetic and outcome coherence rules of the protocol.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 	var v Finalize
 	d, err := decode(data, []string{"batchCount", "outcome", "finishedAt", "coverage", "omissions"}, &v)

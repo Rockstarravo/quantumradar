@@ -103,6 +103,8 @@ func coveredDetectors(raw []byte) (detectors, versions []string, err error) {
 
 // project applies one sealed scan to its asset scope's findings in one
 // transaction, in strict generation order, fenced by the job lease.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) project(ctx context.Context, lease *jobs.Lease) error {
 	now := s.now()
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

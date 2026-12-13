@@ -25,6 +25,8 @@ type WireScan struct {
 // the outcome is never better than the report's own. Observations are
 // stamped with the report's finish time, so converting the same report
 // twice gives the same scan.
+//
+//nolint:gocognit // maps each detector's counts into the wire contract field by field.
 func (r Report) Wire() WireScan {
 	out := WireScan{Outcome: r.Outcome, Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{}}
 	if !slices.Contains([]string{"complete", "partial", "failed"}, out.Outcome) {

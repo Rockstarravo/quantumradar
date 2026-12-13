@@ -14,6 +14,8 @@ var ErrMavenManifest = errors.New("could not parse Maven manifest")
 // InspectMavenManifest identifies literal project-level dependencies. External
 // declarations and resolution mechanisms such as entities or parent projects
 // are outside this parser's input.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectMavenManifest(data []byte) ([]Evidence, error) {
 	if len(data) > maxSourceFileBytes {
 		return nil, ErrGitLimit

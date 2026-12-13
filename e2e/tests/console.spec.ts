@@ -49,8 +49,8 @@ test("System health shows the server's own checks", async ({ page }) => {
   for (const area of ["Collector issuer", "TLS certificate", "Database", "Worker", "Collectors"]) {
     await expect(table.getByRole("rowheader", { name: area })).toBeVisible();
   }
-  // On a phone each cell also shows its column's name, so match the row by
-  // its header and check its text rather than its whole accessible name.
+  // Match the row by its header and check its text, not its whole
+  // accessible name, which the stacked layout under 768 px extends.
   const database = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Database" }) });
   await expect(database).toContainText("OK");
   await expect(database).toContainText(/connected, schema version \d+/);

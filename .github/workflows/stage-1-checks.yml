@@ -40,11 +40,17 @@ jobs:
           # OSV-Scanner's module needs a newer Go, downloaded on demand.
           (cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff)
       - name: go vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go vet -C tools ./covergate
       - name: staticcheck (all checks, including style)
-        run: .bin/staticcheck -checks all ./...
+        run: |
+          .bin/staticcheck -checks all ./...
+          (cd tools && ../.bin/staticcheck -checks all ./covergate)
       - name: golangci-lint (security, error handling, resources; see .golangci.yml)
-        run: .bin/golangci-lint run ./...
+        run: |
+          .bin/golangci-lint run ./...
+          (cd tools && ../.bin/golangci-lint run --config ../.golangci.yml ./covergate)
 
   console:
     name: 1 · Lint · Console

@@ -268,6 +268,8 @@ func seed(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Confi
 // rate counts every scan that started inside the window, wherever it
 // finished; no scan starts after the window, so a server that cannot keep
 // up shows as a shortfall rather than a longer run.
+//
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func drive(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Config, report *Report, log io.Writer) ([]uploaded, error) {
 	interval := time.Duration(float64(cfg.ScanSize*cfg.Collectors) / cfg.Rate * float64(time.Second))
 	start := time.Now()

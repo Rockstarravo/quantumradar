@@ -23,6 +23,12 @@ func serveCertificateBatch(input io.Reader, output io.Writer) int {
 	if !restrictWorker() {
 		return parserUnavailable
 	}
+	return serveFrames(input, output)
+}
+
+// serveFrames answers up to certificateBatchSize length-prefixed
+// certificate frames, each with a status byte and a length-prefixed reply.
+func serveFrames(input io.Reader, output io.Writer) int {
 	for range certificateBatchSize {
 		var request [4]byte
 		if _, err := io.ReadFull(input, request[:]); err != nil {

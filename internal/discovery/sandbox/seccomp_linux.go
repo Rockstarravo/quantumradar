@@ -12,18 +12,28 @@ import (
 
 var ErrIsolation = errors.New("parser isolation unavailable")
 
+// goarch is the architecture the filter is built for; tests change it.
+var goarch = runtime.GOARCH
+
 // RestrictParser irreversibly restricts all threads of a dedicated parser
 // process. The caller must enter with only the intended request/response
 // descriptors open and before any candidate bytes are decoded.
 func RestrictParser() error {
+	return install(parserFilter(goarch))
+}
+
+// parserFilter is the seccomp program for a parser process on goarch: the
+// syscalls the Go runtime needs to compute and write its answer, threads
+// but not processes, and nothing that opens, connects or executes.
+func parserFilter(goarch string) ([]unix.SockFilter, error) {
 	var arch uint32
-	switch runtime.GOARCH {
+	switch goarch {
 	case "amd64":
 		arch = unix.AUDIT_ARCH_X86_64
 	case "arm64":
 		arch = unix.AUDIT_ARCH_AARCH64
 	default:
-		return ErrIsolation
+		return nil, ErrIsolation
 	}
 
 	loadWord := uint16(unix.BPF_LD | unix.BPF_W | unix.BPF_ABS)
@@ -73,8 +83,18 @@ func RestrictParser() error {
 	} {
 		filters = append(filters, unix.SockFilter{Code: equal, K: call, Jf: 1}, unix.SockFilter{Code: ret, K: allow})
 	}
-	filters = append(filters, unix.SockFilter{Code: ret, K: deny})
+	return append(filters, unix.SockFilter{Code: ret, K: deny}), nil
+}
 
+// install applies filters to every thread of this process, irreversibly.
+// It installs nothing when building the filter failed.
+func install(filters []unix.SockFilter, buildErr error) error {
+	if buildErr != nil {
+		return buildErr
+	}
+	if len(filters) == 0 {
+		return ErrIsolation
+	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return ErrIsolation
 	}

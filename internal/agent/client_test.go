@@ -99,6 +99,11 @@ func (f *fault) wrap(next http.Handler) http.Handler {
 			_, _ = w.Write([]byte(`{"code":"invalid_request","requestId":"r"}`))
 		case "500":
 			w.WriteHeader(http.StatusInternalServerError)
+		case "huge":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(strings.Repeat(" ", maxResponse+1)))
+		case "redirect":
+			http.Redirect(w, r, "https://example.invalid/elsewhere", http.StatusFound)
 		case "":
 			next.ServeHTTP(w, r)
 		default:

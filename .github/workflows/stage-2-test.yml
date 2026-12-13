@@ -76,23 +76,37 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          # The parent of the checked-out commit is the base the change is
+          # measured against: a pull request's merge commit, or main's
+          # previous commit.
+          fetch-depth: 2
       - uses: ./.github/actions/setup-go
       - run: scripts/ci/select-jdk21.sh
-      - name: Coverage across packages, against .github/coverage-floor
+      - name: The coverage gate's own tests
+        run: go test -C tools -count=1 -race -shuffle=on ./covergate
+      - name: Coverage of shipped code, per package and of changed lines
+        env:
+          COVERAGE_OUT: ${{ runner.temp }}/coverage-total
         run: |
           go test -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./...
-          mkdir -p "$RUNNER_TEMP/coverage-total"
-          go tool cover -func="$RUNNER_TEMP/cover.out" \
-            | awk '/^total:/ { sub("%", "", $NF); print $NF }' > "$RUNNER_TEMP/coverage-total/total.txt"
-          scripts/ci/coverage-gate.sh "$RUNNER_TEMP/cover.out"
-      # The pull request summary comment (pr-summary.yml) shows this number.
+          git diff -U0 HEAD^1 HEAD -- '*.go' > "$RUNNER_TEMP/change.diff"
+          scripts/ci/coverage-gate.sh "$RUNNER_TEMP/cover.out" "$RUNNER_TEMP/change.diff"
+      # The pull request summary comment (pr-summary.yml) shows these figures.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-total
-          path: ${{ runner.temp }}/coverage-total/total.txt
+          path: ${{ runner.temp }}/coverage-total/
           if-no-files-found: ignore
           retention-days: 3
+      # The profile itself stays a workflow artifact; it is sent nowhere else.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-profile-go
+          path: ${{ runner.temp }}/cover.out
+          if-no-files-found: ignore
+          retention-days: 7
 
   collector-profile:
     name: 2 · Test · Collector resource profile (arm64)
@@ -153,9 +167,28 @@ jobs:
       - name: Typecheck
         working-directory: web
         run: npm run typecheck
-      - name: Tests
+      # Fails below 90% statements, branches, functions or lines
+      # (thresholds in web/vite.config.ts).
+      - name: Tests, with coverage
         working-directory: web
-        run: npm test
+        run: npm run coverage
+      # The pull request summary comment (pr-summary.yml) shows these figures;
+      # the report stays a workflow artifact.
+      - name: Coverage figures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/coverage-console"
+          jq -r '.total | "\(.statements.pct) \(.branches.pct) \(.functions.pct) \(.lines.pct)"' \
+            web/coverage/coverage-summary.json > "$RUNNER_TEMP/coverage-console/console.txt"
+          read -r st br fn ln < "$RUNNER_TEMP/coverage-console/console.txt"
+          echo "### Console coverage: statements $st%, branches $br%, functions $fn%, lines $ln% (each at least 90%)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-console
+          path: ${{ runner.temp }}/coverage-console/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Build
         working-directory: web
         run: npm run build

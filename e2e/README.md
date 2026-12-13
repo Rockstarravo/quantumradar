@@ -4,7 +4,7 @@ Playwright drives the console in Chromium against a running quickstart: the real
 fails on a Content-Security-Policy violation or an error in the page.
 
 - **Sign-in** (`tests/sign-in.setup.ts`): the first administrator signs in with the generated password and sets a new one, as Keycloak requires.
-- **Console** (`tests/console.spec.ts`), on a desktop in light mode and on a phone in dark mode with reduced motion:
+- **Console** (`tests/console.spec.ts`), on a desktop in light mode, then again in dark mode with reduced motion:
   - the demo findings arrive and open in a drawer that takes and returns focus;
   - every page meets WCAG 2.2 A and AA as far as axe can check;
   - the Add a host wizard adds a host and issues an enrollment, which the test then revokes;

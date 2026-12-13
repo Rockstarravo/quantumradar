@@ -7,6 +7,8 @@ import (
 
 // InspectManifest reports allowlisted direct dependencies in literal
 // requirements.txt entries and go.mod require declarations.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectManifest(name string, data []byte) []Evidence {
 	var facts []Evidence
 	inRequire := false
