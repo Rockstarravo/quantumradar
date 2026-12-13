@@ -1,0 +1,53 @@
+name: Mutation testing
+
+# Weekly, and on demand: Gremlins mutates the packages whose tests decide
+# what is trusted (scan ingestion, the collector's client and spool, and in
+# milestone 4 the rules and the assessment) and fails a package whose tests
+# kill fewer than 80% of the mutants they reach. Too slow for every pull
+# request. Script: scripts/ci/mutation.sh; survivors are explained in
+# docs/STATUS.md. Nothing leaves the runner.
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  mutation:
+    name: Mutation testing · ${{ matrix.package }} (at least 80% killed)
+    runs-on: ubuntu-24.04
+    # Every mutant reruns the package's tests, PostgreSQL ones included.
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [internal/inventory, internal/agent, internal/knowledge]
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      QR_TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres?sslmode=disable
+      QR_REQUIRE_DATABASE: '1'
+      # The zero-false-removals property runs 20 histories on every pull
+      # request; three per mutant keep this job within its time.
+      QR_REMOVAL_GATE_RUNS: '3'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - env:
+          PACKAGE: ${{ matrix.package }}
+        run: scripts/ci/mutation.sh .bin "$PACKAGE"

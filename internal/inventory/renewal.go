@@ -20,6 +20,8 @@ const RenewalOverlap = time.Hour
 // for a fresh key. Renewal opens at half the certificate's lifetime. A
 // retry with the same key returns the same successor; a different key
 // conflicts. Suspended, revoked and expired identities cannot renew.
+//
+//nolint:gocognit // one transaction whose checks must run in this order under its locks.
 func (s *Store) Renew(ctx context.Context, peer identity.Peer, body []byte) (contracts.Certificate, error) {
 	req, err := contracts.DecodeRenewal(body)
 	if err != nil {

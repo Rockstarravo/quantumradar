@@ -1,0 +1,201 @@
+package knowledge_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
+	"github.com/Rockstarravo/quantumradar/internal/discovery/source"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
+)
+
+type golden struct {
+	rule      string
+	exposure  knowledge.Exposure
+	classical knowledge.Classical
+}
+
+const (
+	vuln = knowledge.ExposureVulnerable
+	res  = knowledge.ExposureResistant
+	na   = knowledge.ExposureNotApplicable
+	unk  = knowledge.ExposureUnknown
+	ok   = knowledge.ClassicalAcceptable
+	dep  = knowledge.ClassicalDeprecated
+	brk  = knowledge.ClassicalBroken
+	cunk = knowledge.ClassicalUnknown
+)
+
+// goldenAlgorithms is the reviewed answer, with the key size unknown, for
+// every algorithm a detector can report. A detector value missing here
+// fails the test, so a new one is classified before it ships.
+var goldenAlgorithms = map[string]golden{
+	"0":                                  {"x509-unknown-key", unk, cunk},
+	"3DES":                               {"3des", na, dep},
+	"AES":                                {"aes", res, ok},
+	"ChaCha20-Poly1305":                  {"chacha20-poly1305", res, ok},
+	"DSA":                                {"dsa-size-unknown", vuln, dep},
+	"EC":                                 {"ec-size-unknown", vuln, cunk},
+	"ECDSA":                              {"ecdsa-size-unknown", vuln, cunk},
+	"Ed25519":                            {"ed25519", vuln, ok},
+	"MD5":                                {"md5", na, brk},
+	"RSA":                                {"rsa-size-unknown", vuln, cunk},
+	"SHA-1":                              {"sha-1", na, dep},
+	"SHA-224":                            {"sha-224", unk, cunk},
+	"SHA-256":                            {"sha-256", res, ok},
+	"SHA-384":                            {"sha-384", res, ok},
+	"SHA-512":                            {"sha-512", res, ok},
+	"TLS":                                {"tls-version-unknown", unk, cunk},
+	"TLSv1":                              {"tlsv1", na, dep},
+	"TLSv1.1":                            {"tlsv1-1", na, dep},
+	"TLSv1.2":                            {"tlsv1-2", na, ok},
+	"TLSv1.3":                            {"tlsv1-3", na, ok},
+	"aes128-ctr":                         {"aes", res, ok},
+	"aes128-gcm:openssh.com":             {"aes", res, ok},
+	"aes192-ctr":                         {"aes", res, ok},
+	"aes256-ctr":                         {"aes", res, ok},
+	"aes256-gcm:openssh.com":             {"aes", res, ok},
+	"chacha20-poly1305:openssh.com":      {"chacha20-poly1305", res, ok},
+	"curve25519-sha256":                  {"x25519", vuln, ok},
+	"diffie-hellman-group14-sha256":      {"dh-modp-2048", vuln, ok},
+	"ecdh-sha2-nistp256":                 {"ecdh-p256", vuln, ok},
+	"ecdh-sha2-nistp384":                 {"ecdh-p384", vuln, ok},
+	"mlkem768x25519-sha256":              {"ml-kem-768-x25519", res, ok},
+	"sntrup761x25519-sha512:openssh.com": {"sntrup761-x25519", res, ok},
+}
+
+func baseline(t testing.TB) *knowledge.Ruleset {
+	t.Helper()
+	r, err := knowledge.Baseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func vocabulary() (algorithms, libraries []string) {
+	ha, hl := host.Vocabulary()
+	sa, sl := source.Vocabulary()
+	algorithms = slices.Concat(ha, sa)
+	libraries = slices.Concat(hl, sl)
+	slices.Sort(algorithms)
+	slices.Sort(libraries)
+	return slices.Compact(algorithms), slices.Compact(libraries)
+}
+
+func TestEveryDetectorAlgorithmHasItsReviewedRule(t *testing.T) {
+	r := baseline(t)
+	algorithms, _ := vocabulary()
+	for _, a := range algorithms {
+		want, listed := goldenAlgorithms[a]
+		if !listed {
+			t.Errorf("a detector can report %q, which the golden table does not classify", a)
+			continue
+		}
+		got := r.Lookup(knowledge.Evidence{ArtifactKind: "source", Algorithm: &a})
+		if got.RuleID != want.rule || got.Exposure != want.exposure || got.Classical != want.classical {
+			t.Errorf("%s: %s %s %s, want %+v", a, got.RuleID, got.Exposure, got.Classical, want)
+		}
+	}
+	for a := range goldenAlgorithms {
+		if !slices.Contains(algorithms, a) {
+			t.Errorf("the golden table lists %q, which no detector reports", a)
+		}
+	}
+}
+
+// Libraries say nothing about use: every one a detector reports is
+// recognized and assessed as unknown until its use is seen.
+func TestEveryDetectorLibraryIsKnownAndUnknown(t *testing.T) {
+	r := baseline(t)
+	_, libraries := vocabulary()
+	for _, l := range libraries {
+		got := r.Lookup(knowledge.Evidence{ArtifactKind: "package", Library: &l})
+		if got.RuleID == "" || got.Kind != knowledge.KindLibrary || got.Exposure != unk || got.Classical != cunk ||
+			!slices.Equal(got.ReasonCodes, []string{"library_presence_only"}) || !slices.Equal(got.MissingFacts, []string{"usage"}) {
+			t.Errorf("%s: %+v", l, got)
+		}
+	}
+}
+
+func TestKeySizeBands(t *testing.T) {
+	r := baseline(t)
+	cases := []struct {
+		algorithm string
+		bits      int64
+		rule      string
+		exposure  knowledge.Exposure
+		classical knowledge.Classical
+	}{
+		{"RSA", 1024, "rsa-below-2048", na, dep},
+		{"RSA", 2047, "rsa-below-2048", na, dep},
+		{"RSA", 2048, "rsa-2048-and-up", vuln, ok},
+		{"rsa", 4096, "rsa-2048-and-up", vuln, ok},
+		{"Rsa", 3072, "rsa-2048-and-up", vuln, ok},
+		{"DSA", 1024, "dsa-below-2048", na, dep},
+		{"DSA", 3072, "dsa-2048-and-up", vuln, dep},
+		{"DH", 1024, "dh-below-2048", na, dep},
+		{"DH", 2048, "dh-2048-and-up", vuln, ok},
+		{"ECDSA", 192, "ecdsa-below-224", na, dep},
+		{"ECDSA", 224, "ecdsa-224-and-up", vuln, ok},
+		{"EC", 223, "ec-below-224", na, dep},
+		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
+		{"AES", 128, "aes", res, ok},
+		{"AES", 0, "aes", res, ok},
+	}
+	for _, c := range cases {
+		got := r.Lookup(knowledge.Evidence{ArtifactKind: "certificate", Algorithm: &c.algorithm, KeyBits: &c.bits})
+		if got.RuleID != c.rule || got.Exposure != c.exposure || got.Classical != c.classical {
+			t.Errorf("%s %d: %s %s %s", c.algorithm, c.bits, got.RuleID, got.Exposure, got.Classical)
+		}
+	}
+}
+
+func TestDefaultPurposesFollowTheArtifact(t *testing.T) {
+	r := baseline(t)
+	cases := []struct {
+		kind, algorithm string
+		purpose         *string
+		want            []string
+		assumed         bool
+	}{
+		{"certificate", "RSA", nil, []string{"signature", "key_transport"}, true},
+		{"certificate", "ECDSA", nil, []string{"signature"}, true},
+		{"certificate", "Ed25519", nil, []string{"signature"}, true},
+		{"public_key", "RSA", nil, []string{"authentication"}, true},
+		{"public_key", "ECDSA", nil, []string{"authentication"}, true},
+		{"source", "RSA", nil, []string{"unknown"}, true},
+		{"config", "curve25519-sha256", nil, []string{"key_establishment"}, true},
+		{"config", "ecdh-sha2-nistp256", nil, []string{"key_establishment"}, true},
+		{"config", "DH", nil, []string{"key_establishment"}, true},
+		{"config", "curve25519-sha256", ptr("key_establishment"), []string{"key_establishment"}, false},
+		{"source", "MD5", nil, []string{"hashing"}, true},
+	}
+	for _, c := range cases {
+		got := r.Lookup(knowledge.Evidence{ArtifactKind: c.kind, Algorithm: &c.algorithm, Purpose: c.purpose})
+		if !slices.Equal(got.Purposes, c.want) || got.PurposesAssumed != c.assumed {
+			t.Errorf("%s %s: %v assumed=%v", c.kind, c.algorithm, got.Purposes, got.PurposesAssumed)
+		}
+	}
+}
+
+// Every classification cites NIST, and every Shor-vulnerable rule cites
+// NIST IR 8547 for its transition dates.
+func TestBaselineCitations(t *testing.T) {
+	r := baseline(t)
+	algorithms, _ := vocabulary()
+	for _, a := range append(algorithms, "RSA", "DH", "Ed448", "X448", "ML-KEM", "ML-DSA", "SLH-DSA", "LMS", "XMSS", "SHA-3", "DES", "RC2", "RC4", "ChaCha20") {
+		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
+		if got.Exposure == unk && got.Classical == cunk {
+			continue
+		}
+		if len(got.Citations) == 0 {
+			t.Errorf("%s: no citation", a)
+		}
+		if got.Exposure == vuln && !slices.Contains(got.Citations, "https://csrc.nist.gov/pubs/ir/8547/ipd") {
+			t.Errorf("%s: vulnerable without IR 8547", a)
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }

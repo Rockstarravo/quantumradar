@@ -35,6 +35,8 @@ func KnownLibraryName(name string) bool {
 
 // InspectELFLibraries reads bounded ELF64 program metadata. It never loads
 // binaries, resolves dependencies, or reports user-controlled library names.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectELFLibraries(input io.Reader) ([]LibraryMetadata, error) {
 	data, err := io.ReadAll(io.LimitReader(input, MaxELFInput+1))
 	if err != nil {

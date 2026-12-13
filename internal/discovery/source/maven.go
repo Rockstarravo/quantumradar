@@ -14,6 +14,8 @@ var ErrMavenManifest = errors.New("could not parse Maven manifest")
 // InspectMavenManifest identifies literal project-level dependencies. External
 // declarations and resolution mechanisms such as entities or parent projects
 // are outside this parser's input.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectMavenManifest(data []byte) ([]Evidence, error) {
 	if len(data) > maxSourceFileBytes {
 		return nil, ErrGitLimit
@@ -101,16 +103,15 @@ func InspectMavenManifest(data []byte) ([]Evidence, error) {
 }
 
 func knownMavenDependency(group, artifact string) string {
-	switch group {
-	case "org.bouncycastle":
-		switch artifact {
-		case "bcprov-jdk18on", "bcprov-jdk15on", "bcpkix-jdk18on", "bctls-jdk18on":
-			return group + ":" + artifact
-		}
-	case "com.google.crypto.tink":
-		if artifact == "tink" {
-			return "com.google.crypto.tink:tink"
-		}
+	if coordinate := group + ":" + artifact; mavenDependencies[coordinate] {
+		return coordinate
 	}
 	return ""
+}
+
+// mavenDependencies are the Maven and Gradle coordinates reported.
+var mavenDependencies = map[string]bool{
+	"org.bouncycastle:bcprov-jdk18on": true, "org.bouncycastle:bcprov-jdk15on": true,
+	"org.bouncycastle:bcpkix-jdk18on": true, "org.bouncycastle:bctls-jdk18on": true,
+	"com.google.crypto.tink:tink": true,
 }

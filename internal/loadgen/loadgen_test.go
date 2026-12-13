@@ -330,3 +330,28 @@ func TestUnprojectedScansFailTheGate(t *testing.T) {
 		t.Fatalf("cancelled wait: %v", err)
 	}
 }
+
+// A scan due just before the window closes still counts when its start is
+// delayed a little past the end; a scan far behind its slot does not. The
+// fixed seed in the lab test puts one collector's last slot 1.4 ms before
+// the end, which a slow wake-up used to drop.
+func TestStartsInWindow(t *testing.T) {
+	base := time.Unix(1_700_000_000, 0)
+	end := base.Add(3 * time.Second)
+	interval := 500 * time.Millisecond
+	cases := []struct {
+		slot, now time.Duration
+		want      bool
+	}{
+		{2 * time.Second, 2 * time.Second, true},
+		{2998 * time.Millisecond, 3005 * time.Millisecond, true},
+		{2998 * time.Millisecond, 2998*time.Millisecond + interval, true},
+		{2998 * time.Millisecond, 2998*time.Millisecond + interval + time.Millisecond, false},
+		{time.Second, 3100 * time.Millisecond, false},
+	}
+	for _, c := range cases {
+		if got := startsInWindow(base.Add(c.slot), base.Add(c.now), end, interval); got != c.want {
+			t.Errorf("slot %v at %v: %v", c.slot, c.now, got)
+		}
+	}
+}

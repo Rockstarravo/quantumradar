@@ -38,6 +38,8 @@ var goCryptoAPIs = map[string]goCryptoAPI{
 
 // InspectGoSource recognizes a limited set of standard-library calls and
 // reports imports separately. File names, comments and literals stay local.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 	if len(data) > 1<<20 {
 		return nil, ErrGitLimit

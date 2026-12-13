@@ -7,6 +7,8 @@ import (
 
 // InspectManifest reports allowlisted direct dependencies in literal
 // requirements.txt entries and go.mod require declarations.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectManifest(name string, data []byte) []Evidence {
 	var facts []Evidence
 	inRequire := false
@@ -33,7 +35,7 @@ func InspectManifest(name string, data []byte) []Evidence {
 			} else if len(fields) == 3 && fields[0] == "require" {
 				module, version = fields[1], fields[2]
 			}
-			if module == "golang.org/x/crypto" && len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
+			if module == goModuleLibrary && len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
 				library = module
 			}
 		case "requirements.txt":

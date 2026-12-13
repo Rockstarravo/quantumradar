@@ -31,6 +31,8 @@ type CertificateMetadata struct {
 
 // InspectCertificates parses a bounded certificate-only input. It returns no
 // metadata for mixed or malformed bundles and never returns parser input.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectCertificates(input io.Reader) ([]CertificateMetadata, error) {
 	data, err := io.ReadAll(io.LimitReader(input, MaxCertificateInput+1))
 	if err != nil {

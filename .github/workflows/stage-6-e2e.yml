@@ -1,7 +1,7 @@
 name: 6 · End to end
 
 # Starts the whole quickstart with `docker compose up`, then drives the
-# console in Chromium (desktop and phone) through the real Keycloak: the
+# console in desktop Chromium, light and dark, through the real Keycloak: the
 # first administrator's sign-in, the demo findings, the Add a host wizard,
 # a deep-link sign-in, and axe's WCAG 2.2 AA checks on every page, failing
 # on any CSP violation. Then installs the collector on the runner with

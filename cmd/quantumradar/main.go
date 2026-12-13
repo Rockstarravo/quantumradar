@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Rockstarravo/quantumradar/internal/doctor"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 // version is set at release time with -ldflags "-X main.version=...".
@@ -21,6 +22,7 @@ const usage = `usage:
   quantumradar setup -dir DIR [flags]     write a production configuration, checking each part
   quantumradar doctor [serve flags]       check a server's configuration and health; changes nothing
   quantumradar version                    print this tool's version
+  quantumradar rules                      print the built-in rules' release and digest
 
 doctor takes the flags serve is started with. Beside a server running as
 process 1, as in its container, it needs none:
@@ -50,6 +52,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			break
 		}
 		fmt.Fprintln(stdout, version)
+	case "rules":
+		if len(args) != 1 {
+			err = doctor.UsageError("rules takes no arguments")
+			break
+		}
+		err = printRules(stdout, knowledge.Baseline)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, usage)
 	default:

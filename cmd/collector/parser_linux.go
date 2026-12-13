@@ -36,7 +36,9 @@ const (
 	parserUnavailable = 94
 )
 
-func restrictWorker() bool {
+// restrictWorker limits a parser worker before it reads any candidate; tests
+// replace it to check that nothing is served when it fails.
+var restrictWorker = func() bool {
 	if unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}) != nil ||
 		unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: 5, Max: 5}) != nil {
 		return false
@@ -148,6 +150,7 @@ func invokeParserProcess(ctx context.Context, executable, kind string, data []by
 	return output.buffer.Bytes(), parserOK
 }
 
+//nolint:gocognit // sets up each parser kind with its own limits in one place.
 func workerParsers(executable string) host.CryptoParsers {
 	return host.CryptoParsers{
 		Configuration: func(ctx context.Context, input io.Reader, dialect string) ([]host.ConfigurationMetadata, bool, error) {
@@ -215,6 +218,7 @@ func certificateWorker(executable string) func(context.Context, io.Reader) ([]ho
 	})
 }
 
+//nolint:gocognit // sets up each parser kind with its own limits in one place.
 func cachedCertificateParser(invoke func(context.Context, []byte, *[]host.CertificateMetadata) int) func(context.Context, io.Reader) ([]host.CertificateMetadata, error) {
 	var previousDigest [sha256.Size]byte
 	var previousFacts []host.CertificateMetadata

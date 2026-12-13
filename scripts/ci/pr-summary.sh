@@ -45,17 +45,49 @@ rows=$(jq -r '
 failed=$(jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != null)] | length' <<<"$jobs")
 total=$(jq '.jobs | length' <<<"$jobs")
 
+# Coverage figures come from the run's artifacts, so each must match its
+# exact format before it is shown; anything else reads as not reported.
+number='^[0-9]{1,3}(\.[0-9]{1,2})?$'
 coverage="not reported"
+changed=""
+console=""
+packages=""
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-if gh run download "$RUN_ID" --repo "$REPO" --name coverage-total --dir "$dir" >/dev/null 2>&1 \
-  && [ -f "$dir/total.txt" ] && [ "$(wc -c <"$dir/total.txt")" -le 16 ]; then
-  value=$(tr -d '[:space:]' <"$dir/total.txt")
-  if [[ "$value" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]]; then
-    floor=$(gh api "repos/$REPO/contents/.github/coverage-floor" --jq .content | base64 -d | tr -d '[:space:]')
-    [[ "$floor" =~ ^[0-9]{1,3}(\.[0-9]{1,2})?$ ]] || floor="?"
-    coverage="$value% (floor $floor%)"
+small() { [ -f "$1" ] && [ "$(wc -c <"$1")" -le "$2" ]; }
+if gh run download "$RUN_ID" --repo "$REPO" --name coverage-total --dir "$dir/go" >/dev/null 2>&1; then
+  if small "$dir/go/total.txt" 16; then
+    value=$(tr -d '[:space:]' <"$dir/go/total.txt")
+    if [[ "$value" =~ $number ]]; then
+      floor=$(gh api "repos/$REPO/contents/.github/coverage-floor" --jq .content | base64 -d | tr -d '[:space:]')
+      [[ "$floor" =~ $number ]] || floor="?"
+      coverage="$value% (floor $floor%)"
+    fi
   fi
+  if small "$dir/go/changed.txt" 40; then
+    read -r pct covered statements <"$dir/go/changed.txt" || true
+    if [[ "${pct:-}" =~ $number && "${covered:-}" =~ ^[0-9]{1,7}$ && "${statements:-}" =~ ^[0-9]{1,7}$ ]]; then
+      if [ "$statements" = 0 ]; then changed=" · changed lines: no statements"; else changed=" · changed lines $pct% ($covered of $statements)"; fi
+    fi
+  fi
+  if small "$dir/go/packages.txt" 20000; then
+    while read -r pkg pct; do
+      if [[ "$pkg" =~ ^[a-z0-9][a-z0-9/_.-]{0,99}$ && "$pct" =~ $number ]]; then
+        packages+="| $pkg | $pct% |"$'\n'
+      fi
+    done < <(head -n 200 "$dir/go/packages.txt")
+  fi
+fi
+if gh run download "$RUN_ID" --repo "$REPO" --name coverage-console --dir "$dir/console" >/dev/null 2>&1 \
+  && small "$dir/console/console.txt" 64; then
+  read -r st br fn ln <"$dir/console/console.txt" || true
+  if [[ "${st:-}" =~ $number && "${br:-}" =~ $number && "${fn:-}" =~ $number && "${ln:-}" =~ $number ]]; then
+    console=" · console $ln% of lines ($st% statements, $br% branches, $fn% functions)"
+  fi
+fi
+package_table=""
+if [ -n "$packages" ]; then
+  package_table=$(printf '<details><summary>Go coverage by package (shipped code)</summary>\n\n| Package | Covered |\n| --- | --- |\n%s\n</details>' "$packages")
 fi
 
 case "$conclusion" in
@@ -66,7 +98,11 @@ body=$(cat <<EOF
 $marker
 ### CI summary for ${HEAD_SHA:0:7}
 
-$headline · coverage $coverage · [full run]($run_url)
+$headline · [full run]($run_url)
+
+Go coverage $coverage$changed$console
+
+$package_table
 
 <details><summary>Every check</summary>
 
@@ -76,7 +112,7 @@ $rows
 
 </details>
 
-Updated after each CI run. The run's own summary has coverage by package, Trivy findings and the binaries' checksums.
+Updated after each CI run. The run's own summary has Trivy findings and the binaries' checksums.
 EOF
 )
 

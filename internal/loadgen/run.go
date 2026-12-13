@@ -261,13 +261,25 @@ func seed(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Confi
 	return <-errs
 }
 
+// startsInWindow reports whether a scan due at slot, inside the window,
+// still starts at now. A scan woken a little after the window closed was
+// due inside it and counts; one that is more than an interval behind its
+// slot means the server is not keeping up, and is not sent.
+func startsInWindow(slot, now, end time.Time, interval time.Duration) bool {
+	return now.Before(end) || now.Sub(slot) <= interval
+}
+
 // drive runs every collector on a fixed schedule for the window. Each
 // collector starts one scan every interval, at a random offset, so the
 // fleet's combined rate is the target. A scan that starts late because the
 // previous upload overran is counted, and the schedule catches up. The
 // rate counts every scan that started inside the window, wherever it
-// finished; no scan starts after the window, so a server that cannot keep
-// up shows as a shortfall rather than a longer run.
+// finished. A scan due inside the window may start just after it closes,
+// but no scan more than one interval behind its slot starts after the
+// window, so a server that cannot keep up shows as a shortfall rather than
+// a longer run.
+//
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func drive(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Config, report *Report, log io.Writer) ([]uploaded, error) {
 	interval := time.Duration(float64(cfg.ScanSize*cfg.Collectors) / cfg.Rate * float64(time.Second))
 	start := time.Now()
@@ -317,7 +329,7 @@ func drive(ctx context.Context, clients []*agent.Client, hosts []*host, cfg Conf
 				} else if wait < -time.Second {
 					late.Add(1)
 				}
-				if !time.Now().Before(end) {
+				if !startsInWindow(next, time.Now(), end, interval) {
 					return
 				}
 				next = next.Add(interval)

@@ -1,0 +1,137 @@
+package knowledge
+
+import "slices"
+
+// Evidence is what an assessment looks up: one observation's facts.
+// Algorithm and library are as the wire carries them; a nil or empty field
+// is unknown.
+type Evidence struct {
+	ArtifactKind string
+	Algorithm    *string
+	Library      *string
+	Purpose      *string
+	KeyBits      *int64
+}
+
+// Result is a rule's answer for one piece of evidence. Every slice is a
+// fresh copy.
+type Result struct {
+	// RuleID is the rule that matched, or empty when none did.
+	RuleID string
+	// Kind and Name are the canonical subject, when it was recognized.
+	Kind, Name string
+	Exposure   Exposure
+	Classical  Classical
+	// Purposes are the evidence's own purpose or, when it names none, the
+	// rule's defaults for the artifact kind (PurposesAssumed).
+	Purposes        []string
+	PurposesAssumed bool
+	ReasonCodes     []string
+	MissingFacts    []string
+	Citations       []string
+}
+
+// Reason codes of answers no rule gave.
+const (
+	ReasonNoSubject             = "no_algorithm_or_library"
+	ReasonUnrecognizedAlgorithm = "unrecognized_algorithm"
+	ReasonUnrecognizedLibrary   = "unrecognized_library"
+	ReasonNoRuleForTheseFacts   = "no_rule_for_these_facts"
+)
+
+// Lookup returns the rule's answer for e. It is pure: the same ruleset and
+// evidence always give the same result.
+//
+// The subject is the algorithm when there is one, otherwise the library.
+// Its name is looked up without regard to case, as written or through an
+// alias. Among the subject's rules, those whose purpose (if any) equals the
+// evidence's and whose key-size band (if any) holds its known key size
+// match; the most specific wins: a purpose outranks a band, which outranks
+// neither. Loading refuses rulesets in which two rules could tie.
+func (r *Ruleset) Lookup(e Evidence) Result {
+	kind, name := KindAlgorithm, value(e.Algorithm)
+	if name == "" {
+		kind, name = KindLibrary, value(e.Library)
+	}
+	if name == "" {
+		return unknown(ReasonNoSubject, "algorithm")
+	}
+	canonical, ok := r.canonical[kind][fold(name)]
+	if !ok {
+		if kind == KindAlgorithm {
+			return unknown(ReasonUnrecognizedAlgorithm, "algorithm")
+		}
+		return unknown(ReasonUnrecognizedLibrary, "usage")
+	}
+	for _, rule := range r.bySubject[subjectKey(kind, canonical)] {
+		if matches(rule, e) {
+			return answer(rule, kind, canonical, e)
+		}
+	}
+	missing := "purpose"
+	if e.KeyBits == nil {
+		missing = "keyBits"
+	}
+	res := unknown(ReasonNoRuleForTheseFacts, missing)
+	res.Kind, res.Name = kind, canonical
+	return res
+}
+
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func matches(rule Rule, e Evidence) bool {
+	if rule.Purpose != "" && rule.Purpose != value(e.Purpose) {
+		return false
+	}
+	if rule.KeyBits == nil {
+		return true
+	}
+	if e.KeyBits == nil {
+		return false
+	}
+	low, high := rule.KeyBits.bounds()
+	return low <= *e.KeyBits && *e.KeyBits < high
+}
+
+func answer(rule Rule, kind, canonical string, e Evidence) Result {
+	res := Result{
+		RuleID: rule.ID, Kind: kind, Name: canonical,
+		Exposure: rule.Exposure, Classical: rule.Classical,
+		ReasonCodes:  slices.Clone(rule.ReasonCodes),
+		MissingFacts: slices.Clone(rule.MissingFacts),
+		Citations:    slices.Clone(rule.Citations),
+	}
+	if p := value(e.Purpose); p != "" {
+		res.Purposes = []string{p}
+	} else {
+		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
+	}
+	return res
+}
+
+func (d DefaultPurposes) forKind(artifactKind string) []string {
+	var list []string
+	switch artifactKind {
+	case "certificate":
+		list = d.Certificate
+	case "public_key":
+		list = d.PublicKey
+	case "source":
+		list = d.Source
+	}
+	if len(list) == 0 {
+		return d.Otherwise
+	}
+	return list
+}
+
+func unknown(reason, missing string) Result {
+	return Result{Exposure: ExposureUnknown, Classical: ClassicalUnknown,
+		Purposes: []string{"unknown"}, PurposesAssumed: true,
+		ReasonCodes: []string{reason}, MissingFacts: []string{missing}}
+}

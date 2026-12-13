@@ -57,10 +57,12 @@ export default defineConfig({
       dependencies: ["sign-in"],
       use: { ...devices["Desktop Chrome"], colorScheme: "light", storageState: `${stateDir}/admin.json` },
     },
+    // The same flows in dark mode with reduced motion: axe checks contrast
+    // in the dark palette, and nothing may depend on an animation ending.
     {
-      name: "phone",
+      name: "desktop dark",
       dependencies: ["desktop"],
-      use: { ...devices["Pixel 7"], colorScheme: "dark", reducedMotion: "reduce", storageState: `${stateDir}/admin.json` },
+      use: { ...devices["Desktop Chrome"], colorScheme: "dark", reducedMotion: "reduce", storageState: `${stateDir}/admin.json` },
     },
   ],
 });

@@ -26,6 +26,8 @@ type WireScan struct {
 // walk met was accounted for, and the outcome is never better than the
 // report's own. The server confirms removals only from complete outcomes
 // with complete coverage, so an unknown is always reported as unknown.
+//
+//nolint:gocognit // maps each detector's counts into the wire contract field by field.
 func (r ScanReport) Wire(observedAt time.Time) WireScan {
 	at := observedAt.UTC().Format(time.RFC3339)
 	out := WireScan{Outcome: r.Outcome, Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{}}
@@ -138,6 +140,8 @@ func wireObservation(o Observation, at string) (contracts.Observation, bool) {
 // outcome is the worst of the parts, omissions are their union, and the
 // result is partial whenever a coverage unit or omission would make one
 // part partial on its own.
+//
+//nolint:gocognit // maps each detector's counts into the wire contract field by field.
 func MergeWire(parts ...WireScan) WireScan {
 	out := WireScan{Outcome: "complete", Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{}}
 	if len(parts) == 0 {

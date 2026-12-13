@@ -19,6 +19,7 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/jobs"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 	"github.com/Rockstarravo/quantumradar/internal/postgres"
 )
 
@@ -38,6 +39,10 @@ func main() {
 type config struct {
 	poll, maintenance time.Duration
 }
+
+// loadRules loads the built-in assessment rules; the worker refuses to
+// start without them. Tests replace it.
+var loadRules = knowledge.Baseline
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
@@ -60,6 +65,10 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	if *dbURL == "" {
 		fmt.Fprint(stderr, usage)
 		return 2
+	}
+	if _, err := loadRules(); err != nil {
+		fmt.Fprintln(stderr, "error: the built-in assessment rules cannot be used:", err)
+		return 1
 	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	pool, err := pgxpool.New(ctx, *dbURL)

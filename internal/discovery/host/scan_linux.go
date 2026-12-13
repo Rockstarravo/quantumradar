@@ -101,6 +101,8 @@ func ScanWithCryptoParsers(ctx context.Context, root string, limits Limits, maxB
 // passes a key it keeps per scope, so the same file or process gets the same
 // opaque locator in every scan of that scope, while the server never learns
 // paths or process IDs.
+//
+//nolint:gocognit // the scan loop applies every budget (files, bytes, findings, cancellation) at one point per candidate.
 func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64, maxObservations int, parsers CryptoParsers, key [32]byte, processIDs ...int) (ScanReport, error) {
 	if parsers.Configuration == nil {
 		parsers.Configuration = func(_ context.Context, reader io.Reader, dialect string) ([]ConfigurationMetadata, bool, error) {

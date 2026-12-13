@@ -47,6 +47,7 @@ func main() {
 	os.Exit(code)
 }
 
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)

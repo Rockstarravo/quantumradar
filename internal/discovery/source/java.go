@@ -60,6 +60,15 @@ func InspectJavaSource(ctx context.Context, name string, data []byte) ([]Evidenc
 	return decodeJavaEvidence(name, data, reply)
 }
 
+// The values the Java parser may report; any other reply is refused.
+var (
+	javaLibraries  = map[string]bool{"JCA": true, "JCE": true}
+	javaAlgorithms = map[string]bool{
+		"AES": true, "RSA": true, "3DES": true, "ChaCha20-Poly1305": true, "MD5": true, "SHA-1": true, "SHA-256": true,
+		"SHA-384": true, "SHA-512": true, "ECDSA": true, "Ed25519": true, "EC": true,
+	}
+)
+
 func decodeJavaEvidence(name string, data, reply []byte) ([]Evidence, error) {
 	test := strings.HasSuffix(path.Base(name), "Test.java") || strings.Contains("/"+name, "/src/test/")
 	normalized := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
@@ -78,18 +87,15 @@ func decodeJavaEvidence(name string, data, reply []byte) ([]Evidence, error) {
 		fact := Evidence{Kind: fields[0], Line: line, Test: test}
 		switch fact.Kind {
 		case "import":
-			if fields[1] != "JCA" && fields[1] != "JCE" {
+			if !javaLibraries[fields[1]] {
 				return nil, ErrJavaSource
 			}
 			fact.Library = fields[1]
 		case "static_call":
-			switch fields[1] {
-			case "AES", "RSA", "3DES", "ChaCha20-Poly1305", "MD5", "SHA-1", "SHA-256",
-				"SHA-384", "SHA-512", "ECDSA", "Ed25519", "EC":
-				fact.Algorithm = fields[1]
-			default:
+			if !javaAlgorithms[fields[1]] {
 				return nil, ErrJavaSource
 			}
+			fact.Algorithm = fields[1]
 		default:
 			return nil, ErrJavaSource
 		}

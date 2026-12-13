@@ -16,6 +16,8 @@ var (
 
 // InspectGradleManifest accepts literal coordinates in standalone dependency
 // blocks. It does not resolve Gradle variables, plugins or project includes.
+//
+//nolint:gocognit // one bounded pass over untrusted input; each case refuses or records in place.
 func InspectGradleManifest(data []byte) ([]Evidence, error) {
 	if len(data) > maxSourceFileBytes {
 		return nil, ErrGitLimit

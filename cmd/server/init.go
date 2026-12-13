@@ -55,6 +55,8 @@ func (h *hostList) Set(v string) error {
 // certificates, generated secrets and, with -realm, a Keycloak realm with
 // the web client's secret and a first administrator. It is for local
 // evaluation only. It does nothing when dir was initialized before.
+//
+//nolint:gocognit // the command's steps, in the order it runs them; each step reports its own error.
 func initDev(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

@@ -10,8 +10,11 @@ linters:
   default: none
   enable:
     - bodyclose
+    - contextcheck
+    - dupl
     - errcheck
     - errorlint
+    - gocognit
     - gocritic
     - gosec
     - govet
@@ -29,6 +32,13 @@ linters:
     - wastedassign
 
   settings:
+    # A function harder to follow than this is split, or carries a
+    # //nolint:gocognit saying why it is clearer whole.
+    gocognit:
+      min-complexity: 20
+    # Repeated blocks of this many tokens are shared instead.
+    dupl:
+      threshold: 150
     nolintlint:
       # Every suppression names its linter and says why.
       require-explanation: true
@@ -72,3 +82,10 @@ linters:
           - gosec
           - noctx
           - unparam
+          # Test helpers open their own database and its cleanup outlives
+          # any one test's context.
+          - contextcheck
+          # Table-driven tests repeat their shape by design, and a test
+          # that walks one flow end to end reads better whole.
+          - dupl
+          - gocognit
