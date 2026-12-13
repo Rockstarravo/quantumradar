@@ -29,6 +29,9 @@ type Result struct {
 	ReasonCodes     []string
 	MissingFacts    []string
 	Citations       []string
+	// Recommendations are the rule's, limited to those for the result's
+	// purposes; when the purpose is unknown, all of them.
+	Recommendations []Recommendation
 }
 
 // Reason codes of answers no rule gave.
@@ -111,7 +114,28 @@ func answer(rule Rule, kind, canonical string, e Evidence) Result {
 	} else {
 		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
 	}
+	res.Recommendations = recommendationsFor(rule.Recommendations, res.Purposes)
 	return res
+}
+
+// recommendationsFor copies the recommendations that apply to a use with
+// these purposes: those for any purpose, and those for one of these. When
+// the purpose is unknown, every recommendation applies.
+func recommendationsFor(all []Recommendation, purposes []string) []Recommendation {
+	unknown := slices.Contains(purposes, "unknown")
+	var out []Recommendation
+	for _, rec := range all {
+		if rec.Purpose == "" || unknown || slices.Contains(purposes, rec.Purpose) {
+			c := rec
+			c.Algorithms = slices.Clone(rec.Algorithms)
+			if rec.KeyBits != nil {
+				bits := *rec.KeyBits
+				c.KeyBits = &bits
+			}
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (d DefaultPurposes) forKind(artifactKind string) []string {

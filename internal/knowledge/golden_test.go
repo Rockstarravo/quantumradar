@@ -2,6 +2,8 @@ package knowledge_test
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
@@ -41,7 +43,7 @@ var goldenAlgorithms = map[string]golden{
 	"MD5":                                {"md5", na, brk},
 	"RSA":                                {"rsa-size-unknown", vuln, cunk},
 	"SHA-1":                              {"sha-1", na, dep},
-	"SHA-224":                            {"sha-224", unk, cunk},
+	"SHA-224":                            {"sha-224", na, dep},
 	"SHA-256":                            {"sha-256", res, ok},
 	"SHA-384":                            {"sha-384", res, ok},
 	"SHA-512":                            {"sha-512", res, ok},
@@ -127,20 +129,22 @@ func TestKeySizeBands(t *testing.T) {
 		exposure  knowledge.Exposure
 		classical knowledge.Classical
 	}{
-		{"RSA", 1024, "rsa-below-2048", na, dep},
-		{"RSA", 2047, "rsa-below-2048", na, dep},
+		{"RSA", 1024, "rsa-below-2048", vuln, dep},
+		{"RSA", 2047, "rsa-below-2048", vuln, dep},
 		{"RSA", 2048, "rsa-2048-and-up", vuln, ok},
 		{"rsa", 4096, "rsa-2048-and-up", vuln, ok},
 		{"Rsa", 3072, "rsa-2048-and-up", vuln, ok},
-		{"DSA", 1024, "dsa-below-2048", na, dep},
+		{"DSA", 1024, "dsa-below-2048", vuln, dep},
 		{"DSA", 3072, "dsa-2048-and-up", vuln, dep},
-		{"DH", 1024, "dh-below-2048", na, dep},
+		{"DH", 1024, "dh-below-2048", vuln, dep},
 		{"DH", 2048, "dh-2048-and-up", vuln, ok},
-		{"ECDSA", 192, "ecdsa-below-224", na, dep},
+		{"ECDSA", 192, "ecdsa-below-224", vuln, dep},
 		{"ECDSA", 224, "ecdsa-224-and-up", vuln, ok},
-		{"EC", 223, "ec-below-224", na, dep},
+		{"EC", 223, "ec-below-224", vuln, dep},
 		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
-		{"AES", 128, "aes", res, ok},
+		{"AES", 128, "aes-below-256", res, ok},
+		{"AES", 255, "aes-below-256", res, ok},
+		{"AES", 256, "aes", res, ok},
 		{"AES", 0, "aes", res, ok},
 	}
 	for _, c := range cases {
@@ -192,10 +196,79 @@ func TestBaselineCitations(t *testing.T) {
 		if len(got.Citations) == 0 {
 			t.Errorf("%s: no citation", a)
 		}
-		if got.Exposure == vuln && !slices.Contains(got.Citations, "https://csrc.nist.gov/pubs/ir/8547/ipd") {
+		if got.Exposure == vuln && !slices.Contains(got.Citations, "https://csrc.nist.gov/pubs/ir/8547/final") {
 			t.Errorf("%s: vulnerable without IR 8547", a)
 		}
 	}
 }
 
 func ptr(s string) *string { return &s }
+
+// Every rating that is vulnerable, deprecated or broken says what to move
+// to, and the advice is the reviewed one.
+func TestBaselineRecommendations(t *testing.T) {
+	r := baseline(t)
+	algorithms, _ := vocabulary()
+	extra := []string{"RSA", "DSA", "DH", "EC", "ECDH", "Ed448", "EdDSA", "X448", "DES", "3DES", "RC2", "RC4", "MD5", "SHA-1",
+		"SHA-224", "SHA-512/224", "SHA3-224", "TLSv1", "TLSv1.1", "ChaCha20"}
+	for _, a := range append(algorithms, extra...) {
+		for _, bits := range []*int64{nil, ptr64(1024), ptr64(4096)} {
+			got := r.Lookup(knowledge.Evidence{ArtifactKind: "source", Algorithm: &a, KeyBits: bits})
+			bad := got.Exposure == vuln || got.Classical == dep || got.Classical == brk
+			if bad && len(got.Recommendations) == 0 {
+				t.Errorf("%s: %s %s with no recommendation", a, got.Exposure, got.Classical)
+			}
+		}
+	}
+	cases := []struct {
+		kind, algorithm string
+		bits            *int64
+		want            string
+	}{
+		{"certificate", "RSA", ptr64(2048), "replace_with/signature:ML-DSA,SLH-DSA replace_with/key_transport:ML-KEM"},
+		{"certificate", "RSA", ptr64(1024), "replace_with/signature:ML-DSA,SLH-DSA replace_with/key_transport:ML-KEM"},
+		{"public_key", "RSA", nil, "replace_with/authentication:ML-DSA,SLH-DSA"},
+		{"certificate", "DSA", ptr64(1024), "replace_with/:ML-DSA,SLH-DSA"},
+		{"certificate", "ECDSA", ptr64(256), "replace_with/:ML-DSA,SLH-DSA"},
+		{"certificate", "Ed25519", nil, "replace_with/:ML-DSA,SLH-DSA"},
+		{"config", "curve25519-sha256", nil, "replace_with/:ML-KEM,ML-KEM-768+X25519"},
+		{"config", "diffie-hellman-group14-sha256", nil, "replace_with/:ML-KEM,ML-KEM-768+X25519"},
+		{"public_key", "EC", ptr64(256), "replace_with/authentication:ML-DSA,SLH-DSA"},
+		{"source", "AES", ptr64(128), "prefer_for_long_term_secrecy/:AES@256"},
+		{"source", "AES", ptr64(256), ""},
+		{"source", "AES", nil, ""},
+		{"source", "SHA-224", nil, "replace_with/:SHA-256,SHA-3"},
+		{"source", "MD5", nil, "replace_with/:SHA-256,SHA-3"},
+		{"source", "3DES", nil, "replace_with/:AES"},
+		{"config", "TLSv1.1", nil, "replace_with/:TLSv1.3,TLSv1.2"},
+		{"config", "mlkem768x25519-sha256", nil, ""},
+	}
+	for _, c := range cases {
+		got := r.Lookup(knowledge.Evidence{ArtifactKind: c.kind, Algorithm: &c.algorithm, KeyBits: c.bits})
+		var parts []string
+		for _, rec := range got.Recommendations {
+			s := rec.Code + "/" + rec.Purpose + ":" + strings.Join(rec.Algorithms, ",")
+			if rec.KeyBits != nil {
+				s += "@" + strconv.Itoa(*rec.KeyBits)
+			}
+			parts = append(parts, s)
+		}
+		if s := strings.Join(parts, " "); s != c.want {
+			t.Errorf("%s %s: %q, want %q", c.kind, c.algorithm, s, c.want)
+		}
+	}
+}
+
+// ChaCha20 is rated resistant under current standards but is not covered
+// by any NIST standard, and says so (Ravi, 2026-12-13).
+func TestChaChaIsNotCoveredByNIST(t *testing.T) {
+	r := baseline(t)
+	for _, a := range []string{"ChaCha20-Poly1305", "ChaCha20", "chacha20-poly1305:openssh.com"} {
+		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
+		if got.Exposure != res || !slices.Contains(got.ReasonCodes, "not_covered_by_nist") {
+			t.Errorf("%s: %+v", a, got)
+		}
+	}
+}
+
+func ptr64(n int64) *int64 { return &n }

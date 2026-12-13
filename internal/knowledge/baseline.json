@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "releaseVersion": "2026.12.0",
-  "releasedAt": "2026-12-13T00:00:00Z",
+  "releaseVersion": "2026.12.1",
+  "releasedAt": "2026-12-13T18:00:00Z",
   "aliases": [
     {
       "kind": "algorithm",
@@ -341,7 +341,7 @@
       "keyBits": {
         "below": 2048
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
@@ -359,10 +359,45 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_factoring",
+        "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
       ]
     },
     {
@@ -393,7 +428,39 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
       ]
     },
     {
@@ -424,7 +491,39 @@
         "keyBits"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
       ]
     },
     {
@@ -433,7 +532,7 @@
       "keyBits": {
         "below": 2048
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
@@ -447,10 +546,24 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035",
+        "dsa_signing_withdrawn"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
+        "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -478,8 +591,17 @@
         "dsa_signing_withdrawn"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -504,8 +626,17 @@
         "dsa_signing_withdrawn"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -514,7 +645,7 @@
       "keyBits": {
         "below": 2048
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
@@ -522,10 +653,22 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -546,7 +689,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -567,7 +719,16 @@
         "keyBits"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -585,7 +746,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -594,7 +764,7 @@
       "keyBits": {
         "below": 224
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
@@ -608,10 +778,22 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -638,7 +820,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -665,7 +856,16 @@
         "keyBits"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -674,7 +874,7 @@
       "keyBits": {
         "below": 224
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
@@ -688,10 +888,39 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_establishment",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -718,7 +947,33 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_establishment",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -745,7 +1000,33 @@
         "keyBits"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_establishment",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -754,7 +1035,7 @@
       "keyBits": {
         "below": 224
       },
-      "exposure": "not_applicable",
+      "exposure": "vulnerable",
       "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
@@ -762,10 +1043,22 @@
         ]
       },
       "reasonCodes": [
-        "weak_key_size"
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -786,7 +1079,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -807,7 +1109,16 @@
         "keyBits"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -825,7 +1136,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -843,7 +1163,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -861,7 +1190,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -885,8 +1223,17 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -910,8 +1257,17 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -935,8 +1291,17 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/186-5/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
       ]
     },
     {
@@ -954,7 +1319,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -972,7 +1346,16 @@
         "transition_by_2035"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
       ]
     },
     {
@@ -1075,7 +1458,7 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/fips/203/final",
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
       ]
     },
     {
@@ -1092,7 +1475,38 @@
         "hybrid_non_nist_pq"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ]
+    },
+    {
+      "id": "aes-below-256",
+      "algorithm": "AES",
+      "keyBits": {
+        "atLeast": 1,
+        "below": 256
+      },
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "symmetric_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/final",
+        "https://csrc.nist.gov/pubs/fips/197/final"
+      ],
+      "recommendations": [
+        {
+          "code": "prefer_for_long_term_secrecy",
+          "algorithms": [
+            "AES"
+          ],
+          "keyBits": 256
+        }
       ]
     },
     {
@@ -1109,7 +1523,7 @@
         "symmetric_no_transition"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/197/final"
       ]
     },
@@ -1125,10 +1539,10 @@
       },
       "reasonCodes": [
         "symmetric_no_transition",
-        "not_nist_approved"
+        "not_covered_by_nist"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
       ]
     },
     {
@@ -1143,10 +1557,10 @@
       },
       "reasonCodes": [
         "symmetric_no_transition",
-        "not_nist_approved"
+        "not_covered_by_nist"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd"
+        "https://csrc.nist.gov/pubs/ir/8547/final"
       ]
     },
     {
@@ -1163,7 +1577,7 @@
         "hash_no_transition"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
       ]
     },
@@ -1181,7 +1595,7 @@
         "hash_no_transition"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
       ]
     },
@@ -1199,7 +1613,7 @@
         "hash_no_transition"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
       ]
     },
@@ -1217,22 +1631,92 @@
         "hash_no_transition"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/202/final"
       ]
     },
     {
       "id": "sha-224",
       "algorithm": "SHA-224",
-      "exposure": "unknown",
-      "classical": "unknown",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
         ]
       },
       "reasonCodes": [
-        "not_classified_in_this_release"
+        "security_strength_112",
+        "disallowed_after_2030"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sha-512-224",
+      "algorithm": "SHA-512/224",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "security_strength_112",
+        "disallowed_after_2030"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sha3-224",
+      "algorithm": "SHA3-224",
+      "exposure": "not_applicable",
+      "classical": "deprecated",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "security_strength_112",
+        "disallowed_after_2030"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
+        "https://csrc.nist.gov/pubs/ir/8547/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
       ]
     },
     {
@@ -1250,7 +1734,16 @@
         "collision_attacks"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
       ]
     },
     {
@@ -1269,6 +1762,15 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
       ]
     },
     {
@@ -1286,7 +1788,15 @@
         "key_too_short"
       ],
       "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "https://csrc.nist.gov/pubs/fips/46-3/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
       ]
     },
     {
@@ -1305,6 +1815,14 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
       ]
     },
     {
@@ -1319,10 +1837,18 @@
       },
       "reasonCodes": [
         "legacy_algorithm",
-        "not_nist_approved"
+        "not_covered_by_nist"
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
       ]
     },
     {
@@ -1337,10 +1863,18 @@
       },
       "reasonCodes": [
         "legacy_algorithm",
-        "not_nist_approved"
+        "not_covered_by_nist"
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
       ]
     },
     {
@@ -1358,6 +1892,15 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "TLSv1.3",
+            "TLSv1.2"
+          ]
+        }
       ]
     },
     {
@@ -1375,6 +1918,15 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "TLSv1.3",
+            "TLSv1.2"
+          ]
+        }
       ]
     },
     {

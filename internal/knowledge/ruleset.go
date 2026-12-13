@@ -38,7 +38,11 @@ const (
 	maxReasonCodes  = 8
 	maxMissingFacts = 4
 	maxPurposes     = 4
-	maxKeyBits      = 1 << 16
+	// A rule gives at most four recommendations, each naming at most
+	// four algorithms to move to.
+	maxRecommendations     = 4
+	maxRecommendAlgorithms = 4
+	maxKeyBits             = 1 << 16
 )
 
 // Exposure is the quantum exposure of a cryptographic use.
@@ -77,7 +81,9 @@ var (
 		"signature": true, "key_transport": true, "key_establishment": true, "authentication": true,
 		"encryption": true, "hashing": true, "protocol": true, "other": true, "unknown": true,
 	}
-	missingFacts = map[string]bool{"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true}
+	// recommendationCodes say what a recommendation asks for.
+	recommendationCodes = map[string]bool{"replace_with": true, "prefer_for_long_term_secrecy": true}
+	missingFacts        = map[string]bool{"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true}
 	// citationPrefixes are the only places a citation may point to.
 	citationPrefixes = []string{"https://csrc.nist.gov/pubs/", "https://nvlpubs.nist.gov/nistpubs/"}
 
@@ -120,6 +126,17 @@ type DefaultPurposes struct {
 	Otherwise   []string `json:"otherwise"`
 }
 
+// Recommendation says what to move to. Algorithms are canonical algorithm
+// names of this ruleset that its rules rate acceptable and not vulnerable.
+// Purpose, when set, limits it to uses with that purpose; KeyBits, when
+// set, is the key size to use.
+type Recommendation struct {
+	Code       string   `json:"code"`
+	Purpose    string   `json:"purpose,omitempty"`
+	Algorithms []string `json:"algorithms"`
+	KeyBits    *int     `json:"keyBits,omitempty"`
+}
+
 // Rule is one entry of a ruleset.
 type Rule struct {
 	ID              string          `json:"id"`
@@ -133,6 +150,9 @@ type Rule struct {
 	ReasonCodes     []string        `json:"reasonCodes"`
 	MissingFacts    []string        `json:"missingFacts,omitempty"`
 	Citations       []string        `json:"citations,omitempty"`
+	// Recommendations are required when the rule rates a use vulnerable,
+	// deprecated or broken.
+	Recommendations []Recommendation `json:"recommendations,omitempty"`
 }
 
 // document is the ruleset as written.

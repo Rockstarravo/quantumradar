@@ -1687,3 +1687,32 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Root cause: the test's fixed seed puts one collector's last scan 1.4 ms before its 3-second window closes. A wake-up delayed by more than that, which is ordinary under the race detector on a busy runner, made the generator drop that scan as "after the window". Losing one of 18 scans is 94.4%, a fail. The same edge exists on main, where the test passed by luck.
   - Fix: a scan due inside the window is still sent when it starts up to one interval after its slot. A scan further behind is still not sent, so a server that cannot keep up still shows as a shortfall.
   - `TestStartsInWindow` fails with the old rule and passes with the new one.
+
+## M4 rules decisions: what to move to, and the owner's rulings
+
+The owner ruled on the five flags from piece 1, and asked that every vulnerable result say what to move to. Each rating was then checked against NIST's own text. The sources and quotes are in [RULE_SOURCES.md](RULE_SOURCES.md); a test fails if the rules cite a page that list does not have, or the reverse.
+
+- **The owner's rulings**:
+  1. Keys that are already too small (RSA, DSA and DH under 2048 bits, EC under 224 bits) are now `vulnerable`, with classical standing `deprecated`. They keep the `weak_key_size` reason, so the inventory's SQL parity test still passes. The owner's reason: the product's purpose is to show people what is vulnerable, plainly.
+  2. DSA is `deprecated` and `vulnerable` at every size (FIPS 186-5 no longer approves it for signing), and the advice is ML-DSA or SLH-DSA.
+  3. AES stays `resistant` at every size, per IR 8547: 128-bit symmetric security meets category 1. AES-128 and AES-192 now carry advice, `prefer_for_long_term_secrecy`, to use AES-256 for secrets that must last. A reported size of 0 gets no advice.
+  4. ChaCha20 and ChaCha20-Poly1305 stay `resistant`. Their reason is renamed from `not_nist_approved` to `not_covered_by_nist`, because NIST's documents do not mention them at all; RC2 and RC4 get the same reason.
+  5. SHA-224, SHA-512/224 and SHA3-224 are `not_applicable` and `deprecated`, with reasons `security_strength_112` and `disallowed_after_2030` (SP 800-131A Rev. 3 draft and IR 8547). The advice is SHA-256 or SHA-3.
+- **Every bad rating says what to do**. A rule that is `vulnerable`, `deprecated` or `broken` must carry at least one recommendation, or the ruleset is refused at load. A recommendation:
+  - has a code: `replace_with` or `prefer_for_long_term_secrecy`;
+  - may be for one purpose, such as signing or key transport. A result shows only the advice for its purposes, or all of it when the purpose is unknown;
+  - names 1 to 4 algorithms, each of which must have a rule that is not vulnerable and is classically acceptable. A rule cannot recommend its own algorithm unless it names a key size;
+  - is never on a library rule. At most 4 per rule.
+  - Examples: an RSA 2048 certificate gets "replace with ML-DSA or SLH-DSA for signing, ML-KEM for key transport"; TLS 1.0 gets "replace with TLS 1.3 or TLS 1.2"; MD5 and SHA-1 get "SHA-256 or SHA-3"; DES, 3DES, RC2 and RC4 get "AES".
+- **Display wording (for the console in a later piece)**: `resistant` is shown as "Resistant under current NIST standards", with "as of rules 2026.12.1". The owner asked for this because today's resistant algorithms may not stay so. The stored value stays `resistant`.
+- **Citation fixes found by checking the text**:
+  - IR 8547 is now cited at its final version (`/pubs/ir/8547/final`, October 2026) instead of the draft.
+  - MD5 now cites SP 800-52 Rev. 2 ("MD5 is not a NIST-approved algorithm"); SP 800-131A Rev. 2 does not name it.
+  - DES now cites FIPS 46-3, which NIST lists as withdrawn.
+  - P-224 was checked: SP 800-131A Rev. 3 draft keeps 224-bit curves acceptable through 2030, so the 224-bit edge is unchanged.
+- **The baseline** is release 2026.12.1: 73 rules, 66 aliases. Digest `sha256:e120752a412b8aea53c1d35fde9f5071fbd8cbb4824e291c9856ded3081615a9`. The schema version stays 1, because no release has shipped yet.
+- **Tests**: 23 new refusal cases, each checked to fail for its intended reason; the advice follows the purpose and is copied, not shared; a reviewed table of the advice for each bad rating; and the sources test.
+- **Open, for the owner**:
+  1. SP 800-131A Rev. 2 says three-key 3DES encryption is "Disallowed after 2023". The scale has no "disallowed", so 3DES is `deprecated`. It could be rated `broken`, or a `disallowed` standing could be added.
+  2. MD5, RC4 and RC2 are rated `broken`, but no NIST text says "broken"; NIST only says they are not approved. The IETF says it (RFC 6151, RFC 7465), but citations are limited to NIST. Allowing the IETF as a second source is a choice for the owner.
+  3. IR 8547 final adds federal deadlines: key establishment moved by 31 December 2030, signatures by 31 December 2031. These belong in ranking, in the assessment piece.
