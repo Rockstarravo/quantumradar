@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,11 +79,11 @@ func runFor(t *testing.T, pool *pgxpool.Pool, d time.Duration) (int, string) {
 
 func TestRunRecordsTheRulesOnce(t *testing.T) {
 	pool := pgtest.New(t)
-	code, out := runFor(t, pool, 300*time.Millisecond)
+	code, out := runFor(t, pool, 2*time.Second)
 	if code != 0 || !strings.Contains(out, "ranking every finding again") {
 		t.Fatalf("first start: exit %d, %q", code, out)
 	}
-	code, out = runFor(t, pool, 300*time.Millisecond)
+	code, out = runFor(t, pool, 2*time.Second)
 	if code != 0 || strings.Contains(out, "ranking every finding again") {
 		t.Fatalf("second start: exit %d, %q", code, out)
 	}
@@ -134,20 +135,33 @@ func TestWorkerRanksFindingsAndLogsFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var logs bytes.Buffer
-	worker := func() {
-		ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	var logs lockedBuffer
+	// worker runs the loop until done reports true, so a slow runner only
+	// takes longer; a minute is the most it may take.
+	worker := func(done func() bool) {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		work(ctx, store, rules, jobs.New(pool, nil), config{poll: 10 * time.Millisecond, maintenance: time.Hour},
-			slog.New(slog.NewJSONHandler(&logs, nil)))
+		stopped := make(chan struct{})
+		go func() {
+			work(ctx, store, rules, jobs.New(pool, nil), config{poll: 10 * time.Millisecond, maintenance: time.Hour},
+				slog.New(slog.NewJSONHandler(&logs, nil)))
+			close(stopped)
+		}()
+		for !done() && ctx.Err() == nil {
+			time.Sleep(20 * time.Millisecond)
+		}
+		cancel()
+		<-stopped
 	}
-	worker()
-	var waiting, ranked int
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM finding WHERE needs_assessment), (SELECT count(*) FROM finding_assessment)`).
-		Scan(&waiting, &ranked); err != nil {
-		t.Fatal(err)
+	counts := func() (waiting, ranked int) {
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM finding WHERE needs_assessment), (SELECT count(*) FROM finding_assessment)`).
+			Scan(&waiting, &ranked); err != nil {
+			t.Error(err)
+		}
+		return waiting, ranked
 	}
-	if waiting != 0 || ranked != assessBatch+1 {
+	worker(func() bool { w, _ := counts(); return w == 0 })
+	if waiting, ranked := counts(); waiting != 0 || ranked != assessBatch+1 {
 		t.Fatalf("%d waiting, %d ranked", waiting, ranked)
 	}
 
@@ -156,7 +170,7 @@ func TestWorkerRanksFindingsAndLogsFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	logs.Reset()
-	worker()
+	worker(func() bool { return strings.Contains(logs.String(), "ranking findings failed") })
 	if !strings.Contains(logs.String(), "ranking findings failed; will retry") || strings.Contains(logs.String(), "finding_assessment") {
 		t.Fatalf("log %q", logs.String())
 	}
@@ -199,4 +213,28 @@ func TestMaintenanceLogsCountsAndFailures(t *testing.T) {
 	if !strings.Contains(logs.String(), "expire open scans failed") || !strings.Contains(logs.String(), "mark stale findings failed") {
 		t.Fatalf("log %q", logs.String())
 	}
+}
+
+// lockedBuffer is a log the worker writes while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *lockedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }
