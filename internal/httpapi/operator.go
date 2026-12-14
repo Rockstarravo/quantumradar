@@ -26,7 +26,8 @@ type OperatorService interface {
 	Coverage(ctx context.Context) (inventory.Coverage, error)
 	GetScan(ctx context.Context, id string) (inventory.ScanStatus, error)
 	ListScans(ctx context.Context, q inventory.ScanQuery) (inventory.ScanPage, error)
-	ListCollectors(ctx context.Context, cursor string, limit int) (inventory.CollectorPage, error)
+	ListCollectors(ctx context.Context, cursor string, limit int, states map[string]bool) (inventory.CollectorPage, error)
+	SummarizeCollectors(ctx context.Context) (inventory.CollectorSummary, error)
 	ListAssets(ctx context.Context, cursor string, limit int) (inventory.AssetPage, error)
 	ListAudit(ctx context.Context, cursor string, limit int) (inventory.AuditPage, error)
 	// Health runs the server's own checks, as doctor would; it reads and
@@ -84,6 +85,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/scans", a.require(oidc.RoleViewer, "", a.listScans))
 	routes.Handle("GET /v1/scans/{scanId}", a.require(oidc.RoleViewer, "", a.getScan))
 	routes.Handle("GET /v1/collectors", a.require(oidc.RoleOperator, "collector.list", a.listCollectors))
+	routes.Handle("GET /v1/collectors/summary", a.require(oidc.RoleOperator, "collector.summary", a.summarizeCollectors))
 	routes.Handle("GET /v1/assets", a.require(oidc.RoleOperator, "asset.list", a.listAssets))
 	routes.Handle("GET /v1/install", a.require(oidc.RoleOperator, "install.read", a.installSettings))
 	routes.Handle("GET /v1/assets/{assetId}/enrollments/{enrollmentId}", a.require(oidc.RoleOperator, "enrollment.read", a.getEnrollment))
@@ -566,12 +568,38 @@ func page(w http.ResponseWriter, r *http.Request, id string, extra ...string) (c
 	return cursor, limit, true
 }
 
+// listCollectors lists collectors, optionally only those in some states:
+// state is a comma-separated list of states, or "attention".
 func (a *operatorAPI) listCollectors(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
-	cursor, limit, ok := page(w, r, id)
+	cursor, limit, ok := page(w, r, id, "state")
 	if !ok {
 		return
 	}
-	out, err := a.svc.ListCollectors(r.Context(), cursor, limit)
+	q := r.URL.Query()
+	raw, set := q["state"]
+	if set && raw[0] == "" {
+		writeError(w, http.StatusBadRequest, "invalid_filter", id)
+		return
+	}
+	states, err := inventory.ParseCollectorStates(q.Get("state"))
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	out, err := a.svc.ListCollectors(r.Context(), cursor, limit, states)
+	if err != nil {
+		a.fail(w, r, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *operatorAPI) summarizeCollectors(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
+	if _, ok := query(r); !ok {
+		writeError(w, http.StatusBadRequest, "invalid_query", id)
+		return
+	}
+	out, err := a.svc.SummarizeCollectors(r.Context())
 	if err != nil {
 		a.fail(w, r, id, err)
 		return

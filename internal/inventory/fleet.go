@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Rockstarravo/quantumradar/internal/collectorhealth"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 )
 
@@ -188,6 +190,26 @@ type Collector struct {
 	// now, by name, at most MaxAssetChildren of them.
 	Assets          []CollectorAsset `json:"assets"`
 	AssetsTruncated bool             `json:"assetsTruncated"`
+	// State is the collector's condition by collectorhealth's rule.
+	State string `json:"state"`
+	// What the last heartbeat said is stuck on the host. The backlog is
+	// nil when that heartbeat came from a collector too old to report it.
+	SpoolBytes      *int64  `json:"spoolBytes"`
+	ScansWaiting    *int64  `json:"scansWaiting"`
+	OldestWaitingAt *string `json:"oldestWaitingAt"`
+	LastError       *string `json:"lastError"`
+	// ScansDropped is what the host reported removing unsent within
+	// collectorhealth.DropWindow.
+	ScansDropped DroppedScans `json:"scansDropped"`
+}
+
+// DroppedScans counts scans removed unsent, by the reason given. Dropped
+// may exceed the sum: a heartbeat lists the reasons of 20 at most.
+type DroppedScans struct {
+	Dropped int64 `json:"dropped"`
+	Expired int64 `json:"expired"`
+	Damaged int64 `json:"damaged"`
+	Refused int64 `json:"refused"`
 }
 
 // CollectorAsset is an asset a collector is assigned to, until ExpiresAt or
@@ -204,57 +226,175 @@ type CollectorPage struct {
 	NextCursor *string     `json:"nextCursor"`
 }
 
-// ListCollectors returns collectors in ID order, starting after cursor.
-func (s *Store) ListCollectors(ctx context.Context, cursor string, limit int) (CollectorPage, error) {
-	if limit < 1 || limit > MaxPageSize {
-		return CollectorPage{}, fail(KindInvalid, "invalid_limit")
-	}
-	const cols = `SELECT id::text, status, last_heartbeat, version, capabilities, last_scan_id::text FROM collector`
-	query := cols + ` ORDER BY id LIMIT $1`
-	args := []any{limit + 1}
-	if cursor != "" {
-		b, err := cursorBytes(cursor)
-		if err != nil || len(b) != 16 {
-			return CollectorPage{}, fail(KindInvalid, "invalid_cursor")
-		}
-		query = cols + ` WHERE id > $2::uuid ORDER BY id LIMIT $1`
-		args = append(args, uuidString(b))
-	}
-	rows, err := s.pool.Query(ctx, query, args...)
+// collectorScanBatch is how many collectors one read takes while a filter
+// looks for a page of matches.
+const collectorScanBatch = 500
+
+// collectorColumns reads a collector with its drops within the window.
+const collectorColumns = `SELECT c.id::text, c.status, c.last_heartbeat, c.version, c.capabilities, c.last_scan_id::text,
+	c.spool_bytes, c.scans_waiting, c.oldest_waiting_at, c.last_error,
+	coalesce(d.dropped, 0), coalesce(d.expired, 0), coalesce(d.damaged, 0), coalesce(d.refused, 0)
+	FROM collector c LEFT JOIN LATERAL (SELECT sum(dropped) AS dropped, sum(expired) AS expired, sum(damaged) AS damaged,
+		sum(refused) AS refused FROM collector_drop WHERE collector_id = c.id AND reported_at > $2) d ON true
+	WHERE c.id > $3::uuid ORDER BY c.id LIMIT $1`
+
+// readCollectors reads up to n collectors after the one with ID after
+// (the nil UUID for the first), each with its state at now.
+func (s *Store) readCollectors(ctx context.Context, after string, n int, now time.Time) ([]Collector, error) {
+	rows, err := s.pool.Query(ctx, collectorColumns, n, now.Add(-collectorhealth.DropWindow), after)
 	if err != nil {
-		return CollectorPage{}, err
+		return nil, err
 	}
 	defer rows.Close()
-	page := CollectorPage{Items: []Collector{}}
+	out := []Collector{}
 	for rows.Next() {
 		var c Collector
-		var heartbeat *time.Time
-		if err := rows.Scan(&c.ID, &c.Status, &heartbeat, &c.Version, &c.Capabilities, &c.LastScanID); err != nil {
-			return CollectorPage{}, err
-		}
-		if len(page.Items) == limit {
-			next := base64.RawURLEncoding.EncodeToString(uuidBytes(page.Items[limit-1].ID))
-			page.NextCursor = &next
-			break
+		var heartbeat, oldest *time.Time
+		var waiting *int32
+		if err := rows.Scan(&c.ID, &c.Status, &heartbeat, &c.Version, &c.Capabilities, &c.LastScanID,
+			&c.SpoolBytes, &waiting, &oldest, &c.LastError,
+			&c.ScansDropped.Dropped, &c.ScansDropped.Expired, &c.ScansDropped.Damaged, &c.ScansDropped.Refused); err != nil {
+			return nil, err
 		}
 		if heartbeat != nil {
 			h := timestamp(*heartbeat)
 			c.Heartbeat = &h
 		}
+		if oldest != nil {
+			o := timestamp(*oldest)
+			c.OldestWaitingAt = &o
+		}
+		if waiting != nil {
+			w := int64(*waiting)
+			c.ScansWaiting = &w
+		}
 		if c.Capabilities == nil {
 			c.Capabilities = []string{}
 		}
 		c.Assets = []CollectorAsset{}
+		c.State = string(collectorhealth.Of(collectorhealth.Facts{Status: c.Status, Heartbeat: heartbeat, Waiting: c.ScansWaiting,
+			LastError: c.LastError, DroppedRecent: c.ScansDropped.Dropped}, now))
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+const firstUUID = "00000000-0000-0000-0000-000000000000"
+
+// ParseCollectorStates reads a comma-separated list of states to filter
+// collectors by: each a collectorhealth state, or "attention" for every
+// state but healthy. Empty means all.
+func ParseCollectorStates(raw string) (map[string]bool, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	if len(raw) > 200 || len(parts) > len(collectorhealth.States) {
+		return nil, fail(KindInvalid, "invalid_filter")
+	}
+	out := map[string]bool{}
+	for _, p := range parts {
+		switch {
+		case p == "attention":
+			for _, st := range collectorhealth.States {
+				if collectorhealth.NeedsAttention(st) {
+					out[string(st)] = true
+				}
+			}
+		case collectorhealth.Valid(p):
+			out[p] = true
+		default:
+			return nil, fail(KindInvalid, "invalid_filter")
+		}
+	}
+	return out, nil
+}
+
+// ListCollectors returns collectors in ID order, starting after cursor,
+// with only those in the given states when states is not nil.
+func (s *Store) ListCollectors(ctx context.Context, cursor string, limit int, states map[string]bool) (CollectorPage, error) {
+	if limit < 1 || limit > MaxPageSize {
+		return CollectorPage{}, fail(KindInvalid, "invalid_limit")
+	}
+	after := firstUUID
+	if cursor != "" {
+		b, err := cursorBytes(cursor)
+		if err != nil || len(b) != 16 {
+			return CollectorPage{}, fail(KindInvalid, "invalid_cursor")
+		}
+		after = uuidString(b)
+	}
+	now := s.now()
+	page := CollectorPage{Items: []Collector{}}
+	// One more match than the page tells whether another page follows.
+	// Without a filter every collector matches, so one read does.
+	batch := limit + 1
+	if states != nil {
+		batch = max(batch, collectorScanBatch)
+	}
+	for {
+		read, err := s.readCollectors(ctx, after, batch, now)
+		if err != nil {
+			return CollectorPage{}, err
+		}
+		if page.fill(read, states, limit) || len(read) < batch {
+			return page, s.collectorAssets(ctx, page.Items)
+		}
+		after = read[len(read)-1].ID
+	}
+}
+
+// fill adds the collectors in read that are in states (all when states is
+// nil) until the page holds limit; at one more match it sets the cursor to
+// the last item and reports the page complete.
+func (page *CollectorPage) fill(read []Collector, states map[string]bool, limit int) bool {
+	for _, c := range read {
+		if states != nil && !states[c.State] {
+			continue
+		}
+		if len(page.Items) == limit {
+			next := base64.RawURLEncoding.EncodeToString(uuidBytes(page.Items[limit-1].ID))
+			page.NextCursor = &next
+			return true
+		}
 		page.Items = append(page.Items, c)
 	}
-	if err := rows.Err(); err != nil {
-		return CollectorPage{}, err
+	return false
+}
+
+// CollectorSummary counts collectors by state, every state listed, and
+// how many need attention.
+type CollectorSummary struct {
+	ByState   map[string]int `json:"byState"`
+	Attention int            `json:"attention"`
+	Total     int            `json:"total"`
+}
+
+// SummarizeCollectors counts every collector by its state now.
+func (s *Store) SummarizeCollectors(ctx context.Context) (CollectorSummary, error) {
+	now := s.now()
+	out := CollectorSummary{ByState: map[string]int{}}
+	for _, st := range collectorhealth.States {
+		out.ByState[string(st)] = 0
 	}
-	rows.Close()
-	if err := s.collectorAssets(ctx, page.Items); err != nil {
-		return CollectorPage{}, err
+	after := firstUUID
+	for {
+		read, err := s.readCollectors(ctx, after, collectorScanBatch, now)
+		if err != nil {
+			return CollectorSummary{}, err
+		}
+		for _, c := range read {
+			out.ByState[c.State]++
+			out.Total++
+			if collectorhealth.NeedsAttention(collectorhealth.State(c.State)) {
+				out.Attention++
+			}
+		}
+		if len(read) < collectorScanBatch {
+			return out, nil
+		}
+		after = read[len(read)-1].ID
 	}
-	return page, nil
 }
 
 // collectorAssets adds each collector's assignments in force, by asset

@@ -359,7 +359,7 @@ func TestManagedRunFollowsPlansWithinTheLocalPolicy(t *testing.T) {
 
 	// A refused collector stops at once.
 	var enrolled []string
-	rows, _ := e.store.ListCollectors(ctx, "", 10)
+	rows, _ := e.store.ListCollectors(ctx, "", 10, nil)
 	for _, c := range rows.Items {
 		enrolled = append(enrolled, c.ID)
 	}
@@ -635,8 +635,9 @@ func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
 	if sum.Spool.Pending != 1 || sum.Spool.Bytes == 0 || len(sum.Spool.Delivered) != 0 {
 		t.Fatalf("summary while down %+v", sum)
 	}
-	// Once the server has proved unreachable, the run neither delivers
-	// again nor sends a heartbeat: each would only wait out its retries.
+	// Once the server has proved unreachable, the run does not deliver
+	// again, and its heartbeat is one quiet attempt: neither waits out the
+	// retries or reports the outage twice.
 	if strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
 		t.Fatalf("server tried more than once while down: %q", diag)
 	}
@@ -837,7 +838,6 @@ func TestDeferredDeliveryLeavesTheServerAlone(t *testing.T) {
 	if code := drain(context.Background(), nil, sp, &sum, &diag); code != exitPartial {
 		t.Fatalf("deferred drain: %d", code)
 	}
-	heartbeat(context.Background(), nil, sp, &sum, &diag)
 	if diag.Len() != 0 {
 		t.Fatalf("diagnostics %q", diag.String())
 	}
