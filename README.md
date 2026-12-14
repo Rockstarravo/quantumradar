@@ -279,6 +279,10 @@ Deadlines never change the priority: the same facts give the same priority on an
 4. smaller keys first;
 5. then host name and fingerprint.
 
+**When findings are ranked**: the worker ranks a finding when it is first seen, when its facts change, when you change its host's context, and when a release brings new rules or a new policy. Until then the finding shows its previous priority, marked as waiting, or none yet. Findings with no evidence left are ranked again from the facts kept with their last assessment.
+
+**Through the API**: `PUT /v1/assets/{assetId}/context` (operator) records what you say about a host; each change sends the next revision number. `GET /v1/findings?sort=priority` lists High first, `priority=high` (or `medium`, `low`, `unknown`, `pending`) filters, and `GET /v1/findings/summary` counts current findings by priority. See [docs/api/openapi.yaml](docs/api/openapi.yaml).
+
 ## Quality gates
 
 Every pull request, and every push to `main`, runs the CI workflow once. Its stages are:

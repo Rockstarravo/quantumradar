@@ -1766,3 +1766,35 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - mutation (gremlins): 33 killed, 1 survivor, 97.06%. The survivor turns `<` into `<=` in `Tier.above`, which only differs for equal tiers, where either choice keeps the same top tier;
   - gremlins also reports 4 mutants "not covered" in `compareBits`, which Go's coverage counts as covered; the sort tests exercise every branch;
   - `internal/assessment` is added to the weekly mutation workflow.
+
+## M4 piece 3a: priorities in the database and the API
+
+- **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.
+- **Host context**: four columns on `asset` (sensitivity, years of secrecy, exposure, criticality) and a revision. Every value starts `unknown` (years `null`), so an undescribed host keeps piece 2's defaults and its findings say what was assumed.
+  - `PUT /v1/assets/{assetId}/context`, operator role, CSRF through the console session, audited as `asset.context` (allowed, denied and failed).
+  - All five fields are required; the decoder refuses anything else with `invalid_request`.
+- **Stored assessments**: `finding_assessment` holds one row per finding:
+  - the assessment JSON as the engine returned it (an object, at most 32 KiB);
+  - the four sort positions and the key size;
+  - the facts it was ranked from, the ruleset digest, policy version and context revision.
+  - The database checks every column's range, so a stored row always reads back.
+- **Decisions that add to the piece's text** (applied under the standing direction; for the owner to review):
+  1. **Stored positions are not a score.** The row keeps `SortKey.Positions()`: four small numbers, each a place in one fact's own order (tier, reach, criticality, purpose). They are only compared, column by column, and never added or weighted. They exist so the database can sort and page.
+  2. **What ranks a finding again**, and nothing else:
+     - its facts change (the projection sets the mark only when `fact_digest` changes, so a rescan that sees the same thing costs nothing);
+     - its host's context changes;
+     - the worker starts with a ruleset digest or policy version that differs from the recorded one (`assessment_basis`).
+  3. **Facts outlive evidence.** Retention removes observations; the facts used are kept on the assessment, so a later context change still ranks the finding correctly. A finding with neither is Unknown, with every missing fact named.
+  4. **Not yet ranked sorts last.** `sort=priority` puts findings with no assessment after Unknown, and `priority=pending` selects them. A finding waiting to be ranked again shows its previous assessment with `rankingPending: true`; nothing is hidden while the worker catches up.
+  5. **A context revision must be the next number.** The same revision with the same values is a replay; a lower or equal one with other values is `context_revision_stale`; a gap is `context_revision_conflict`. This matches scope revisions and stops two operators overwriting each other unseen.
+  6. **The planned `Assessment` schema in the OpenAPI file now matches what is returned.** It had `observationId` and `policyId`; assessments are per finding and carry `policyVersion`. The planned per-observation endpoint keeps the schema's name.
+  7. **Ranking runs after projection**, in batches of 500, each one transaction with `FOR UPDATE SKIP LOCKED`: several workers never rank the same finding twice or wait on each other, and a failed batch leaves its findings marked.
+- **Nothing new leaves the collector or the server.** Ranking reads only sanitized facts already stored; the assessment adds rule codes, citations and dates from the built-in rules.
+- **Tests**:
+  - store: revisions, replays, refusals and their audit; marks only on changed facts, one host's context or a new basis; batches, limits and `SKIP LOCKED`; ranking after evidence is gone; every database refusal is reported and leaves nothing half done; a corrupt stored assessment is an error; the database checks the vocabulary;
+  - listing: the priority sort against `assessment.Compare`, paging two at a time across ranked and unranked findings, the filter, the summary, cursor bounds (fuzz seeds for the new cursor too);
+  - contract, HTTP (roles, audit of denied and failed writes, media type, size), OpenAPI drift, and the worker (ranking in its loop, basis recorded once, refusal to start without rules or without a basis).
+- **Results**:
+  - race detector, shuffled, three runs: pass;
+  - coverage: shipped Go 91.20%, changed lines 97.7% (296 of 303);
+  - golangci-lint, staticcheck, vet, gitleaks, Semgrep: clean.
