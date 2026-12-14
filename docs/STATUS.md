@@ -1797,4 +1797,6 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
 - **Results**:
   - race detector, shuffled, three runs: pass;
   - coverage: shipped Go 91.20%, changed lines 97.7% (296 of 303);
-  - golangci-lint, staticcheck, vet, gitleaks, Semgrep: clean.
+  - golangci-lint, staticcheck, vet, gitleaks, Semgrep: clean; `make lint` passes up to hadolint, which needs Docker (not available in this session; no Dockerfile changed);
+  - mutation, `internal/assessment`: 44 killed, 1 survivor, 97.78%. A new test pins the year bounds on one row at a time, killing a mutant that policy v1's row order hid (at exactly 5 years the High row matches first). The survivor is piece 2's equivalent `Tier.above` mutant;
+  - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
