@@ -320,6 +320,9 @@ type Asset struct {
 	ScopesTruncated     bool              `json:"scopesTruncated"`
 	Collectors          []AssetAssignment `json:"collectors"`
 	CollectorsTruncated bool              `json:"collectorsTruncated"`
+	// Context is what operators have said about the host, for ranking its
+	// findings. Revision 0 means nobody has set it.
+	Context HostContext `json:"context"`
 }
 
 // AssetScope is the active revision of one of an asset's scopes.
@@ -354,7 +357,8 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 	if limit < 1 || limit > MaxPageSize {
 		return AssetPage{}, fail(KindInvalid, "invalid_limit")
 	}
-	const cols = `SELECT id::text, kind, namespace, external_identity, display_handle, status, created_at, retired_at FROM asset`
+	const cols = `SELECT id::text, kind, namespace, external_identity, display_handle, status, created_at, retired_at,
+		context_sensitivity, context_confidentiality_years, context_exposure, context_criticality, context_revision FROM asset`
 	query := cols + ` ORDER BY id LIMIT $1`
 	args := []any{limit + 1}
 	if cursor != "" {
@@ -375,7 +379,8 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 			var a Asset
 			var created time.Time
 			var retired *time.Time
-			if err := rows.Scan(&a.ID, &a.Kind, &a.Namespace, &a.ExternalIdentity, &a.DisplayHandle, &a.Status, &created, &retired); err != nil {
+			if err := rows.Scan(&a.ID, &a.Kind, &a.Namespace, &a.ExternalIdentity, &a.DisplayHandle, &a.Status, &created, &retired,
+				&a.Context.Sensitivity, &a.Context.ConfidentialityYears, &a.Context.Exposure, &a.Context.Criticality, &a.Context.Revision); err != nil {
 				rows.Close()
 				return err
 			}

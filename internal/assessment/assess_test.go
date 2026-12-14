@@ -363,3 +363,12 @@ func TestPolicyVersion(t *testing.T) {
 		t.Errorf("zero policy version %q", v)
 	}
 }
+
+func TestValidate(t *testing.T) {
+	if err := (assessment.HostContext{}).Validate(); err != nil {
+		t.Error(err)
+	}
+	if err := (assessment.HostContext{Exposure: "space"}).Validate(); !errors.Is(err, assessment.ErrInvalidContext) {
+		t.Error(err)
+	}
+}

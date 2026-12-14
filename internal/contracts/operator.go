@@ -110,3 +110,29 @@ func DecodeRenewal(data []byte) (RenewalRequest, error) {
 	}
 	return v, nil
 }
+
+// HostContextRequest is one revision of what an operator says about a
+// host. Every field is required; confidentialityYears may be null, for
+// unknown.
+type HostContextRequest struct {
+	Revision             int64  `json:"revision"`
+	Sensitivity          string `json:"sensitivity"`
+	ConfidentialityYears *int64 `json:"confidentialityYears"`
+	Exposure             string `json:"exposure"`
+	Criticality          string `json:"criticality"`
+}
+
+// DecodeHostContext strictly decodes and validates a host context.
+func DecodeHostContext(data []byte) (HostContextRequest, error) {
+	var v HostContextRequest
+	if _, err := decode(data, []string{"revision", "sensitivity", "confidentialityYears", "exposure", "criticality"}, &v); err != nil {
+		return v, err
+	}
+	if v.Revision < 1 || v.Revision > 100000000 || !optionalRange(v.ConfidentialityYears, 200) ||
+		!oneOf(v.Sensitivity, "low", "moderate", "high", "unknown") ||
+		!oneOf(v.Exposure, "internet", "internal", "isolated", "unknown") ||
+		!oneOf(v.Criticality, "low", "moderate", "high", "unknown") {
+		return v, invalid("host context fields out of bounds")
+	}
+	return v, nil
+}

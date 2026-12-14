@@ -241,9 +241,14 @@ func TestOperatorFindingsQuery(t *testing.T) {
 		svc.findingQuery != (inventory.FindingQuery{Limit: 50, Sort: "recent", State: "current", AssetID: assetID, Algorithm: "RSA", Concern: "weak_key", Search: "web server"}) {
 		t.Fatalf("filters: %d %+v", r.status, svc.findingQuery)
 	}
+	if r := call(t, srv, http.MethodGet, "/v1/findings?sort=priority&priority=pending", "Bearer viewer"); r.status != http.StatusOK ||
+		svc.findingQuery != (inventory.FindingQuery{Limit: 50, Sort: "priority", Priority: "pending"}) {
+		t.Fatalf("priority: %d %+v", r.status, svc.findingQuery)
+	}
 	before := svc.calls
 	for query, code := range map[string]string{
-		"?q=a&q=b": "invalid_query", "?concern=x&concern=y": "invalid_query",
+		"?priority=high&priority=low": "invalid_query",
+		"?q=a&q=b":                    "invalid_query", "?concern=x&concern=y": "invalid_query",
 		"?limit=0": "invalid_limit", "?limit=101": "invalid_limit", "?limit=-1": "invalid_limit", "?limit=05": "invalid_limit",
 		"?limit=1e2": "invalid_limit", "?limit=": "invalid_limit",
 		"?cursor=": "invalid_cursor", "?cursor=" + strings.Repeat("a", 513): "invalid_cursor",

@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Rockstarravo/quantumradar/internal/assessment"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 )
 
@@ -45,6 +46,12 @@ type Finding struct {
 	// Evidence is the finding's most recent observation, or null once
 	// retention has removed it.
 	Evidence *FindingEvidence `json:"evidence"`
+	// Assessment is the finding's priority and what it rests on, or null
+	// until the finding is first ranked.
+	Assessment *assessment.Assessment `json:"assessment"`
+	// RankingPending is set while the finding waits to be ranked again,
+	// after its evidence, its host's context or the rules changed.
+	RankingPending bool `json:"rankingPending"`
 }
 
 // FindingEvidence holds the sanitized facts of one observation. Unknown
@@ -71,12 +78,32 @@ type FindingPage struct {
 
 // Finding sort orders. SortAsset lists by host name, then a stable order
 // within each host; SortRecent by most recently seen first; SortOldest by
-// first seen, oldest first.
+// first seen, oldest first; SortPriority by priority, High first, in the
+// assessment's fixed order (assessment.Compare), with findings not yet
+// ranked last.
 const (
-	SortAsset  = "asset"
-	SortRecent = "recent"
-	SortOldest = "oldest"
+	SortAsset    = "asset"
+	SortRecent   = "recent"
+	SortOldest   = "oldest"
+	SortPriority = "priority"
 )
+
+// PriorityPending selects findings not yet ranked.
+const PriorityPending = "pending"
+
+var priorities = map[string]bool{"high": true, "medium": true, "low": true, "unknown": true, PriorityPending: true}
+
+// Sort positions of a finding not yet ranked: after every ranked one.
+const (
+	unrankedPosition = 4
+	unrankedPurpose  = 2
+	unknownKeyBits   = int64(1<<63 - 1)
+)
+
+// prioritySQL is the priority sort key, in the order of findingPosition.
+const prioritySQL = `coalesce(fa.tier_position, 4::smallint), coalesce(fa.reach_position, 4::smallint),
+	coalesce(fa.critical_position, 4::smallint), coalesce(fa.purpose_position, 2::smallint),
+	coalesce(fa.key_bits, 9223372036854775807::bigint), h.display_handle`
 
 // Concerns a finding's evidence can raise. They are judged from the latest
 // observation alone, so a finding whose evidence retention removed raises
@@ -118,6 +145,7 @@ type FindingQuery struct {
 	AssetID   string
 	Algorithm string // matched without regard to case
 	Concern   string // ConcernWeakKey or ConcernLegacyAlgorithm
+	Priority  string // high, medium, low, unknown or pending
 	Search    string // a substring of host name, algorithm, library, detector, identity or artifact kind
 }
 
@@ -130,12 +158,13 @@ func (q *FindingQuery) validate() error {
 	}
 	_, stateOK := findingStates[q.State]
 	switch {
-	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest:
+	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority:
 		return fail(KindInvalid, "invalid_sort")
 	case q.State != "" && !stateOK,
 		q.AssetID != "" && !contracts.ValidUUID(q.AssetID),
 		q.Algorithm != "" && !contracts.ValidToken(q.Algorithm),
 		q.Concern != "" && q.Concern != ConcernWeakKey && q.Concern != ConcernLegacyAlgorithm,
+		q.Priority != "" && !priorities[q.Priority],
 		len(q.Search) > MaxSearch || !utf8.ValidString(q.Search) || strings.ContainsFunc(q.Search, unicode.IsControl):
 		return fail(KindInvalid, "invalid_filter")
 	}
@@ -148,7 +177,7 @@ func (q *FindingQuery) validate() error {
 // cursor from one sort order is refused by another.
 const cursorIdentityLen = 16 + 16 + 32
 
-var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o'}
+var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o', SortPriority: 'p'}
 
 func uuidBytes(s string) []byte {
 	b, _ := hex.DecodeString(s[0:8] + s[9:13] + s[14:18] + s[19:23] + s[24:])
@@ -163,16 +192,26 @@ func uuidString(b []byte) string {
 type findingPosition struct {
 	assetID, scopeID string
 	fingerprint      []byte
-	name             string    // SortAsset
+	name             string    // SortAsset and SortPriority
 	at               time.Time // SortRecent and SortOldest
+	positions        [4]byte   // SortPriority: tier, reach, criticality, purpose
+	keyBits          int64     // SortPriority
 }
+
+// maxPositions bounds each priority sort position, unranked included.
+var maxPositions = [4]byte{unrankedPosition, unrankedPosition, unrankedPosition, unrankedPurpose}
 
 func encodeCursor(sort string, p findingPosition) string {
 	b := []byte{sortCodes[sort]}
 	b = append(append(append(b, uuidBytes(p.assetID)...), uuidBytes(p.scopeID)...), p.fingerprint...)
-	if sort == SortAsset {
+	switch sort {
+	case SortAsset:
 		b = append(b, p.name...)
-	} else {
+	case SortPriority:
+		b = append(b, p.positions[:]...)
+		b = binary.BigEndian.AppendUint64(b, uint64(p.keyBits)) //nolint:gosec // key sizes are never negative.
+		b = append(b, p.name...)
+	default:
 		b = binary.BigEndian.AppendUint64(b, uint64(p.at.UnixMicro()))
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
@@ -196,12 +235,25 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 	}
 	p := findingPosition{assetID: uuidString(b[1:17]), scopeID: uuidString(b[17:33]), fingerprint: b[33:65]}
 	rest := b[65:]
-	if sort == SortAsset {
+	switch sort {
+	case SortAsset:
 		if !contracts.ValidDisplayName(string(rest)) {
 			return findingPosition{}, bad
 		}
 		p.name = string(rest)
-	} else {
+	case SortPriority:
+		if len(rest) < 12 || rest[4]&0x80 != 0 || !contracts.ValidDisplayName(string(rest[12:])) {
+			return findingPosition{}, bad
+		}
+		for i := range p.positions {
+			if rest[i] > maxPositions[i] {
+				return findingPosition{}, bad
+			}
+			p.positions[i] = rest[i]
+		}
+		p.keyBits = int64(binary.BigEndian.Uint64(rest[4:12])) //nolint:gosec // the top bit is checked above.
+		p.name = string(rest[12:])
+	default:
 		if len(rest) != 8 || rest[0]&0x80 != 0 {
 			return findingPosition{}, bad
 		}
@@ -240,6 +292,13 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 	case ConcernLegacyAlgorithm:
 		where = append(where, legacyAlgorithmSQL)
 	}
+	switch q.Priority {
+	case "":
+	case PriorityPending:
+		where = append(where, "fa.priority IS NULL")
+	default:
+		where = append(where, "fa.priority = "+arg(q.Priority))
+	}
 	if q.Search != "" {
 		// strpos, not LIKE: the search is plain text, with no wildcards.
 		where = append(where, `strpos(lower(concat_ws(' ', h.display_handle, o.algorithm, o.library, o.curve, f.detector, f.identity, a.kind)), lower(`+
@@ -253,6 +312,8 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		order = "f.last_seen DESC, f.asset_id, f.scope_id, f.fingerprint"
 	case SortOldest:
 		order = "f.first_seen, f.asset_id, f.scope_id, f.fingerprint"
+	case SortPriority:
+		order = prioritySQL + ", f.asset_id, f.scope_id, f.fingerprint"
 	}
 	if q.Cursor != "" {
 		p, err := decodeCursor(q.Sort, q.Cursor)
@@ -269,15 +330,22 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			where = append(where, "(f.last_seen < "+at+" OR f.last_seen = "+at+" AND (f.asset_id, f.scope_id, f.fingerprint) > ("+id+"))")
 		case SortOldest:
 			where = append(where, "(f.first_seen, f.asset_id, f.scope_id, f.fingerprint) > ("+arg(p.at)+", "+id+")")
+		case SortPriority:
+			where = append(where, "("+prioritySQL+", f.asset_id, f.scope_id, f.fingerprint) > ("+
+				arg(int16(p.positions[0]))+"::smallint, "+arg(int16(p.positions[1]))+"::smallint, "+
+				arg(int16(p.positions[2]))+"::smallint, "+arg(int16(p.positions[3]))+"::smallint, "+
+				arg(p.keyBits)+"::bigint, "+arg(p.name)+", "+id+")")
 		}
 	}
 	query := `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint, f.status, f.last_seen, f.last_observation_id::text,
 		f.detector, f.evidence_type, a.kind, f.identity, f.first_seen, h.display_handle,
 		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
 		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at,
-		coalesce(` + weakKeySQL + `, false), coalesce(` + legacyAlgorithmSQL + `, false)
+		coalesce(` + weakKeySQL + `, false), coalesce(` + legacyAlgorithmSQL + `, false),
+		fa.assessment, f.needs_assessment, ` + prioritySQL + `
 		FROM finding f JOIN artifact a ON a.id = f.artifact_id JOIN asset h ON h.id = f.asset_id
-		LEFT JOIN observation o ON o.id = f.last_observation_id`
+		LEFT JOIN observation o ON o.id = f.last_observation_id
+		LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -299,12 +367,15 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			keyBits             *int32
 			observedAt          *time.Time
 			weak, legacy        bool
+			assessed            []byte
+			pos                 [4]int16
+			bits                int64
 		)
 		if err := rows.Scan(&f.AssetID, &f.ScopeID, &fp, &f.State, &lastSeen, &f.ObservationID,
 			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen, &f.AssetName,
 			&hasEvidence, &e.DetectorVersion, &e.Source, &e.Confidence, &e.Line,
 			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt,
-			&weak, &legacy); err != nil {
+			&weak, &legacy, &assessed, &f.RankingPending, &pos[0], &pos[1], &pos[2], &pos[3], &bits, &f.AssetName); err != nil {
 			return FindingPage{}, err
 		}
 		if len(page.Items) == q.Limit {
@@ -316,6 +387,12 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		f.LastSeen = timestamp(lastSeen)
 		f.FirstSeen = timestamp(firstSeen)
 		f.Concerns = []string{}
+		if assessed != nil {
+			f.Assessment = new(assessment.Assessment)
+			if err := json.Unmarshal(assessed, f.Assessment); err != nil {
+				return FindingPage{}, err
+			}
+		}
 		if hasEvidence && observedAt != nil {
 			if keyBits != nil {
 				bits := int64(*keyBits)
@@ -332,9 +409,15 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		}
 		page.Items = append(page.Items, f)
 		last = findingPosition{assetID: f.AssetID, scopeID: f.ScopeID, fingerprint: fp, name: f.AssetName}
-		if q.Sort == SortRecent {
+		switch q.Sort {
+		case SortRecent:
 			last.at = lastSeen
-		} else {
+		case SortPriority:
+			for i, v := range pos {
+				last.positions[i] = byte(v) //nolint:gosec // positions are 0 to 4, checked by the database.
+			}
+			last.keyBits = bits
+		default:
 			last.at = firstSeen
 		}
 	}
@@ -350,15 +433,19 @@ type Count struct {
 
 // FindingSummary counts current findings (new, changed or present).
 type FindingSummary struct {
-	Total            int64   `json:"total"`
-	New              int64   `json:"new"`
-	Changed          int64   `json:"changed"`
-	Stale            int64   `json:"stale"`
-	WeakKeys         int64   `json:"weakKeys"`
-	LegacyAlgorithms int64   `json:"legacyAlgorithms"`
-	ByAlgorithm      []Count `json:"byAlgorithm"`
-	ByAsset          []Count `json:"byAsset"`
-	AsOf             string  `json:"asOf"`
+	Total            int64 `json:"total"`
+	New              int64 `json:"new"`
+	Changed          int64 `json:"changed"`
+	Stale            int64 `json:"stale"`
+	WeakKeys         int64 `json:"weakKeys"`
+	LegacyAlgorithms int64 `json:"legacyAlgorithms"`
+	// ByPriority counts current findings by priority, in order High,
+	// Medium, Low, Unknown, then pending (not yet ranked). Every key is
+	// always present.
+	ByPriority  []Count `json:"byPriority"`
+	ByAlgorithm []Count `json:"byAlgorithm"`
+	ByAsset     []Count `json:"byAsset"`
+	AsOf        string  `json:"asOf"`
 }
 
 // summaryTop bounds the algorithm and asset buckets.
@@ -368,15 +455,23 @@ const summaryTop = 8
 // algorithm and by host, largest first. Stale findings are counted apart:
 // they are not current, but they may still be there.
 func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
-	out := FindingSummary{AsOf: timestamp(s.now()), ByAlgorithm: []Count{}, ByAsset: []Count{}}
+	out := FindingSummary{AsOf: timestamp(s.now()), ByAlgorithm: []Count{}, ByAsset: []Count{},
+		ByPriority: []Count{{Key: "high"}, {Key: "medium"}, {Key: "low"}, {Key: "unknown"}, {Key: PriorityPending}}}
 	const current = `f.status IN ('new', 'changed', 'present')`
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+current+`),
 			count(*) FILTER (WHERE f.status = 'new'), count(*) FILTER (WHERE f.status = 'changed'),
 			count(*) FILTER (WHERE f.status = 'stale'),
 			count(*) FILTER (WHERE `+current+` AND `+weakKeySQL+`),
-			count(*) FILTER (WHERE `+current+` AND `+legacyAlgorithmSQL+`)
-		FROM finding f LEFT JOIN observation o ON o.id = f.last_observation_id`).
-		Scan(&out.Total, &out.New, &out.Changed, &out.Stale, &out.WeakKeys, &out.LegacyAlgorithms)
+			count(*) FILTER (WHERE `+current+` AND `+legacyAlgorithmSQL+`),
+			count(*) FILTER (WHERE `+current+` AND fa.priority = 'high'),
+			count(*) FILTER (WHERE `+current+` AND fa.priority = 'medium'),
+			count(*) FILTER (WHERE `+current+` AND fa.priority = 'low'),
+			count(*) FILTER (WHERE `+current+` AND fa.priority = 'unknown'),
+			count(*) FILTER (WHERE `+current+` AND fa.priority IS NULL)
+		FROM finding f LEFT JOIN observation o ON o.id = f.last_observation_id
+		LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)`).
+		Scan(&out.Total, &out.New, &out.Changed, &out.Stale, &out.WeakKeys, &out.LegacyAlgorithms,
+			&out.ByPriority[0].Count, &out.ByPriority[1].Count, &out.ByPriority[2].Count, &out.ByPriority[3].Count, &out.ByPriority[4].Count)
 	if err != nil {
 		return FindingSummary{}, err
 	}

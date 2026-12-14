@@ -187,6 +187,8 @@ func (s *Store) project(ctx context.Context, lease *jobs.Lease) error {
 					WHEN f.status = 'confirmed_removed' THEN 'new'
 					WHEN f.fact_digest <> EXCLUDED.fact_digest THEN 'changed'
 					ELSE 'present' END,
+				-- Ranking depends only on the facts the digest covers.
+				needs_assessment = f.needs_assessment OR f.fact_digest <> EXCLUDED.fact_digest,
 				fact_digest = EXCLUDED.fact_digest,
 				last_seen = EXCLUDED.last_seen,
 				last_observation_id = EXCLUDED.last_observation_id,
