@@ -1766,3 +1766,50 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - mutation (gremlins): 33 killed, 1 survivor, 97.06%. The survivor turns `<` into `<=` in `Tier.above`, which only differs for equal tiers, where either choice keeps the same top tier;
   - gremlins also reports 4 mutants "not covered" in `compareBits`, which Go's coverage counts as covered; the sort tests exercise every branch;
   - `internal/assessment` is added to the weekly mutation workflow.
+
+## Item 17: stuck and dropped scans (collector health)
+
+- **What it does**: each collector has one state, worked out by one rule (`internal/collectorhealth`) that the API, the console, `quantumradar doctor` and System health all use. Worst first:
+  - `refused`: suspended, revoked, or its certificate was refused;
+  - `dropping`: scans removed unsent in the last 7 days;
+  - `never_connected`;
+  - `offline`: not heard from for 24 hours;
+  - `late`: not heard from for 30 minutes, two missed 15-minute runs;
+  - `behind`: scans waiting to send;
+  - `healthy`.
+  - The console shows the state as a chip. A collector's Details drawer gives the problem in one sentence, what Quantum Radar is already doing, and one next step: a command with Copy, a link, or Reactivate after Confirm. Unknown codes are shown as they are.
+- **Fix A: the heartbeat** gains `scansWaiting`, `oldestWaitingAt`, `scansDropped` (count plus at most 20 reasons: expired, damaged, refused) and `lastError` (one of 7 fixed codes). All are optional and bounded, and out-of-bounds values are refused with 400.
+  - Migration 0007 stores the backlog on `collector` and drops in `collector_drop`, pruned after 7 days.
+  - An old-form heartbeat is still accepted; it clears the backlog to unknown.
+  - Against an old server that refuses the new form, the collector resends the old form and logs this once (a marker file in its state).
+  - The collector keeps a drop log under its state and clears it only by what an acknowledged heartbeat reported.
+- **Fix B: the API**: `GET /v1/collectors` returns `state` and the new fields, and takes `?state=` (a comma list, or `attention`). `GET /v1/collectors/summary` counts collectors by state. Both are operator-only and audited.
+  - Home and Fleet show "N collectors need attention" with Open Collectors, which links to the filtered list.
+- **Fix C: doctor and System health** gain a `collectors` check. It warns when a waiting scan is within 2 days of expiring, when waiting scans pass 80% of the default spool, or when a collector dropped scans in the last 7 days. It also warns for offline, late and never-connected collectors. Each warning names up to 5 hosts, and its `link` opens Collectors filtered to them.
+  - The 5 days and 80% come from `SpoolRetention` and `DefaultSpoolLimit`.
+- **Fix D**: Late is 30 minutes and Offline 24 hours, in one place. The console no longer computes Online/Offline itself (it used 1 hour).
+- **Decisions that differ from the item's text** (for the owner to confirm):
+  1. **Order.** Offline and Late rank above Behind, so a silent host is not reported as merely behind. The item listed Behind before Offline.
+  2. **Never connected.** The next step is `sudo systemctl enable --now quantumradar-collector.timer`, then `collector check`, not the install command. An enrolled collector already has its certificate. A fresh install command would need a new enrollment, and the console cannot know whether the files are still on the host.
+  3. **Scans dropped.** The next step is `collector check`, then `sudo systemctl start quantumradar-collector.service` to scan now, with a link to the host's scans. The console has no rescan button.
+  4. **Where the limits live.** `DefaultSpoolLimit` and `SpoolRetention` moved to `internal/contracts`, and `internal/agent` re-exports them. Importing `internal/agent` from `internal/doctor` or `internal/collectorhealth` would make an import cycle (agent's tests import httpapi, which imports doctor).
+  5. **`collector check` now sends a heartbeat** and acknowledges drops, so running it updates the console. It still changes no scans or settings.
+  6. **After a transient failure** a run tries one quiet heartbeat (one attempt, no retries, no diagnostic), so the console can show Behind. A refused collector sends none.
+  7. **Doctor** also warns for offline, late and never-connected collectors. It ignores suspended and revoked collectors, which an operator chose.
+  8. **Fixed an existing bug**: a heartbeat that named no scan cleared the collector's last scan. It is now kept.
+  9. **Filtering** runs in Go over keyset batches of 500, because the state depends on the time. The summary reads all collectors in batches.
+  10. **Migration number**: PR #61 also adds a migration 0007. Whichever merges second renumbers its own.
+- **Tests**:
+  - unit: heartbeat validation, with fuzzing (`FuzzHeartbeat`); state rule boundaries (100%); the drop log (bounds, ack, damaged-log reset, lock); failure codes; legacy fallback;
+  - integration against PostgreSQL: migration and CHECKs; storage of old and new form; 7-day drops and pruning; filter and pagination across batches (1,200 collectors); the summary; the doctor check boundaries (5d+1m warns, 4d23h does not; 214748365 bytes warns, 214748364 does not; drops at 6d warn, at 7d+1m do not);
+  - API contract: OpenAPI drift; role matrix with denied audits; `invalid_filter` and `invalid_query`; out-of-bounds heartbeats refused over mutual TLS;
+  - collector commands against a real server: `check` reports the spool and tells the server; an expired scan is reported once; a deferred heartbeat stays quiet;
+  - console: chips, sentences and next steps for every state; Copy; Reactivate with Confirm; filter from the link; Home and Fleet counts; System health links (only console routes);
+  - e2e (`e2e/tests/collector-health.spec.ts`): a real collector on the CI runner, behind a relay the test stops and starts. It goes Never connected → Behind → Healthy → Refused → (Reactivate) Healthy → Scans dropped, then System health warns and Home counts it. One screenshot per state is uploaded as the `collector-states` artifact. Late and Offline need 30 minutes or a day of silence, so they are covered by unit and integration tests only. The e2e test has one waiting scan; "3 waiting scans" is covered by the integration and console tests.
+- **Results** (local):
+  - Go, race and shuffle, 3 runs: pass;
+  - shipped code 91.28%, changed lines 93.8% (559 of 596);
+  - console statements 97.8%, branches 91.2%;
+  - golangci-lint, staticcheck, gitleaks, Semgrep, actionlint and zizmor: clean;
+  - gremlins on `internal/collectorhealth`: 2 killed, 0 lived. It reports 18 mutants "not covered", which Go's coverage counts as covered (100%); this is the same quirk as in piece 2.
+  - The e2e test needs Docker and runs in CI only.
