@@ -414,3 +414,104 @@ func TestDatabaseChecksHostContext(t *testing.T) {
 		}
 	}
 }
+
+// refuse makes the database raise on one kind of write to table, until
+// the returned function removes it.
+func (f *fixture) refuse(t *testing.T, table, event string) func() {
+	t.Helper()
+	ctx := context.Background()
+	_, err := f.pool.Exec(ctx, `CREATE OR REPLACE FUNCTION qr_test_refuse() RETURNS trigger LANGUAGE plpgsql AS
+		$$ BEGIN RAISE EXCEPTION 'refused by test'; END $$`)
+	must(t, err)
+	_, err = f.pool.Exec(ctx, `CREATE TRIGGER qr_test_refuse BEFORE `+event+` ON `+table+` FOR EACH ROW EXECUTE FUNCTION qr_test_refuse()`)
+	must(t, err)
+	return func() {
+		_, err := f.pool.Exec(ctx, `DROP TRIGGER qr_test_refuse ON `+table)
+		must(t, err)
+	}
+}
+
+// Every database refusal while ranking or recording a context is
+// reported, and leaves nothing half done.
+func TestRankingReportsDatabaseRefusals(t *testing.T) {
+	f := queryFixture(t)
+	ctx := context.Background()
+	rules := baseline(t)
+	expectFailure := func(step string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: no error", step)
+		}
+		if _, ok := inventory.AsError(err); ok {
+			t.Fatalf("%s: a database refusal reported as %v", step, err)
+		}
+	}
+
+	undo := f.refuse(t, "finding_assessment", "INSERT")
+	_, err := f.store.AssessPending(ctx, rules, 5)
+	expectFailure("storing an assessment", err)
+	undo()
+	if f.marked(t, "") != 12 {
+		t.Fatal("a failed batch ranked some findings")
+	}
+	undo = f.refuse(t, "finding", "UPDATE")
+	_, err = f.store.AssessPending(ctx, rules, 5)
+	expectFailure("clearing the mark", err)
+	undo()
+	f.rankAll(t)
+
+	undo = f.refuse(t, "asset", "UPDATE")
+	_, err = f.store.SetHostContext(ctx, admin, hostAsset, internetHost(1))
+	expectFailure("updating the asset", err)
+	undo()
+	undo = f.refuse(t, "finding", "UPDATE")
+	_, err = f.store.SetHostContext(ctx, admin, hostAsset, internetHost(1))
+	expectFailure("marking the host's findings", err)
+	_, err = f.pool.Exec(ctx, `UPDATE assessment_basis SET policy_version = '0'`)
+	must(t, err)
+	_, err = f.store.RefreshAssessmentBasis(ctx, rules)
+	expectFailure("marking every finding", err)
+	undo()
+	var revision int64
+	must(t, f.pool.QueryRow(ctx, `SELECT context_revision FROM asset WHERE id = $1`, hostAsset).Scan(&revision))
+	if revision != 0 || f.marked(t, "") != 0 {
+		t.Fatalf("a refused context change left revision %d and %d marked", revision, f.marked(t, ""))
+	}
+
+	_, err = f.pool.Exec(ctx, `ALTER TABLE assessment_basis RENAME COLUMN policy_version TO policy`)
+	must(t, err)
+	_, err = f.store.RefreshAssessmentBasis(ctx, rules)
+	expectFailure("reading the basis", err)
+	_, err = f.pool.Exec(ctx, `ALTER TABLE asset RENAME COLUMN context_revision TO revision`)
+	must(t, err)
+	_, err = f.store.SetHostContext(ctx, admin, hostAsset, internetHost(1))
+	expectFailure("reading the context", err)
+	_, err = f.pool.Exec(ctx, `ALTER TABLE asset RENAME COLUMN revision TO context_revision`)
+	must(t, err)
+
+	// Should the database's own check ever be lifted, the engine still
+	// refuses a context outside its vocabulary rather than guess.
+	_, err = f.pool.Exec(ctx, `ALTER TABLE asset DROP CONSTRAINT asset_context_sensitivity_check`)
+	must(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE asset SET context_sensitivity = 'secret' WHERE id = $1`, hostAsset)
+	must(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE finding SET needs_assessment = true WHERE asset_id = $1`, hostAsset)
+	must(t, err)
+	_, err = f.store.AssessPending(ctx, rules, inventory.MaxAssessBatch)
+	expectFailure("an unknown sensitivity", err)
+}
+
+// A stored assessment the console cannot read is an error, not a blank.
+func TestCorruptStoredAssessmentIsAnError(t *testing.T) {
+	f := queryFixture(t)
+	ctx := context.Background()
+	f.rankAll(t)
+	_, err := f.pool.Exec(ctx, `UPDATE finding_assessment SET assessment = '{"priority": 5}'`)
+	must(t, err)
+	if _, err := f.store.ListFindings(ctx, inventory.FindingQuery{Limit: 10}); err == nil {
+		t.Fatal("a corrupt assessment was listed")
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE finding_assessment SET assessment = '[]'`); err == nil {
+		t.Fatal("the database accepted an assessment that is not an object")
+	}
+}

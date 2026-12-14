@@ -35,7 +35,7 @@ CREATE TABLE finding_assessment (
     purpose_position  smallint NOT NULL CHECK (purpose_position BETWEEN 0 AND 1),
     key_bits          bigint CHECK (key_bits >= 0),
     assumed           boolean NOT NULL,
-    assessment        jsonb NOT NULL CHECK (octet_length(assessment::text) <= 32768),
+    assessment        jsonb NOT NULL CHECK (jsonb_typeof(assessment) = 'object' AND octet_length(assessment::text) <= 32768),
     artifact_kind     text NOT NULL,
     algorithm         text,
     library           text,

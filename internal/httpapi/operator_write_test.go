@@ -389,6 +389,7 @@ func TestOperatorSetsHostContext(t *testing.T) {
 		expectError(t, e.json(t, "operator", http.MethodPut, path, bad), http.StatusBadRequest, "invalid_request")
 	}
 	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/not-a-uuid/context", body), http.StatusBadRequest, "invalid_request")
+	expectError(t, e.do(t, "operator", http.MethodPut, path, "text/plain", body), http.StatusBadRequest, "unsupported_media_type")
 
 	// Null years is "unknown"; the next revision may say so.
 	next := `{"revision":2,"sensitivity":"unknown","confidentialityYears":null,"exposure":"unknown","criticality":"unknown"}`

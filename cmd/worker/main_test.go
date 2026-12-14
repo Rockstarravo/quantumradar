@@ -161,3 +161,42 @@ func TestWorkerRanksFindingsAndLogsFailures(t *testing.T) {
 		t.Fatalf("log %q", logs.String())
 	}
 }
+
+func TestMaintenanceLogsCountsAndFailures(t *testing.T) {
+	pool := pgtest.New(t)
+	ctx := context.Background()
+	store := inventory.New(pool, nil, nil)
+	admin := inventory.Principal{Kind: "local_admin", ID: "test"}
+	const asset, scope = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000001"
+	if err := store.PutAsset(ctx, admin, asset, inventory.AssetInput{Kind: "host", Namespace: "site", ExternalIdentity: "h", DisplayHandle: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutScope(ctx, admin, asset, scope, inventory.ScopeInput{Revision: 1, SelectorHandles: []string{"root"}, Detectors: []string{"x509"}, FreshnessHours: 1, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO artifact (id, asset_id, kind, stable_locator, created_at)
+		VALUES ('cccccccc-0000-4000-8000-000000000001', $1, 'certificate', 'x', now())`, asset); err != nil {
+		t.Fatal(err)
+	}
+	// Seen two hours ago, in a scope fresh for one hour.
+	if _, err := pool.Exec(ctx, `INSERT INTO finding (asset_id, scope_id, fingerprint, artifact_id, detector, evidence_type, fact_digest,
+			status, first_seen, last_seen, last_generation, last_revision, updated_generation)
+		VALUES ($1, $2, sha256('a'::bytea), 'cccccccc-0000-4000-8000-000000000001', 'x509', 'certificate', sha256('f'::bytea),
+			'new', now() - interval '2 hours', now() - interval '2 hours', 1, 1, 1)`, asset, scope); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	maintain(ctx, store, logger)
+	if !strings.Contains(logs.String(), "marked findings stale") {
+		t.Fatalf("log %q", logs.String())
+	}
+
+	// With the database gone, both steps say so, without detail.
+	logs.Reset()
+	pool.Close()
+	maintain(ctx, store, logger)
+	if !strings.Contains(logs.String(), "expire open scans failed") || !strings.Contains(logs.String(), "mark stale findings failed") {
+		t.Fatalf("log %q", logs.String())
+	}
+}
