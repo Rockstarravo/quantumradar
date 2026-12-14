@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector } from "../api";
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
@@ -11,6 +11,7 @@ import { AddHost, freshnessChoices } from "./AddHost";
 import { Enrollment } from "./Enrollment";
 import { NextStep } from "./HomeView";
 import { Confirm } from "../Confirm";
+import { contextSummary, reachChoices, reachLabel, scaleChoices, scaleLabel } from "../priority";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
@@ -76,6 +77,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
                   <th scope="col">Status</th>
                   <th scope="col">Scopes</th>
                   <th scope="col">Collectors</th>
+                  <th scope="col">For ranking</th>
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
                   </th>
@@ -103,6 +105,9 @@ export function FleetView({ add = false }: { add?: boolean }) {
                     </td>
                     <td data-label="Collectors">
                       <CollectorList asset={a} />
+                    </td>
+                    <td data-label="For ranking">
+                      <span className={a.context.revision === 0 ? "muted" : undefined}>{contextSummary(a.context)}</span>
                     </td>
                     <td className="row-actions">
                       <button type="button" onClick={() => setSelected(a)} aria-label={`Manage ${a.displayHandle}`}>
@@ -263,10 +268,134 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
       }
       onClose={onClose}
     >
+      <HostForm asset={asset} onChanged={onChanged} />
       <ScopeForm asset={asset} onChanged={onChanged} />
       <Assignments asset={asset} onChanged={onChanged} />
       <Enrollment assetId={asset.id} onEnrolled={onChanged} />
     </Drawer>
+  );
+}
+
+// HostForm records what an operator knows about a host, which the ranking
+// uses in place of its defaults. Each save is the next revision; if another
+// operator saved in between, the server refuses and the list reloads.
+function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
+  const c = asset.context;
+  const [sensitivity, setSensitivity] = useState(c.sensitivity);
+  const [exposure, setExposure] = useState(c.exposure);
+  const [criticality, setCriticality] = useState(c.criticality);
+  const [years, setYears] = useState(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
+  const [tried, setTried] = useState(false);
+  const [outcome, run] = useAction();
+  const y = years.trim();
+  const badYears = y !== "" && !(/^\d{1,3}$/.test(y) && Number(y) <= 200);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (badYears) return;
+    await run(async () =>
+      saved(
+        await api.describeHost(asset.id, {
+          revision: c.revision + 1,
+          sensitivity,
+          confidentialityYears: y === "" ? null : Number(y),
+          exposure,
+          criticality,
+        }),
+      ),
+    );
+    // A refusal may mean another operator saved first: reload to show it.
+    onChanged();
+  };
+  return (
+    <section aria-labelledby="host-form-title">
+      <h3 id="host-form-title">Describe for ranking</h3>
+      <p className="muted">
+        Findings are ranked by what you say here. Anything left as not known uses the default: the internet can reach the host, and its data must stay
+        secret for 2 years. Findings that rest on a default are marked assumed.
+      </p>
+      <form className="grid" onSubmit={submit} noValidate>
+        <Choice
+          label="Reachable from"
+          value={exposure}
+          set={setExposure}
+          choices={reachChoices}
+          text={reachLabel}
+          hint="Can the internet reach this host?"
+        />
+        <Choice
+          label="Criticality"
+          value={criticality}
+          set={setCriticality}
+          choices={scaleChoices}
+          text={scaleLabel}
+          hint="How much would it matter if this host were compromised?"
+        />
+        <Choice
+          label="Sensitivity"
+          value={sensitivity}
+          set={setSensitivity}
+          choices={scaleChoices}
+          text={scaleLabel}
+          hint="How sensitive is the data it handles?"
+        />
+        <Field
+          label="Years the data must stay secret"
+          value={years}
+          onChange={setYears}
+          invalid={tried && badYears}
+          hint="A whole number from 0 to 200. Leave empty if not known. 5 or more ranks its key exchange High."
+        />
+        <div>
+          <button type="submit" disabled={outcome.busy}>
+            Save description
+          </button>
+        </div>
+      </form>
+      {tried && badYears && (
+        <p className="error" role="alert">
+          The years must be a whole number from 0 to 200, or empty.
+        </p>
+      )}
+      <OutcomeLine outcome={outcome} />
+    </section>
+  );
+}
+
+// Choice is a labelled select with a hint.
+function Choice({
+  label,
+  value,
+  set,
+  choices,
+  text,
+  hint,
+}: {
+  label: string;
+  value: string;
+  set: (v: string) => void;
+  choices: readonly string[];
+  text: (v: string) => string;
+  hint: string;
+}) {
+  const id = useId();
+  // A value this console does not offer stays selectable, so saving never
+  // changes it silently.
+  const all = choices.includes(value) ? choices : [...choices, value];
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(e) => set(e.target.value)} aria-describedby={`${id}-hint`}>
+        {all.map((v) => (
+          <option key={v} value={v}>
+            {text(v)}
+          </option>
+        ))}
+      </select>
+      <small id={`${id}-hint`} className="muted">
+        {hint}
+      </small>
+    </div>
   );
 }
 
