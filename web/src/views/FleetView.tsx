@@ -9,7 +9,7 @@ import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
 import { AddHost, freshnessChoices } from "./AddHost";
 import { Enrollment } from "./Enrollment";
-import { NextStep } from "./HomeView";
+import { AttentionCount, NextStep } from "./HomeView";
 import { Confirm } from "../Confirm";
 
 // FleetView lists assets with their scopes and assigned collectors, and
@@ -39,10 +39,13 @@ export function FleetView({ add = false }: { add?: boolean }) {
   // The panel shows the asset as the list last loaded it, in the same
   // render, so a save never uses a revision the list has already replaced.
   const managed = selected && load.state === "ok" ? (load.value.items.find((a) => a.id === selected.id) ?? selected) : selected;
+  // The count is a hint: if it cannot be read, the page goes on without it.
+  const [summary] = useLoad(() => api.collectorSummary(), "collector-summary");
 
   return (
     <section aria-labelledby="fleet-title">
       <h1 id="fleet-title">Fleet</h1>
+      <AttentionCount summary={summary.state === "ok" ? summary.value : null} />
       {adding ? (
         <AddHost onChanged={retry} onClose={closeWizard} />
       ) : (

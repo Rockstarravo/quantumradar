@@ -653,6 +653,39 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+      - name: state
+        in: query
+        description: >-
+          Only collectors in these states: a comma-separated list of states, or `attention` for every state but
+          `healthy`. Anything else is refused with `invalid_filter`.
+        schema:
+          type: string
+          maxLength: 200
+          example: behind,dropping
+  /v1/collectors/summary:
+    get:
+      operationId: summarizeCollectors
+      summary: How many collectors are in each state, and how many need attention
+      security:
+      - operatorOIDC: []
+      x-minimum-role: operator
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectorSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/assets:
     get:
       operationId: listAssets
@@ -1612,6 +1645,44 @@ components:
           oneOf:
           - *id001
           - type: 'null'
+        scansWaiting:
+          description: Finished scans waiting on the host to be sent. Optional, as are the three fields after it, so an older collector's heartbeat stays valid.
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 1000000
+          - type: 'null'
+        oldestWaitingAt:
+          description: When the oldest waiting scan was saved. Only with at least one scan waiting.
+          oneOf:
+          - *id003
+          - type: 'null'
+        scansDropped:
+          description: Scans the host removed unsent since its last accepted heartbeat, with the reasons of the first 20.
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required: [count, reasons]
+            properties:
+              count:
+                type: integer
+                minimum: 0
+                maximum: 1000000
+              reasons:
+                description: No more reasons than count.
+                type: array
+                maxItems: 20
+                items: &dropReason
+                  type: string
+                  enum: [expired, damaged, refused]
+          - type: 'null'
+        lastError:
+          description: Why the collector's last run could not deliver.
+          oneOf:
+          - &heartbeatError
+            type: string
+            enum: [rejected, server_untrusted, server_refused, unavailable, stopped, spool_full, failed]
+          - type: 'null'
     Plan:
       type: object
       additionalProperties: false
@@ -1983,6 +2054,12 @@ components:
       - lastScanId
       - assets
       - assetsTruncated
+      - state
+      - spoolBytes
+      - scansWaiting
+      - oldestWaitingAt
+      - lastError
+      - scansDropped
       properties:
         id: *id001
         status:
@@ -2021,6 +2098,68 @@ components:
                 - type: 'null'
         assetsTruncated:
           type: boolean
+        state: &collectorState
+          description: >-
+            The collector's state, worst first: refused (suspended, revoked, or refused by the server), dropping (scans
+            removed unsent in the last 7 days), offline (no heartbeat for 24 hours), late (none for 30 minutes, two missed
+            runs at the default interval), behind (scans waiting), never_connected, healthy. A newer server may add states.
+          type: string
+          enum: [refused, dropping, offline, late, behind, never_connected, healthy]
+        spoolBytes:
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        scansWaiting:
+          description: Scans waiting on the host, as its last heartbeat said; null when that came from a collector too old to say.
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        oldestWaitingAt:
+          oneOf:
+          - *id003
+          - type: 'null'
+        lastError:
+          oneOf:
+          - *heartbeatError
+          - type: 'null'
+        scansDropped:
+          description: Scans the host reported removing unsent in the last 7 days. dropped may exceed the sum of the reasons, since a heartbeat lists at most 20.
+          type: object
+          additionalProperties: false
+          required: [dropped, expired, damaged, refused]
+          properties:
+            dropped:
+              type: integer
+              minimum: 0
+            expired:
+              type: integer
+              minimum: 0
+            damaged:
+              type: integer
+              minimum: 0
+            refused:
+              type: integer
+              minimum: 0
+    CollectorSummary:
+      type: object
+      additionalProperties: false
+      required: [byState, attention, total]
+      properties:
+        byState:
+          description: Collectors in each state; every state this server knows is listed.
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        attention:
+          description: Collectors in any state but healthy.
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
     Finding:
       type: object
       additionalProperties: false

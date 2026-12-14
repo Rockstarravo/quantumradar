@@ -78,7 +78,7 @@ func TestLostDatabaseIsNeverReportedAsAnAnswer(t *testing.T) {
 			_, err := f.store.UnassignCollector(ctx, admin, collectorID, hostAsset)
 			return err
 		},
-		"ListCollectors":    func() error { _, err := f.store.ListCollectors(ctx, "", 10); return err },
+		"ListCollectors":    func() error { _, err := f.store.ListCollectors(ctx, "", 10, nil); return err },
 		"ListAssets":        func() error { _, err := f.store.ListAssets(ctx, "", 10); return err },
 		"ListPlans":         func() error { _, err := f.store.ListPlans(ctx, collectorID); return err },
 		"RetryProjection":   func() error { return f.store.RetryProjection(ctx, admin, scanID) },

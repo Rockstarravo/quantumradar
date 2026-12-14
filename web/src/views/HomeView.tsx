@@ -1,4 +1,4 @@
-import { api, roleRank, type Asset, type Collector, type Coverage, type Finding, type Page, type Role } from "../api";
+import { api, roleRank, type Asset, type Collector, type CollectorSummary, type Coverage, type Finding, type Page, type Role } from "../api";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
 
@@ -9,6 +9,8 @@ export interface Progress {
   findings: Page<Finding>;
   assets: Page<Asset> | null;
   collectors: Page<Collector> | null;
+  // How many collectors need attention, for operators.
+  summary?: CollectorSummary | null;
 }
 
 export interface Step {
@@ -81,13 +83,15 @@ export function steps(p: Progress): Step[] {
 
 async function loadProgress(role: Role): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
-  const [coverage, findings, assets, collectors] = await Promise.all([
+  const [coverage, findings, assets, collectors, summary] = await Promise.all([
     api.coverage(),
     api.findings(),
     operator ? api.assets() : Promise.resolve(null),
     operator ? api.collectors() : Promise.resolve(null),
+    // The count is a hint: without it the checklist still shows.
+    operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
   ]);
-  return { coverage, findings, assets, collectors };
+  return { coverage, findings, assets, collectors, summary };
 }
 
 export function HomeView({ role }: { role: Role }) {
@@ -96,7 +100,12 @@ export function HomeView({ role }: { role: Role }) {
     <section aria-labelledby="home-title">
       <h1 id="home-title">Home</h1>
       <Status load={load} retry={retry} />
-      {load.state === "ok" && <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />}
+      {load.state === "ok" && (
+        <>
+          <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />
+          <AttentionCount summary={load.value.summary ?? null} />
+        </>
+      )}
     </section>
   );
 }
@@ -172,5 +181,20 @@ export function NextStep({ message, action, href, onClick }: { message: string; 
         </a>
       )}
     </div>
+  );
+}
+
+// AttentionCount says how many collectors need attention, linking to the
+// Collectors page filtered to them, or nothing when none do.
+export function AttentionCount({ summary }: { summary: CollectorSummary | null }) {
+  if (!summary || summary.attention === 0) return null;
+  const n = summary.attention;
+  return (
+    <p className="attention" role="status">
+      <strong>
+        {n} {n === 1 ? "collector needs" : "collectors need"} attention.
+      </strong>{" "}
+      <a href="#/collectors?state=attention">Open Collectors</a>
+    </p>
   );
 }

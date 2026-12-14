@@ -63,11 +63,74 @@ type Certificate struct {
 }
 
 // Heartbeat reports collector health. It never implies scan success.
+//
+// The last four fields say what is stuck on the host. They are optional,
+// so a heartbeat from an older collector stays valid, and they hold counts,
+// times and fixed codes only: never a path, a file name or server text.
 type Heartbeat struct {
 	Version      string   `json:"version"`
 	Capabilities []string `json:"capabilities"`
 	SpoolBytes   int64    `json:"spoolBytes"`
 	LastScanID   *string  `json:"lastScanId"`
+	// ScansWaiting is how many finished scans wait on the host to be sent.
+	ScansWaiting *int64 `json:"scansWaiting,omitempty"`
+	// OldestWaitingAt is when the oldest of them was saved; null when none
+	// waits or none has a readable time.
+	OldestWaitingAt *string `json:"oldestWaitingAt,omitempty"`
+	// ScansDropped counts the scans the host removed unsent since its last
+	// accepted heartbeat, with the reasons of the first MaxDroppedListed.
+	ScansDropped *DroppedScans `json:"scansDropped,omitempty"`
+	// LastError is the run's delivery failure, one of HeartbeatErrors.
+	LastError *string `json:"lastError,omitempty"`
+}
+
+// DroppedScans is a count of scans removed unsent and why, for the first
+// MaxDroppedListed of them.
+type DroppedScans struct {
+	Count   int64    `json:"count"`
+	Reasons []string `json:"reasons"`
+}
+
+// The collector's spool limits. internal/agent keeps its scans within
+// them; they are defined here, beside the protocol, so that the server's
+// health checks can warn before a collector reaches them without
+// importing the collector's package.
+const (
+	// DefaultSpoolLimit is the bytes a collector keeps for delivery unless
+	// it is installed with another limit.
+	DefaultSpoolLimit = 256 << 20
+	// SpoolRetention is how long a collector keeps an undelivered scan.
+	SpoolRetention = 7 * 24 * time.Hour
+)
+
+// Heartbeat bounds.
+const (
+	MaxScansWaiting  = 1_000_000
+	MaxScansDropped  = 1_000_000
+	MaxDroppedListed = 20
+)
+
+// Why a host removed a scan unsent: it outlived the spool's retention, its
+// files were damaged, or the server refused it for good.
+const (
+	DropExpired = "expired"
+	DropDamaged = "damaged"
+	DropRefused = "refused"
+)
+
+// DropReasons are the reasons a heartbeat may give.
+var DropReasons = []string{DropExpired, DropDamaged, DropRefused}
+
+// HeartbeatErrors are the codes a heartbeat's lastError may hold: the
+// collector's own words for why a run could not deliver.
+var HeartbeatErrors = []string{
+	"rejected",         // the server refused the collector (401 or 403)
+	"server_untrusted", // the server's certificate is not trusted by the CA bundle
+	"server_refused",   // the server gave a final answer other than a refusal
+	"unavailable",      // the server stayed unreachable through the retries
+	"stopped",          // the run ended before the server confirmed
+	"spool_full",       // a scan did not fit in the spool and was not taken
+	"failed",           // anything else
 }
 
 // ScanStart opens a scan for one authorized asset scope revision.
@@ -186,7 +249,34 @@ func DecodeHeartbeat(data []byte) (Heartbeat, Decoded, error) {
 	if v.LastScanID != nil && !ValidUUID(*v.LastScanID) {
 		return v, d, invalid("heartbeat scan identifier out of bounds")
 	}
+	if !validBacklog(v) {
+		return v, d, invalid("heartbeat backlog out of bounds")
+	}
 	return v, d, nil
+}
+
+// validBacklog checks the optional fields that say what is stuck.
+func validBacklog(v Heartbeat) bool {
+	if !optionalRange(v.ScansWaiting, MaxScansWaiting) {
+		return false
+	}
+	if v.OldestWaitingAt != nil {
+		// A time needs a scan for it to belong to.
+		if _, ok := validTime(*v.OldestWaitingAt); !ok || v.ScansWaiting == nil || *v.ScansWaiting == 0 {
+			return false
+		}
+	}
+	if dr := v.ScansDropped; dr != nil {
+		if !upTo(dr.Count, MaxScansDropped) || dr.Reasons == nil || len(dr.Reasons) > MaxDroppedListed || int64(len(dr.Reasons)) > dr.Count {
+			return false
+		}
+		for _, r := range dr.Reasons {
+			if !slices.Contains(DropReasons, r) {
+				return false
+			}
+		}
+	}
+	return v.LastError == nil || slices.Contains(HeartbeatErrors, *v.LastError)
 }
 
 // DecodeScanStart strictly decodes and validates a scan start.

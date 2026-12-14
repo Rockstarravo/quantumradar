@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Rockstarravo/quantumradar/internal/collectorhealth"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 )
@@ -407,9 +408,57 @@ func (s *Store) Heartbeat(ctx context.Context, collectorID string, body []byte) 
 			return contracts.Ack{}, fail(KindUnprocessable, "scan_not_owned")
 		}
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE collector SET version = $2, capabilities = $3, spool_bytes = $4, last_heartbeat = $5, last_scan_id = $6
-		WHERE id = $1`, collectorID, hb.Version, hb.Capabilities, hb.SpoolBytes, s.now(), hb.LastScanID)
+	now := s.now()
+	oldest := oldestWaiting(hb, now)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A heartbeat without the backlog fields, from an older collector,
+		// leaves them unknown rather than keeping an earlier report.
+		// A heartbeat names a scan only when its run delivered one; one
+		// that names none keeps the last scan known.
+		if _, err := tx.Exec(ctx, `UPDATE collector SET version = $2, capabilities = $3, spool_bytes = $4, last_heartbeat = $5,
+			last_scan_id = coalesce($6, last_scan_id), scans_waiting = $7, oldest_waiting_at = $8, last_error = $9
+			WHERE id = $1`, collectorID, hb.Version, hb.Capabilities, hb.SpoolBytes, now, hb.LastScanID,
+			hb.ScansWaiting, oldest, hb.LastError); err != nil {
+			return err
+		}
+		return recordDrops(ctx, tx, collectorID, hb.ScansDropped, now)
+	})
 	return contracts.Ack{ResourceID: collectorID}, err
+}
+
+// oldestWaiting is when the host's oldest waiting scan was saved. A time
+// ahead of the server's, from a host whose clock runs fast, is taken as
+// now, so the scan never reads as waiting for a negative time.
+func oldestWaiting(hb contracts.Heartbeat, now time.Time) *time.Time {
+	if hb.OldestWaitingAt == nil {
+		return nil
+	}
+	// DecodeHeartbeat has parsed it the same way.
+	t, _ := time.Parse(time.RFC3339Nano, *hb.OldestWaitingAt)
+	if t.After(now) {
+		t = now
+	}
+	return &t
+}
+
+// recordDrops keeps the scans a heartbeat reports dropped, by reason, and
+// forgets the collector's reports older than the window they are shown for.
+func recordDrops(ctx context.Context, tx pgx.Tx, collectorID string, dr *contracts.DroppedScans, now time.Time) error {
+	if dr == nil || dr.Count == 0 {
+		return nil
+	}
+	by := map[string]int{}
+	for _, r := range dr.Reasons {
+		by[r]++
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO collector_drop (collector_id, reported_at, dropped, expired, damaged, refused)
+		VALUES ($1, $2, $3, $4, $5, $6)`, collectorID, now, dr.Count, by[contracts.DropExpired], by[contracts.DropDamaged],
+		by[contracts.DropRefused]); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM collector_drop WHERE collector_id = $1 AND reported_at <= $2`,
+		collectorID, now.Add(-collectorhealth.DropWindow))
+	return err
 }
 
 // ---------------------------------------------------------------------------
