@@ -1767,6 +1767,18 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - gremlins also reports 4 mutants "not covered" in `compareBits`, which Go's coverage counts as covered; the sort tests exercise every branch;
   - `internal/assessment` is added to the weekly mutation workflow.
 
+## Owner answers after piece 2
+
+- **3DES stays `deprecated`** (owner, 2026-12-14). SP 800-131A Rev. 2 says three-key TDEA encryption is "Disallowed after 2023". The owner keeps `deprecated` because "broken" would suggest a different meaning. The priority is High either way (policy rule 1). No rule changes.
+- **US federal deadlines** (owner, 2026-12-14): shown on each finding, never used to rank. Built in piece 2.
+- **NIST only** (owner, 2026-12-14): rules keep citing NIST alone, and NIST's "not approved" is the stated basis for MD5. RFC 6151 (MD5) and RFC 7465 (RC4) are listed in RULE_SOURCES.md as further reading, not citations. They are named by title only, because rfc-editor.org is not reachable from this environment, so their text was not checked.
+- **Piece 2's four added decisions are approved** (owner, 2026-12-14):
+  - vulnerable uses for other purposes rank Medium;
+  - invalid context is refused;
+  - sensitivity is recorded but not yet used;
+  - each lookup names its ruleset.
+- **Standing direction** (owner, 2026-12-14): Claude may apply its own recommendations without waiting for the owner, whether or not the owner is present. Each is recorded here so the owner can review or reverse it. This does not cover approving or merging pull requests, which stay with the owner.
+
 ## M4 piece 3a: priorities in the database and the API
 
 - **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.

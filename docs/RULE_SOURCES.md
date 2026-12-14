@@ -35,4 +35,8 @@ Some ratings rest on facts NIST does not state, because the rules cite NIST only
 
 - **ChaCha20 and ChaCha20-Poly1305** appear in none of the publications above. They are rated "resistant under current standards, not covered by NIST" (reason `not_covered_by_nist`), on IR 8547's general statement about symmetric primitives with at least 128 bits of security.
 - **RC2 and RC4** appear in none of them either. They are rated broken because NIST never approved them and their weaknesses are well known; no NIST text says "broken".
-- **MD5** is rated broken. NIST says only that it is not approved.
+  - Further reading on RC4: RFC 7465, *Prohibiting RC4 Cipher Suites*, which removes RC4 from TLS.
+- **MD5** is rated broken. NIST says only that it is **not approved** (SP 800-52 Rev. 2).
+  - Further reading: RFC 6151, *Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms*.
+
+The rules cite NIST only, and NIST is the authority for every rating. The RFCs are pointers for readers, not citations. They are named by number and title only, without quotes, because rfc-editor.org could not be reached when this list was written.
