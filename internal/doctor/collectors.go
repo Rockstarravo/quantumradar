@@ -17,7 +17,7 @@ import (
 // default limit, past which the collector stops taking new scans.
 const (
 	spoolExpiryWarning = contracts.SpoolRetention - 48*time.Hour
-	spoolWarning  = contracts.DefaultSpoolLimit * 8 / 10
+	spoolWarning       = contracts.DefaultSpoolLimit * 8 / 10
 	// namesListed is how many hosts a warning names.
 	namesListed = 5
 )
