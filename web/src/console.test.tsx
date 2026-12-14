@@ -13,7 +13,9 @@ import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
 import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
-import { capabilityLabel, connection, onlineWithinMs } from "./views/CollectorsView";
+import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
+import { checkLink } from "./views/HealthView";
+import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
 import { Status, relativeTime } from "./Status";
 import { ToastProvider, toastMs, useToast } from "./Toast";
 import { Drawer } from "./Drawer";
@@ -28,6 +30,16 @@ let requests: { url: string; init: RequestInit | undefined }[];
 function json(status: number, body: unknown): Reply {
   return { status, body };
 }
+
+// healthy is what a collector with nothing stuck reports.
+const healthy = {
+  state: "healthy",
+  spoolBytes: 0,
+  scansWaiting: 0,
+  oldestWaitingAt: null,
+  lastError: null,
+  scansDropped: { dropped: 0, expired: 0, damaged: 0, refused: 0 },
+};
 
 beforeEach(() => {
   replies = {};
@@ -325,6 +337,7 @@ group("console", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
       ],
       nextCursor: null,
@@ -786,6 +799,7 @@ group("fleet", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
         {
           id: "eeeeeeee-0000-4000-8000-000000000001",
@@ -796,6 +810,7 @@ group("fleet", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
         {
           id: "eeeeeeee-0000-4000-8000-000000000002",
@@ -806,6 +821,7 @@ group("fleet", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
       ],
       nextCursor: null,
@@ -956,8 +972,19 @@ group("fleet", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
-        { id: revoked, status: "revoked", heartbeat: null, version: "0.3.0", capabilities: [], lastScanId: null, assets: [], assetsTruncated: false },
+        {
+          id: revoked,
+          status: "revoked",
+          heartbeat: null,
+          version: "0.3.0",
+          capabilities: [],
+          lastScanId: null,
+          assets: [],
+          assetsTruncated: false,
+          ...healthy,
+        },
       ],
       nextCursor: null,
     });
@@ -1206,6 +1233,7 @@ group("home", () => {
     lastScanId: null,
     assets: [],
     assetsTruncated: false,
+    ...healthy,
   };
   const progress = (p: Partial<Progress>): Progress => ({ coverage: zero, findings: none, assets: none, collectors: none, ...p });
   const doneKeys = (p: Progress) =>
@@ -1743,7 +1771,7 @@ group("live views", () => {
     expect(listHash({ assetId: host, state: "expired" })).toBe(`#/scan?assetId=${host}&state=expired`);
   });
 
-  it("tells times relative to now, and collectors online from their heartbeat", () => {
+  it("tells times relative to now", () => {
     expect(relativeTime("2026-12-12T11:59:30Z", now)).toBe("just now");
     expect(relativeTime("2026-12-12T11:59:15Z", now)).toBe("1 minute ago");
     expect(relativeTime("2026-12-12T11:15:00Z", now)).toBe("45 minutes ago");
@@ -1753,10 +1781,6 @@ group("live views", () => {
     expect(relativeTime("2026-12-10T12:00:00Z", now)).toBe("2 days ago");
     expect(relativeTime("2026-12-12T14:00:00Z", now)).toBe("in 2 hours");
     expect(relativeTime("not a time", now)).toBe("not a time");
-    expect(connection(null, now)).toBe("never");
-    expect(connection(new Date(now - onlineWithinMs).toISOString(), now)).toBe("online");
-    expect(connection(new Date(now - onlineWithinMs - 1000).toISOString(), now)).toBe("offline");
-    expect(connection("garbage", now)).toBe("offline");
   });
 
   it("never lets a late background answer replace a newer read", async () => {
@@ -1968,6 +1992,7 @@ group("live views", () => {
             { assetId: "22222222-2222-4222-8222-222222222222", name: "db-01", expiresAt: "2026-12-12T14:00:00Z" },
           ],
           assetsTruncated: true,
+          ...healthy,
         },
         {
           id: "aaaaaaaa-0000-4000-8000-000000000002",
@@ -1978,6 +2003,7 @@ group("live views", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
       ],
       nextCursor: null,
@@ -2009,8 +2035,8 @@ group("live views", () => {
     expect(capabilityLabel("x509-certificate:1")).toBe("Certificates");
   });
 
-  it("shows collectors online or offline, and refreshes them in the background", async () => {
-    const collector = (id: string, heartbeat: string | null) => ({
+  it("shows each collector's state from the server, and refreshes them in the background", async () => {
+    const collector = (id: string, heartbeat: string | null, state: string) => ({
       id,
       status: "active",
       heartbeat,
@@ -2019,30 +2045,37 @@ group("live views", () => {
       lastScanId: null,
       assets: [],
       assetsTruncated: false,
+      ...healthy,
+      state,
     });
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
-    replies["/v1/collectors"] = json(200, {
-      items: [
-        collector("aaaaaaaa-0000-4000-8000-000000000001", "2026-12-12T11:50:00Z"),
-        collector("aaaaaaaa-0000-4000-8000-000000000002", "2026-12-12T08:00:00Z"),
-        collector("aaaaaaaa-0000-4000-8000-000000000003", null),
-      ],
-      nextCursor: null,
-    });
+    let late = false;
+    replies["/v1/collectors"] = () =>
+      json(200, {
+        items: [
+          collector("aaaaaaaa-0000-4000-8000-000000000001", "2026-12-12T11:50:00Z", late ? "late" : "healthy"),
+          collector("aaaaaaaa-0000-4000-8000-000000000002", "2026-12-11T08:00:00Z", "offline"),
+          collector("aaaaaaaa-0000-4000-8000-000000000003", null, "never_connected"),
+          collector("aaaaaaaa-0000-4000-8000-000000000004", null, "sleeping"),
+        ],
+        nextCursor: null,
+      });
     window.location.hash = "#/collectors";
     render(<App />);
     await tick(0);
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-    expect(rows.map((r) => r.querySelector(".chip")?.textContent)).toEqual(["Online", "Offline", "Never connected"]);
+    // The server's rule decides; an unknown state is shown as it is.
+    expect(rows.map((r) => r.querySelector(".chip")?.textContent)).toEqual(["Healthy", "Offline", "Never connected", "sleeping"]);
+    expect(rows.map((r) => r.querySelector(".chip")?.className)).toEqual(["chip chip-ok", "chip chip-bad", "chip chip-muted", "chip chip-muted"]);
     expect(within(rows[0]!).getByText("10 minutes ago")).toBeTruthy();
-    expect(within(rows[1]!).getByText("4 hours ago").getAttribute("title")).toBeTruthy();
-    // An hour later, without a new heartbeat, the first one is offline.
-    await tick(onlineWithinMs);
+    expect(within(rows[1]!).getByText("yesterday").getAttribute("title")).toBeTruthy();
+    // The next refresh shows what the server now says, read in the background.
+    late = true;
+    await tick(refreshMs);
     expect(reads("/v1/collectors").length).toBeGreaterThan(1);
     expect(reads("/v1/collectors").slice(1).every(background)).toBe(true);
     const later = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-    expect(later[0]!.querySelector(".chip")?.textContent).toBe("Offline");
-    expect(within(later[0]!).getByText("1 hour ago")).toBeTruthy();
+    expect(later[0]!.querySelector(".chip")?.textContent).toBe("Late");
   });
 });
 
@@ -2174,6 +2207,7 @@ group("feedback", () => {
           lastScanId: null,
           assets: [],
           assetsTruncated: false,
+          ...healthy,
         },
       ],
       nextCursor: null,
@@ -2245,5 +2279,320 @@ group("System health", () => {
     render(<App />);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+group("collector health", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const ago = (t: string) => relativeTime(t, now);
+  const facts = (over: Partial<CollectorFacts>): CollectorFacts => ({
+    state: "healthy",
+    status: "active",
+    heartbeat: "2026-12-12T11:50:00Z",
+    scansWaiting: 0,
+    oldestWaitingAt: null,
+    lastError: null,
+    scansDropped: { dropped: 0, expired: 0, damaged: 0, refused: 0 },
+    hostHref: null,
+    ...over,
+  });
+  const hours = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const check = "sudo sh collector-install.sh --check";
+
+  it("says what is wrong, what is being done and what to do, for every state", () => {
+    const suspended = collectorAdvice(facts({ state: "refused", status: "suspended" }), now, ago);
+    expect(suspended.problem).toBe("This collector is suspended, so the server refuses its scans.");
+    expect(suspended.steps).toEqual([{ kind: "reactivate", text: "Let it send scans again:" }]);
+    const revoked = collectorAdvice(facts({ state: "refused", status: "revoked" }), now, ago);
+    expect(revoked.problem).toBe("This collector is revoked and can never send scans again.");
+    expect(revoked.steps).toEqual([{ kind: "link", text: "Enroll the host again with a new collector:", href: "#/fleet/add", action: "Add a host" }]);
+    const rejected = collectorAdvice(facts({ state: "refused", lastError: "rejected" }), now, ago);
+    expect(rejected.problem).toMatch(/refused this collector's certificate/);
+    expect(rejected.steps[0]).toMatchObject({ kind: "link", href: "#/fleet/add" });
+
+    const dropping = collectorAdvice(
+      facts({ state: "dropping", scansDropped: { dropped: 3, expired: 2, damaged: 0, refused: 1 }, hostHref: "#/scan?assetId=a" }),
+      now,
+      ago,
+    );
+    expect(dropping.problem).toBe("3 scans from this host were dropped, so its findings may be out of date.");
+    expect(dropping.doing).toBe(
+      "It keeps scanning on its timer. Why they were dropped: 2 too old to send (scans wait at most 7 days), 1 refused by the server.",
+    );
+    expect(dropping.steps).toEqual([
+      { kind: "command", text: "Check the collector on the host:", command: check },
+      { kind: "command", text: "Then scan again now:", command: "sudo systemctl start quantumradar-collector.service" },
+      { kind: "link", text: "See the new scan arrive:", href: "#/scan?assetId=a", action: "Open the host's scans" },
+    ]);
+    const one = collectorAdvice(facts({ state: "dropping", scansDropped: { dropped: 1, expired: 0, damaged: 1, refused: 0 } }), now, ago);
+    expect(one.problem).toBe("1 scan from this host was dropped, so its findings may be out of date.");
+    expect(one.steps).toHaveLength(2);
+
+    const offline = collectorAdvice(facts({ state: "offline", heartbeat: hours(30) }), now, ago);
+    expect(offline.problem).toBe("Last heard from yesterday.");
+    expect(offline.steps.map((s) => (s.kind === "command" ? s.command : ""))).toEqual([check, "systemctl status quantumradar-collector"]);
+    expect(collectorAdvice(facts({ state: "offline", heartbeat: null }), now, ago).problem).toBe("Not heard from.");
+
+    const late = collectorAdvice(facts({ state: "late", heartbeat: hours(1) }), now, ago);
+    expect(late.problem).toBe("It missed its last two runs; last heard from 1 hour ago.");
+    expect(collectorAdvice(facts({ state: "late", heartbeat: null }), now, ago).problem).toMatch(/last heard from never/);
+
+    const behind = collectorAdvice(facts({ state: "behind", scansWaiting: 3, oldestWaitingAt: hours(2) }), now, ago);
+    expect(behind.problem).toBe("3 scans are waiting to send, the oldest from 2 hours ago.");
+    expect(behind.doing).toBe("It resends them on every run.");
+    // Under a day old, there is nothing to do yet; over a day, check.
+    expect(behind.steps).toEqual([]);
+    expect(collectorAdvice(facts({ state: "behind", scansWaiting: 1, oldestWaitingAt: hours(24) }), now, ago).steps).toEqual([]);
+    const old = collectorAdvice(facts({ state: "behind", scansWaiting: 1, oldestWaitingAt: hours(24.01) }), now, ago);
+    expect(old.problem).toBe("1 scan is waiting to send, the oldest from yesterday.");
+    expect(old.steps).toEqual([{ kind: "command", text: "Check the collector on the host:", command: check }]);
+    expect(collectorAdvice(facts({ state: "behind", scansWaiting: 2 }), now, ago).problem).toBe("2 scans are waiting to send.");
+    expect(collectorAdvice(facts({ state: "behind", scansWaiting: null }), now, ago).problem).toBe("0 scans are waiting to send.");
+
+    const never = collectorAdvice(facts({ state: "never_connected", heartbeat: null }), now, ago);
+    expect(never.steps.map((s) => (s.kind === "command" ? s.command : ""))).toEqual([
+      "sudo systemctl enable --now quantumradar-collector.timer",
+      check,
+    ]);
+    expect(collectorAdvice(facts({}), now, ago)).toEqual({ problem: "Nothing needs doing.", doing: "It reports on every run.", steps: [] });
+    expect(collectorAdvice(facts({ state: "sleeping" }), now, ago).problem).toBe(
+      "The server reports the state sleeping, which this console does not know yet.",
+    );
+  });
+
+  it("names states, reasons and filters in words, and keeps unknown codes", () => {
+    expect(collectorStateLabel("dropping")).toBe("Scans dropped");
+    expect(collectorStateLabel("sleeping")).toBe("sleeping");
+    expect(collectorStateTone("behind")).toBe("warn");
+    expect(collectorStateTone("sleeping")).toBe("muted");
+    expect(droppedReasons({ dropped: 5, expired: 0, damaged: 1, refused: 0 })).toBe(
+      "1 damaged on the host's disk, 4 for reasons the host did not keep",
+    );
+    expect(stateFilter("state=behind,late&x=1")).toBe("behind,late");
+    expect(stateFilter("")).toBe("");
+    expect(filterLabel("attention")).toBe("collectors that need attention");
+    expect(filterLabel("behind,never_connected,odd")).toBe("collectors that are behind or never connected or odd");
+  });
+
+  const collector = (over: Record<string, unknown>) => ({
+    id: "dddddddd-0000-4000-8000-000000000001",
+    status: "active",
+    heartbeat: "2026-12-12T11:50:00Z",
+    version: "0.5.0",
+    capabilities: [],
+    lastScanId: null,
+    assets: [{ assetId: "11111111-1111-4111-8111-111111111111", name: "web-1", expiresAt: null }],
+    assetsTruncated: false,
+    ...healthy,
+    ...over,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now, shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("explains a collector that is behind in its drawer, with a command to copy", async () => {
+    const clipboard: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async (t: string) => void clipboard.push(t)) } });
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(200, {
+      items: [collector({ state: "behind", scansWaiting: 3, oldestWaitingAt: "2026-12-10T12:00:00Z", lastError: "unavailable" })],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    const details = await screen.findByRole("button", { name: /Details of collector/ });
+    expect(screen.getByRole("table").querySelector(".chip")?.textContent).toBe("Behind");
+    expectLabelledByColumn(screen.getByRole("table"));
+    details.focus();
+    fireEvent.click(details);
+    const dialog = screen.getByRole("dialog");
+    // Focus lands on the heading, so a screen reader starts there.
+    expect(document.activeElement?.textContent).toMatch(/^Collector dddddddd/);
+    expect(within(dialog).getByText("3 scans are waiting to send, the oldest from 2 days ago.")).toBeTruthy();
+    expect(within(dialog).getByText("It resends them on every run.")).toBeTruthy();
+    expect(within(dialog).getByText("the server could not be reached")).toBeTruthy();
+    const copy = within(dialog).getByRole("button", { name: `Copy the command ${check}` });
+    await act(async () => fireEvent.click(copy));
+    expect(clipboard).toEqual([check]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(details);
+  });
+
+  it("reactivates a suspended collector only after a confirmation", async () => {
+    const id = "dddddddd-0000-4000-8000-000000000001";
+    let status = "suspended";
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = () => json(200, { items: [collector(status === "active" ? {} : { status, state: "refused" })], nextCursor: null });
+    replies[`/v1/collectors/${id}/status`] = () => {
+      status = "active";
+      return json(200, { resourceId: id, replayed: false });
+    };
+    window.location.hash = "#/collectors";
+    render(
+      <ToastProvider>
+        <App />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: `Details of collector ${id}` }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Refused")).toBeTruthy();
+    expect(within(dialog).getByText("This collector is suspended, so the server refuses its scans.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: `Reactivate collector ${id}` }));
+    // Asking changes nothing yet; focus rests on Cancel.
+    expect(requests.some((r) => r.init?.method === "PUT")).toBe(false);
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate" }));
+    await waitFor(() => expect(screen.getAllByText("Collector reactivated.").length).toBeGreaterThan(0));
+    const put = requests.find((r) => r.init?.method === "PUT");
+    expect(JSON.parse(String(put?.init?.body))).toEqual({ status: "active", reasonCode: "reactivated" });
+    // The list reads again and the drawer follows it.
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("Healthy")).toBeTruthy());
+    expect(within(screen.getByRole("dialog")).getByText("Nothing needs doing.")).toBeTruthy();
+  });
+
+  it("links straight to the next step for a refused or dropping collector", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(200, {
+      items: [
+        collector({ state: "refused", lastError: "rejected" }),
+        collector({
+          id: "dddddddd-0000-4000-8000-000000000002",
+          state: "dropping",
+          scansDropped: { dropped: 2, expired: 2, damaged: 0, refused: 0 },
+        }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/collectors";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000001" }));
+    expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Add a host" }).getAttribute("href")).toBe("#/fleet/add");
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000002" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("2 scans from this host were dropped, so its findings may be out of date.")).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: "Open the host's scans" }).getAttribute("href")).toBe(
+      "#/scan?assetId=11111111-1111-4111-8111-111111111111",
+    );
+    expect(within(dialog).getAllByRole("button", { name: /^Copy the command/ })).toHaveLength(2);
+  });
+
+  it("filters by state from the link, and changes the filter", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = (url) =>
+      json(200, { items: url.includes("state=behind") ? [collector({ state: "behind", scansWaiting: 1 })] : [], nextCursor: null });
+    window.location.hash = "#/collectors?state=attention";
+    render(<App />);
+    expect(await screen.findByText("No collectors that need attention.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show all collectors" }).getAttribute("href")).toBe("#/collectors");
+    expect(requests.some((r) => r.url.startsWith("/v1/collectors?") && r.url.includes("state=attention"))).toBe(true);
+    const select = screen.getByLabelText("Show") as HTMLSelectElement;
+    expect(select.value).toBe("attention");
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "behind" } });
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(window.location.hash).toBe("#/collectors?state=behind");
+    expect(await screen.findByText("Behind", { selector: ".chip" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.change(select, { target: { value: "" } });
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(window.location.hash).toBe("#/collectors");
+  });
+
+  it("keeps a filter it does not know, for the server to explain", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/collectors"] = json(400, { code: "invalid_filter", requestId: "r" });
+    window.location.hash = "#/collectors?state=sleeping";
+    render(<App />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/A filter has a value the server does not know/);
+    expect((screen.getByLabelText("Show") as HTMLSelectElement).value).toBe("sleeping");
+  });
+
+  const summary = (attention: number) => ({ byState: { healthy: 1 }, attention, total: attention + 1 });
+
+  it("counts collectors that need attention on Home and Fleet", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors/summary"] = json(200, summary(2));
+    render(<App />);
+    const link = await screen.findByRole("link", { name: "Open Collectors" });
+    expect(link.getAttribute("href")).toBe("#/collectors?state=attention");
+    expect(link.parentElement?.textContent).toBe("2 collectors need attention. Open Collectors");
+    cleanup();
+    replies["/v1/collectors/summary"] = json(200, summary(1));
+    window.location.hash = "#/fleet";
+    render(<App />);
+    expect((await screen.findByRole("link", { name: "Open Collectors" })).parentElement?.textContent).toBe(
+      "1 collector needs attention. Open Collectors",
+    );
+  });
+
+  it("shows no count when none need attention or the count cannot be read", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors/summary"] = json(200, summary(0));
+    render(<App />);
+    await screen.findByText(/steps done/);
+    expect(screen.queryByRole("link", { name: "Open Collectors" })).toBeNull();
+    cleanup();
+    replies["/v1/collectors/summary"] = json(503, { code: "unavailable", requestId: "r" });
+    render(<App />);
+    await screen.findByText(/steps done/);
+    expect(screen.queryByRole("link", { name: "Open Collectors" })).toBeNull();
+    cleanup();
+    window.location.hash = "#/fleet";
+    render(<App />);
+    await screen.findByText(/No hosts are registered yet/);
+    await waitFor(() => expect(requests.filter((r) => r.url === "/v1/collectors/summary").length).toBe(3));
+    expect(screen.queryByRole("link", { name: "Open Collectors" })).toBeNull();
+  });
+
+  it("does not ask for the count for a viewer", async () => {
+    replies["/auth/session"] = json(200, { subject: "v-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    render(<App />);
+    await screen.findByText(/steps done/);
+    expect(requests.some((r) => r.url.startsWith("/v1/collectors"))).toBe(false);
+  });
+
+  it("links a health check to the page it is about, and only inside the console", async () => {
+    expect(checkLink("collectors?state=dropping")).toEqual({ href: "#/collectors?state=dropping", text: "Open Collectors" });
+    expect(checkLink("collectors")).toEqual({ href: "#/collectors", text: "Open Collectors" });
+    for (const bad of [undefined, "", "https://example.com", "//example.com", "../x", "collectors?state=<b>", "Collectors", "collectors#x"]) {
+      expect(checkLink(bad)).toBeNull();
+    }
+    replies["/auth/session"] = json(200, { subject: "admin-1", role: "administrator" });
+    replies["/v1/system/health"] = json(200, {
+      status: "warn",
+      checks: [
+        {
+          area: "collectors",
+          status: "warn",
+          message: "Scans from 1 host were dropped in the last 7 days, so their findings may be out of date: web-1.",
+          link: "collectors?state=dropping",
+        },
+        { area: "worker", status: "ok", message: "running", link: "javascript:alert(1)" },
+      ],
+      asOf: new Date(now).toISOString(),
+    });
+    window.location.hash = "#/health";
+    render(<App />);
+    const link = await screen.findByRole("link", { name: "Open Collectors" });
+    expect(link.getAttribute("href")).toBe("#/collectors?state=dropping");
+    expect(within(screen.getByRole("table")).getAllByRole("link")).toHaveLength(1);
   });
 });
