@@ -40,6 +40,58 @@ export interface Finding {
   assetName: string;
   concerns: string[];
   evidence: FindingEvidence | null;
+  // The latest ranking, or null before the first one.
+  assessment: Assessment | null;
+  // True while a newer ranking is on its way; assessment is the previous one.
+  rankingPending: boolean;
+}
+
+export type Priority = "high" | "medium" | "low" | "unknown";
+
+// Assessment is how urgently a finding should move to quantum-resistant
+// cryptography, and what that rests on. Codes are shown in plain words
+// (priority.ts); a code this console does not know is shown as it is.
+export interface Assessment {
+  priority: Priority;
+  exposure: string;
+  classical: string;
+  purposes: string[];
+  assumed: boolean;
+  assumedFacts: string[];
+  reasonCodes: string[];
+  missingFacts: string[];
+  citations: string[];
+  recommendations: Recommendation[];
+  deadlines: Deadline[];
+  context: HostContext;
+  ruleId: string;
+  rulesetVersion: string;
+  rulesetDigest: string;
+  policyVersion: string;
+  contextRevision: number;
+}
+
+export interface Recommendation {
+  code: string;
+  purpose?: string;
+  algorithms: string[];
+  keyBits?: number;
+}
+
+export interface Deadline {
+  code: string;
+  purpose?: string;
+  date: string;
+}
+
+// HostContext is what an operator has said about a host. Revision 0 means
+// nothing yet: every value is unknown.
+export interface HostContext {
+  sensitivity: string;
+  confidentialityYears: number | null;
+  exposure: string;
+  criticality: string;
+  revision: number;
 }
 
 export interface SummaryCount {
@@ -57,13 +109,16 @@ export interface FindingSummary {
   legacyAlgorithms: number;
   byAlgorithm: SummaryCount[];
   byAsset: SummaryCount[];
+  // Always high, medium, low, unknown, pending, in that order.
+  byPriority: SummaryCount[];
   asOf: string;
 }
 
 // FindingFilters narrow and order the findings list; empty values are left out.
 export interface FindingFilters {
-  sort: "" | "asset" | "recent" | "oldest";
+  sort: "" | "priority" | "asset" | "recent" | "oldest";
   state: string;
+  priority: string;
   assetId: string;
   algorithm: string;
   concern: string;
@@ -147,6 +202,7 @@ export interface Asset {
   scopesTruncated: boolean;
   collectors: AssetAssignment[];
   collectorsTruncated: boolean;
+  context: HostContext;
 }
 
 export interface AssetScope {
@@ -356,6 +412,7 @@ export const api = {
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
+  describeHost: (assetId: string, c: HostContext) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/context`, c),
   issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
   // Polled while the console waits for a collector: a background read.
   enrollment: (assetId: string, enrollmentId: string) =>
@@ -389,6 +446,8 @@ export const sentences: Record<string, string> = {
   scope_revision_conflict: "Someone else saved this scope at the same time. Reload, check it, and save again.",
   scope_revision_stale: "This scope has changed since the page loaded. Reload and save again.",
   scope_revision_inactive: "That revision of the scope is no longer in force.",
+  context_revision_stale: "This host's description has changed since the page loaded. Reload, check it, and save again.",
+  context_revision_conflict: "Someone else saved this host's description at the same time. Reload, check it, and save again.",
   scan_not_found: "That scan does not exist.",
   projection_not_failed: "This scan is not waiting for a retry. Someone may have retried it already; the page shows its latest state.",
   enrollment_not_found: "That enrollment does not exist.",
