@@ -36,6 +36,7 @@ type OperatorService interface {
 
 	RegisterAsset(ctx context.Context, p inventory.Principal, id string, in inventory.AssetInput) (bool, error)
 	ReviseScope(ctx context.Context, p inventory.Principal, assetID, scopeID string, in inventory.ScopeInput) (bool, error)
+	SetHostContext(ctx context.Context, p inventory.Principal, assetID string, in inventory.HostContext) (bool, error)
 	CreateEnrollment(ctx context.Context, p inventory.Principal, assetID string) (inventory.Grant, error)
 	RevokeEnrollment(ctx context.Context, p inventory.Principal, assetID, enrollmentID string) (bool, error)
 	GetEnrollment(ctx context.Context, assetID, enrollmentID string) (inventory.EnrollmentStatus, error)
@@ -93,6 +94,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/system/health", a.require(oidc.RoleAdministrator, "health.read", a.systemHealth))
 	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
 	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
+	routes.Handle("PUT /v1/assets/{assetId}/context", a.require(oidc.RoleOperator, "asset.context", a.setHostContext))
 	routes.Handle("POST /v1/assets/{assetId}/enrollments", a.require(oidc.RoleOperator, "enrollment.create", a.createEnrollment))
 	routes.Handle("DELETE /v1/assets/{assetId}/enrollments/{enrollmentId}", a.require(oidc.RoleOperator, "enrollment.revoke", a.revokeEnrollment))
 	routes.Handle("PUT /v1/collectors/{collectorId}/status", a.require(oidc.RoleOperator, "collector.status", a.changeCollectorStatus))
@@ -264,7 +266,7 @@ func contains(list []string, s string) bool {
 
 // findingFilters are the query parameters that narrow and order findings,
 // beyond the cursor and limit.
-var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "q"}
+var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "priority", "q"}
 
 func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
 	cursor, limit, ok := page(w, r, id, findingFilters...)
@@ -274,7 +276,7 @@ func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id st
 	q := r.URL.Query()
 	out, err := a.svc.ListFindings(r.Context(), inventory.FindingQuery{Cursor: cursor, Limit: limit,
 		Sort: q.Get("sort"), State: q.Get("state"), AssetID: q.Get("assetId"), Algorithm: q.Get("algorithm"),
-		Concern: q.Get("concern"), Search: q.Get("q")})
+		Concern: q.Get("concern"), Priority: q.Get("priority"), Search: q.Get("q")})
 	if err != nil {
 		a.fail(w, r, id, err)
 		return
@@ -433,6 +435,29 @@ func (a *operatorAPI) reviseScope(w http.ResponseWriter, r *http.Request, id str
 			Revision: in.Revision, SelectorHandles: in.SelectorHandles, Detectors: in.Detectors,
 			FreshnessHours: int(in.FreshnessHours), Origin: "api"})
 		return ack(scopeID, replayed), err
+	})
+}
+
+func (a *operatorAPI) setHostContext(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	body, ok := readOperatorBody(w, r, id)
+	if !ok {
+		return
+	}
+	a.write(w, r, id, p, "asset.context", http.StatusOK, func(pr inventory.Principal) (any, error) {
+		in, err := contracts.DecodeHostContext(body)
+		if err != nil {
+			return nil, err
+		}
+		var years *int
+		if in.ConfidentialityYears != nil {
+			y := int(*in.ConfidentialityYears)
+			years = &y
+		}
+		assetID := r.PathValue("assetId")
+		replayed, err := a.svc.SetHostContext(r.Context(), pr, assetID, inventory.HostContext{
+			Sensitivity: in.Sensitivity, ConfidentialityYears: years, Exposure: in.Exposure,
+			Criticality: in.Criticality, Revision: in.Revision})
+		return ack(assetID, replayed), err
 	})
 }
 

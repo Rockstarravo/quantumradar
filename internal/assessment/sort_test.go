@@ -85,3 +85,24 @@ func TestSortList(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// Positions follow each order from its first value, so a store sorting by
+// them agrees with Compare.
+func TestPositions(t *testing.T) {
+	k := assessment.SortKey{Priority: assessment.TierHigh, Reach: assessment.ReachInternet, Criticality: assessment.CriticalityHigh, KeyExchange: true}
+	if k.Positions() != [4]int{0, 0, 0, 0} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierUnknown, Reach: assessment.ReachUnknown, Criticality: assessment.CriticalityUnknown}
+	if k.Positions() != [4]int{3, 3, 3, 1} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierMedium, Reach: assessment.ReachInternal, Criticality: assessment.CriticalityModerate}
+	if k.Positions() != [4]int{1, 1, 1, 1} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierLow, Reach: assessment.ReachIsolated, Criticality: assessment.CriticalityLow}
+	if k.Positions() != [4]int{2, 2, 2, 1} {
+		t.Errorf("%v", k.Positions())
+	}
+}

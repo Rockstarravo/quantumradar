@@ -1779,6 +1779,41 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - each lookup names its ruleset.
 - **Standing direction** (owner, 2026-12-14): Claude may apply its own recommendations without waiting for the owner, whether or not the owner is present. Each is recorded here so the owner can review or reverse it. This does not cover approving or merging pull requests, which stay with the owner.
 
+## M4 piece 3a: priorities in the database and the API
+
+- **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.
+- **Host context**: four columns on `asset` (sensitivity, years of secrecy, exposure, criticality) and a revision. Every value starts `unknown` (years `null`), so an undescribed host keeps piece 2's defaults and its findings say what was assumed.
+  - `PUT /v1/assets/{assetId}/context`, operator role, CSRF through the console session, audited as `asset.context` (allowed, denied and failed).
+  - All five fields are required; the decoder refuses anything else with `invalid_request`.
+- **Stored assessments**: `finding_assessment` holds one row per finding:
+  - the assessment JSON as the engine returned it (an object, at most 32 KiB);
+  - the four sort positions and the key size;
+  - the facts it was ranked from, the ruleset digest, policy version and context revision.
+  - The database checks every column's range, so a stored row always reads back.
+- **Decisions that add to the piece's text** (applied under the standing direction; for the owner to review):
+  1. **Stored positions are not a score.** The row keeps `SortKey.Positions()`: four small numbers, each a place in one fact's own order (tier, reach, criticality, purpose). They are only compared, column by column, and never added or weighted. They exist so the database can sort and page.
+  2. **What ranks a finding again**, and nothing else:
+     - its facts change (the projection sets the mark only when `fact_digest` changes, so a rescan that sees the same thing costs nothing);
+     - its host's context changes;
+     - the worker starts with a ruleset digest or policy version that differs from the recorded one (`assessment_basis`).
+  3. **Facts outlive evidence.** Retention removes observations; the facts used are kept on the assessment, so a later context change still ranks the finding correctly. A finding with neither is Unknown, with every missing fact named.
+  4. **Not yet ranked sorts last.** `sort=priority` puts findings with no assessment after Unknown, and `priority=pending` selects them. A finding waiting to be ranked again shows its previous assessment with `rankingPending: true`; nothing is hidden while the worker catches up.
+  5. **A context revision must be the next number.** The same revision with the same values is a replay; a lower or equal one with other values is `context_revision_stale`; a gap is `context_revision_conflict`. This matches scope revisions and stops two operators overwriting each other unseen.
+  6. **The planned `Assessment` schema in the OpenAPI file now matches what is returned.** It had `observationId` and `policyId`; assessments are per finding and carry `policyVersion`. The planned per-observation endpoint keeps the schema's name.
+  7. **Ranking runs after projection**, in batches of 500, each one transaction with `FOR UPDATE SKIP LOCKED`: several workers never rank the same finding twice or wait on each other, and a failed batch leaves its findings marked.
+- **Nothing new leaves the collector or the server.** Ranking reads only sanitized facts already stored; the assessment adds rule codes, citations and dates from the built-in rules.
+- **Tests**:
+  - store: revisions, replays, refusals and their audit; marks only on changed facts, one host's context or a new basis; batches, limits and `SKIP LOCKED`; ranking after evidence is gone; every database refusal is reported and leaves nothing half done; a corrupt stored assessment is an error; the database checks the vocabulary;
+  - listing: the priority sort against `assessment.Compare`, paging two at a time across ranked and unranked findings, the filter, the summary, cursor bounds (fuzz seeds for the new cursor too);
+  - contract, HTTP (roles, audit of denied and failed writes, media type, size), OpenAPI drift, and the worker (ranking in its loop, basis recorded once, refusal to start without rules or without a basis).
+- **Results**:
+  - race detector, shuffled, three runs: pass;
+  - coverage: shipped Go 91.20%, changed lines 97.7% (296 of 303);
+  - golangci-lint, staticcheck, vet, gitleaks, Semgrep: clean; `make lint` passes up to hadolint, which needs Docker (not available in this session; no Dockerfile changed);
+  - mutation, `internal/assessment`: 44 killed, 1 survivor, 97.78%. A new test pins the year bounds on one row at a time, killing a mutant that policy v1's row order hid (at exactly 5 years the High row matches first). The survivor is piece 2's equivalent `Tier.above` mutant;
+  - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
+  - mutation, `internal/inventory`, whole package, on GitHub's runners (Mutation workflow run 49246572484, on this branch): 451 killed, 29 survivors, 7 timed out, 58 not covered; efficacy 93.96% (floor 80%). A local run could not judge it: with three DB-heavy test runs at once on this machine, every mutant exceeded gremlins' time budget.
+
 ## Item 17: stuck and dropped scans (collector health)
 
 - **What it does**: each collector has one state, worked out by one rule (`internal/collectorhealth`) that the API, the console, `quantumradar doctor` and System health all use. Worst first:
@@ -1791,7 +1826,7 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - `healthy`.
   - The console shows the state as a chip. A collector's Details drawer gives the problem in one sentence, what Quantum Radar is already doing, and one next step: a command with Copy, a link, or Reactivate after Confirm. Unknown codes are shown as they are.
 - **Fix A: the heartbeat** gains `scansWaiting`, `oldestWaitingAt`, `scansDropped` (count plus at most 20 reasons: expired, damaged, refused) and `lastError` (one of 7 fixed codes). All are optional and bounded, and out-of-bounds values are refused with 400.
-  - Migration 0007 stores the backlog on `collector` and drops in `collector_drop`, pruned after 7 days.
+  - Migration 0008 stores the backlog on `collector` and drops in `collector_drop`, pruned after 7 days.
   - An old-form heartbeat is still accepted; it clears the backlog to unknown.
   - Against an old server that refuses the new form, the collector resends the old form and logs this once (a marker file in its state).
   - The collector keeps a drop log under its state and clears it only by what an acknowledged heartbeat reported.
@@ -1810,7 +1845,7 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   7. **Doctor** also warns for offline, late and never-connected collectors. It ignores suspended and revoked collectors, which an operator chose.
   8. **Fixed an existing bug**: a heartbeat that named no scan cleared the collector's last scan. It is now kept.
   9. **Filtering** runs in Go over keyset batches of 500, because the state depends on the time. The summary reads all collectors in batches.
-  10. **Migration number**: PR #61 also adds a migration 0007. Whichever merges second renumbers its own.
+  10. **Migration number**: PR #61 merged first with migration 0007, so this one is 0008.
 - **Tests**:
   - unit: heartbeat validation, with fuzzing (`FuzzHeartbeat`); state rule boundaries (100%); the drop log (bounds, ack, damaged-log reset, lock); failure codes; legacy fallback;
   - integration against PostgreSQL: migration and CHECKs; storage of old and new form; 7-day drops and pruning; filter and pagination across batches (1,200 collectors); the summary; the doctor check boundaries (5d+1m warns, 4d23h does not; 214748365 bytes warns, 214748364 does not; drops at 6d warn, at 7d+1m do not);

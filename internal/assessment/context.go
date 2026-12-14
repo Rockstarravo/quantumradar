@@ -138,3 +138,10 @@ func oneOf[T comparable](v T, allowed ...T) bool {
 	}
 	return false
 }
+
+// Validate reports whether c is within its vocabulary and ranges. An empty
+// value is valid and means unknown.
+func (c HostContext) Validate() error {
+	_, err := resolve(c)
+	return err
+}

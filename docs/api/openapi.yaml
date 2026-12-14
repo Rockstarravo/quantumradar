@@ -767,6 +767,53 @@ paths:
         '503':
           $ref: '#/components/responses/Error503'
       x-minimum-role: viewer
+  /v1/assets/{assetId}/context:
+    put:
+      operationId: setHostContext
+      summary: Record what an operator says about a host
+      description: >-
+        Sets the host's sensitivity, how many years its data must stay confidential,
+        its network exposure and its criticality. Each value may be unknown. The
+        revision must be one more than the host's current revision; sending the same
+        revision with the same values again is a replay. Every finding on the host is
+        ranked again.
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostContextRequest'
   /v1/findings:
     get:
       operationId: listFindings
@@ -817,10 +864,10 @@ paths:
           default: 50
       - name: sort
         in: query
-        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first.
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last.
         schema:
           type: string
-          enum: [asset, recent, oldest]
+          enum: [asset, recent, oldest, priority]
           default: asset
       - name: state
         in: query
@@ -842,6 +889,12 @@ paths:
         schema:
           type: string
           enum: [weak_key, legacy_algorithm]
+      - name: priority
+        in: query
+        description: The finding's priority; pending is a finding not ranked yet.
+        schema:
+          type: string
+          enum: [high, medium, low, unknown, pending]
       - name: q
         in: query
         description: Plain text, without wildcards, found in the host name, algorithm, curve, library, detector, identity or artifact kind, without regard to case.
@@ -2125,6 +2178,8 @@ components:
       - assetName
       - concerns
       - evidence
+      - assessment
+      - rankingPending
       properties:
         assetId: *id001
         scopeId: *id001
@@ -2174,6 +2229,14 @@ components:
           oneOf:
           - $ref: '#/components/schemas/FindingEvidence'
           - type: 'null'
+        assessment:
+          description: The finding's latest ranking, or null before it is first ranked.
+          oneOf:
+          - $ref: '#/components/schemas/Assessment'
+          - type: 'null'
+        rankingPending:
+          description: True while new evidence, a host context change or a rules change waits to be ranked; the assessment shown is then the previous one.
+          type: boolean
     AssetPage:
       type: object
       additionalProperties: false
@@ -2193,7 +2256,7 @@ components:
       type: object
       additionalProperties: false
       description: A registered asset with its active scope revisions and the collectors whose assignment is in force. Each list holds at most 100 entries; the matching flag says whether more were left out.
-      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated]
+      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated, context]
       properties:
         id:
           type: string
@@ -2238,6 +2301,7 @@ components:
             $ref: '#/components/schemas/AssetAssignment'
         collectorsTruncated:
           type: boolean
+        context: {$ref: '#/components/schemas/HostContext'}
     AssetScope:
       type: object
       additionalProperties: false
@@ -2337,41 +2401,117 @@ components:
             maxLength: 96
           - type: 'null'
         observedAt: *id003
+    HostContext:
+      type: object
+      additionalProperties: false
+      description: What an operator said about a host. Revision 0 means nothing has been said and every value is unknown.
+      required: [sensitivity, confidentialityYears, exposure, criticality, revision]
+      properties:
+        sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+        confidentialityYears:
+          oneOf:
+          - {type: integer, minimum: 0, maximum: 200}
+          - type: 'null'
+        exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+        criticality: {type: string, enum: [low, moderate, high, unknown]}
+        revision: {type: integer, minimum: 0, maximum: 100000000}
+    HostContextRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, sensitivity, confidentialityYears, exposure, criticality]
+      properties:
+        revision: {type: integer, minimum: 1, maximum: 100000000}
+        sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+        confidentialityYears:
+          oneOf:
+          - {type: integer, minimum: 0, maximum: 200}
+          - type: 'null'
+        exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+        criticality: {type: string, enum: [low, moderate, high, unknown]}
     Assessment:
       type: object
       additionalProperties: false
-      required:
-      - observationId
-      - rulesetDigest
-      - policyId
-      - exposure
-      - classical
-      - priority
-      - reasonCodes
-      - citations
-      - missingFacts
+      description: >-
+        How urgently a finding should move to quantum-resistant cryptography, decided
+        by the published rules and the ranking policy from the finding's sanitized
+        facts and its host's context. Deadlines are shown for information and never
+        change the priority.
+      required: [priority, exposure, classical, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, contextRevision]
       properties:
-        observationId: *id001
-        rulesetDigest: *id006
-        policyId: *id001
-        exposure: *id002
-        classical: *id002
-        priority: *id002
+        priority: {type: string, enum: [high, medium, low, unknown]}
+        exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
+        classical: {type: string, enum: [acceptable, deprecated, broken, unknown]}
+        purposes:
+          type: array
+          maxItems: 9
+          items: *id002
+        assumed:
+          description: True when the priority rests on a default for a fact nobody gave.
+          type: boolean
+        assumedFacts:
+          type: array
+          maxItems: 10
+          items: *id002
         reasonCodes:
           type: array
+          maxItems: 20
           items: *id002
-          maxItems: 50
+        missingFacts:
+          type: array
+          maxItems: 20
+          items: *id002
         citations:
           type: array
+          maxItems: 50
           items:
             type: string
             maxLength: 512
             format: uri
-          maxItems: 50
-        missingFacts:
+        recommendations:
           type: array
-          items: *id002
           maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, algorithms]
+            properties:
+              code: *id002
+              purpose: *id002
+              algorithms:
+                type: array
+                maxItems: 20
+                items: *id002
+              keyBits: {type: integer, minimum: 1}
+        deadlines:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, date]
+            properties:
+              code: *id002
+              purpose: *id002
+              date: {type: string, format: date}
+        context:
+          type: object
+          additionalProperties: false
+          description: The host context the ranking used, with defaults filled in.
+          required: [sensitivity, confidentialityYears, exposure, criticality, revision]
+          properties:
+            sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+            confidentialityYears:
+              oneOf:
+              - {type: integer, minimum: 0, maximum: 200}
+              - type: 'null'
+            exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+            criticality: {type: string, enum: [low, moderate, high, unknown]}
+            revision: {type: integer, minimum: 0, maximum: 100000000}
+        ruleId: *id002
+        rulesetVersion: *id002
+        rulesetDigest: *id006
+        policyVersion: *id002
+        contextRevision: {type: integer, minimum: 0, maximum: 100000000}
     Job:
       type: object
       additionalProperties: false
@@ -2661,7 +2801,7 @@ components:
       type: object
       additionalProperties: false
       description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
-      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, asOf]
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, asOf]
       properties:
         total: {type: integer, minimum: 0}
         new: {type: integer, minimum: 0}
@@ -2676,6 +2816,12 @@ components:
         byAsset:
           type: array
           maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byPriority:
+          description: Current findings by priority, always in the order high, medium, low, unknown, pending.
+          type: array
+          minItems: 5
+          maxItems: 5
           items: {$ref: '#/components/schemas/SummaryCount'}
         asOf: *id003
     FindingPage:
