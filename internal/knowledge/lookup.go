@@ -32,6 +32,9 @@ type Result struct {
 	// Recommendations are the rule's, limited to those for the result's
 	// purposes; when the purpose is unknown, all of them.
 	Recommendations []Recommendation
+	// RulesetVersion and RulesetDigest name the ruleset that answered, so
+	// an assessment can say which rules it rests on.
+	RulesetVersion, RulesetDigest string
 }
 
 // Reason codes of answers no rule gave.
@@ -52,6 +55,12 @@ const (
 // match; the most specific wins: a purpose outranks a band, which outranks
 // neither. Loading refuses rulesets in which two rules could tie.
 func (r *Ruleset) Lookup(e Evidence) Result {
+	res := r.lookup(e)
+	res.RulesetVersion, res.RulesetDigest = r.releaseVersion, r.Digest()
+	return res
+}
+
+func (r *Ruleset) lookup(e Evidence) Result {
 	kind, name := KindAlgorithm, value(e.Algorithm)
 	if name == "" {
 		kind, name = KindLibrary, value(e.Library)

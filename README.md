@@ -247,6 +247,38 @@ The quickstart runs Keycloak 26.8.2 with the realm in `deploy/keycloak/quantumra
 
 `issuer.pem` holds the collector-issuing intermediate certificate, plus any further intermediates. Never include the root. `root.pem` is the trust root used to verify collector certificates. Enrollment listens on `:8443` with server TLS only. All other collector routes listen on `:9443` and require mutual TLS. A collector renews with `POST /v1/collector/certificate` and a CSR for a new key once half its certificate's lifetime has passed. Every listener answers `429` with `Retry-After` when a budget is spent: per source address on enrollment and before operator token checks, per certificate for collectors, and per token subject for operators. Database integration tests need `QR_TEST_DATABASE_URL`, a server URL whose role may create databases. The zero-false-removal gate (`TestZeroFalseRemovals`) replays 20 seeded random scan histories by default. Set `QR_REMOVAL_GATE_RUNS` for a longer run, or `QR_REMOVAL_GATE_SEED` to replay one history. The load gate runs outside the test suite: `scripts/load/lab-run.sh WORKDIR` builds the server, worker and `loadgen`, starts them against the dedicated database in `QR_DATABASE_URL`, enrolls 100 collectors over the real enrollment listener and drives 1,000 observations per second for 30 minutes after seeding 1M observations. It writes `report.json` and exits 1 if p95 acknowledgement reaches 500 ms, p95 projection lag reaches 60 s, the rate falls below 99% of the target, or any upload fails or observation is duplicated. `loadgen` and its lab PKI are for test machines only and are not in any image. See the engineering status for what M3 still lacks.
 
+## How priority is decided
+
+Each finding gets one priority: **High**, **Medium**, **Low** or **Unknown**. There is no numeric score. The rules (`internal/knowledge`, sources in [docs/RULE_SOURCES.md](docs/RULE_SOURCES.md)) say whether a use is vulnerable to a quantum computer and whether it is weak today. The assessment (`internal/assessment`) then ranks it, using what you say about the host.
+
+**What you can say about a host**: how sensitive its data is, how many years that data must stay secret, whether the internet can reach the host, and how critical the host is. Anything you leave unset is taken from the default: the internet can reach the host, and its data must stay secret for 2 years. When a priority rests on a default, the finding is marked **assumed** and names what was assumed. Set the real value to remove the assumption.
+
+**The rules, checked in order for each use of a key; the finding takes its highest priority:**
+
+1. Weak today (deprecated or broken): **High**.
+2. Vulnerable key exchange or encryption, for data that must stay secret 5 years or more: **High**. Traffic recorded now could be decrypted later, once a quantum computer exists.
+3. Vulnerable signature on a critical host that the internet can reach: **High**.
+4. Any other vulnerable signature: **Medium**.
+5. Vulnerable key exchange or encryption, for data that must stay secret under 5 years: **Medium**.
+6. Vulnerable, for an unknown or other use: **Medium**.
+7. Not vulnerable to a quantum computer: **Low**.
+8. Not enough to rank: **Unknown**. It is shown, never counted as safe.
+
+So a vulnerable RSA certificate on a host you have not described is **Medium**. Set the host's data to need 5 or more years of secrecy and it becomes **High**.
+
+**Deadlines** are shown on every vulnerable use that is still acceptable today. They come from NIST IR 8547:
+- NIST deprecates quantum-vulnerable algorithms after 2030 and disallows them after 2035.
+- US federal high-impact systems must move key exchange by 31 December 2030 and signatures by 31 December 2031.
+
+Deadlines never change the priority: the same facts give the same priority on any day.
+
+**Within a priority**, findings are listed in this order:
+1. internet-facing hosts first, then internal, isolated and unknown;
+2. more critical hosts first;
+3. key exchange before signatures;
+4. smaller keys first;
+5. then host name and fingerprint.
+
 ## Quality gates
 
 Every pull request, and every push to `main`, runs the CI workflow once. Its stages are:
