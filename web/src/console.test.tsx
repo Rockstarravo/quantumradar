@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
@@ -1306,6 +1307,46 @@ group("home", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(window.location.hash).toBe("#/fleet");
     expect(screen.queryByRole("heading", { name: "Add a host" })).toBeNull();
+    // Let the page see the move to #/fleet, as it would before a person can
+    // click again.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    window.location.hash = "#/fleet/add";
+    expect(await screen.findByRole("heading", { name: "Add a host" })).toBeTruthy();
+  });
+
+  it("keeps the wizard closed when Cancel comes before its effects have run", async () => {
+    // Testing Library turns act off while it waits, so on a slow machine a
+    // click can land after the wizard is on screen but before React has run
+    // its effects. Here that order is made certain: render outside act and
+    // click as soon as the heading appears.
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, none);
+    window.location.hash = "#/fleet/add";
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasAct = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      root.render(<App />);
+      await new Promise<void>((resolve) => {
+        const opened = () => {
+          if (!host.querySelector("#add-host-title")) return;
+          observer.disconnect();
+          [...host.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click();
+          resolve();
+        };
+        const observer = new MutationObserver(opened);
+        observer.observe(host, { childList: true, subtree: true });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(window.location.hash).toBe("#/fleet");
+      expect(host.querySelector("#add-host-title")).toBeNull();
+    } finally {
+      root.unmount();
+      host.remove();
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = wasAct;
+    }
   });
 
   it("gives every empty page a next step", async () => {

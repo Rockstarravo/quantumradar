@@ -67,7 +67,10 @@ func (r *Ruleset) index(doc document) error {
 			return strings.Compare(a.ID, b.ID)
 		})
 	}
-	return r.indexAliases(doc.Aliases)
+	if err := r.indexAliases(doc.Aliases); err != nil {
+		return err
+	}
+	return r.checkRecommendations()
 }
 
 func (r *Ruleset) indexAliases(aliases []Alias) error {
@@ -158,7 +161,70 @@ func checkRule(rule Rule) error {
 	if err := checkCodes(rule.MissingFacts, 0, maxMissingFacts, func(c string) bool { return missingFacts[c] }); err != nil {
 		return errText("missingFacts: " + err.Error())
 	}
-	return checkCitations(rule)
+	if err := checkCitations(rule); err != nil {
+		return err
+	}
+	return checkRecommendationShape(rule)
+}
+
+// checkRecommendationShape checks what one rule can check alone; whether
+// each named algorithm is a sound target needs the whole ruleset.
+func checkRecommendationShape(rule Rule) error {
+	needed := rule.Exposure == ExposureVulnerable || rule.Classical == ClassicalDeprecated || rule.Classical == ClassicalBroken
+	switch {
+	case needed && len(rule.Recommendations) == 0:
+		return errText("a vulnerable, deprecated or broken rating needs a recommendation")
+	case rule.Library != "" && len(rule.Recommendations) > 0:
+		return errText("a library rule takes no recommendation")
+	case len(rule.Recommendations) > maxRecommendations:
+		return errText("recommendations: wrong number of entries")
+	}
+	for _, rec := range rule.Recommendations {
+		switch {
+		case !recommendationCodes[rec.Code]:
+			return errText("recommendations: unknown code")
+		case rec.Purpose != "" && (!purposes[rec.Purpose] || rec.Purpose == "unknown"):
+			return errText("recommendations: unknown purpose")
+		case rec.KeyBits != nil && (*rec.KeyBits < 1 || *rec.KeyBits > maxKeyBits):
+			return errText("recommendations: key sizes are 1 to 65536 bits")
+		}
+		if err := checkCodes(rec.Algorithms, 1, maxRecommendAlgorithms, namePattern.MatchString); err != nil {
+			return errText("recommendations: " + err.Error())
+		}
+	}
+	return nil
+}
+
+// checkRecommendations refuses a recommendation that names an algorithm no
+// rule covers by its canonical name, the rule's own algorithm without a key
+// size, or a subject that some rule rates vulnerable or other than
+// acceptable.
+func (r *Ruleset) checkRecommendations() error {
+	for i, rule := range r.rules {
+		for _, rec := range rule.Recommendations {
+			for _, target := range rec.Algorithms {
+				if msg := r.checkTarget(rule, rec, target); msg != "" {
+					return invalid("rule %d: a recommendation names %s", i, msg)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkTarget says what is wrong with one recommended algorithm, or "".
+func (r *Ruleset) checkTarget(rule Rule, rec Recommendation, target string) string {
+	rules, ok := r.bySubject[subjectKey(KindAlgorithm, target)]
+	// A rule may point at its own algorithm only to name a key size.
+	if !ok || (target == rule.Algorithm && rec.KeyBits == nil) {
+		return "an algorithm no other rule covers"
+	}
+	for _, t := range rules {
+		if t.Exposure == ExposureVulnerable || t.Classical != ClassicalAcceptable {
+			return "an algorithm rated vulnerable or not acceptable"
+		}
+	}
+	return ""
 }
 
 func checkKeyBits(k *KeyBits) error {

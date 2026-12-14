@@ -10,7 +10,13 @@ import (
 	"testing"
 )
 
-const nist = "https://csrc.nist.gov/pubs/ir/8547/ipd"
+const nist = "https://csrc.nist.gov/pubs/ir/8547/final"
+
+// toMLDSA is the fixture's recommendation: every vulnerable, deprecated or
+// broken rating needs one.
+func toMLDSA() []any {
+	return []any{map[string]any{"code": "replace_with", "algorithms": []any{"ML-DSA"}}}
+}
 
 // fixture is a small valid ruleset as plain data, so a test can damage
 // one field and expect exactly that refusal.
@@ -28,10 +34,11 @@ func fixture() map[string]any {
 			map[string]any{"id": "rsa-signing", "algorithm": "RSA", "purpose": "signature",
 				"keyBits": map[string]any{"atLeast": 2048}, "exposure": "vulnerable", "classical": "acceptable",
 				"defaultPurposes": map[string]any{"otherwise": []any{"signature"}},
-				"reasonCodes":     []any{"shor_vulnerable"}, "citations": []any{nist}},
+				"reasonCodes":     []any{"shor_vulnerable"}, "citations": []any{nist}, "recommendations": toMLDSA()},
 			map[string]any{"id": "openssl", "library": "OpenSSL", "exposure": "unknown", "classical": "unknown",
 				"defaultPurposes": map[string]any{"otherwise": []any{"unknown"}},
 				"reasonCodes":     []any{"library_presence_only"}, "missingFacts": []any{"usage"}},
+			rule("ml-dsa", "ML-DSA", nil, "resistant", "acceptable"),
 		},
 	}
 }
@@ -42,6 +49,9 @@ func rule(id, algorithm string, bits map[string]any, exposure, classical string)
 		"reasonCodes":     []any{"shor_vulnerable"}, "citations": []any{nist}}
 	if bits != nil {
 		r["keyBits"] = bits
+	}
+	if exposure == "vulnerable" || classical == "deprecated" || classical == "broken" {
+		r["recommendations"] = toMLDSA()
 	}
 	return r
 }
@@ -63,7 +73,7 @@ func TestFixtureLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, a := r.Counts(); n != 4 || a != 1 || r.ReleaseVersion() != "2026.12.0" || r.ReleasedAt().Year() != 2026 {
+	if n, a := r.Counts(); n != 5 || a != 1 || r.ReleaseVersion() != "2026.12.0" || r.ReleasedAt().Year() != 2026 {
 		t.Fatalf("%d rules %d aliases %s %s", n, a, r.ReleaseVersion(), r.ReleasedAt())
 	}
 	if !strings.HasPrefix(r.Digest(), "sha256:") || len(r.Digest()) != 71 {
@@ -280,7 +290,7 @@ func TestNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Names(KindAlgorithm); !slices.Equal(got, []string{"rsa", "rsaencryption"}) {
+	if got := r.Names(KindAlgorithm); !slices.Equal(got, []string{"ml-dsa", "rsa", "rsaencryption"}) {
 		t.Errorf("algorithms %v", got)
 	}
 	if got := r.Names(KindLibrary); !slices.Equal(got, []string{"openssl"}) {
@@ -334,7 +344,7 @@ func TestLoadAcceptsTheLimits(t *testing.T) {
 // A band's upper bound is exclusive: a key of exactly that size is not in it.
 func TestBandUpperBoundIsExclusive(t *testing.T) {
 	doc := fixture()
-	doc["rules"] = rules(doc)[:1] // rsa-small only: below 2048
+	doc["rules"] = []any{ruleAt(doc, 0), ruleAt(doc, 4)} // rsa-small (below 2048) and its target
 	r, err := Load(encode(t, doc))
 	if err != nil {
 		t.Fatal(err)
