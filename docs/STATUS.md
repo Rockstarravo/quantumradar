@@ -1720,3 +1720,49 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - Root cause: Fleet reopened the wizard from an effect whenever the link was `#/fleet/add`. Testing Library turns act off while it waits for an element, so on a slow runner the Cancel click could land before that effect ran; the effect then ran and reopened the wizard. A person clicking Cancel straight away could hit the same.
   - Fix: the wizard opens while rendering, only when the link changes to `#/fleet/add`, so nothing runs late.
   - A new test renders outside act and clicks Cancel the moment the wizard appears: it fails on the old code every time, and passes now. The existing test also checks that following the link again reopens the wizard.
+
+## M4 piece 2: the assessment engine (`internal/assessment`)
+
+- **What it does**: `Assess(result, policy, context)` turns the rules' answer for one piece of evidence into a priority: High, Medium, Low or Unknown. It is a pure function: no I/O, clock, randomness or package state. There is no numeric score; tiers are only compared. README's "How priority is decided" explains it for users.
+- **Owner decisions applied (2026-12-13)**:
+  - Tiers rank High > Medium > Low > Unknown.
+  - A host nobody has described faces the internet, with data that must stay secret 2 years (`DefaultConfidentialityYears`, `DefaultReach`).
+  - The High line for key exchange is 5 years of secrecy.
+- **Policy v1**, compiled in, first match per purpose; the finding takes its highest purpose:
+  1. classical broken or deprecated → High (`weak_today`);
+  2. vulnerable key exchange, key transport or encryption, 5 or more years → High (`recorded_traffic_decryptable_later`);
+  3. vulnerable signature or authentication, internet host, criticality high → High;
+  4. other vulnerable signature or authentication → Medium. On an internet host with criticality unknown, `criticality` is listed as missing, because setting it could make this High;
+  5. vulnerable key exchange, under 5 years → Medium;
+  6. vulnerable with purpose unknown → Medium, `purpose` missing;
+  7. resistant, or not applicable and classically acceptable → Low;
+  8. anything else → Unknown. The last row is the fallback.
+- **Assumptions are exact**: a fact is listed as assumed only if a rule that decided the priority looked at it and nobody gave it.
+  - Example: an RSA-2048 certificate on an undescribed host is Medium, assumed `confidentialityYears`, `exposure` and `purpose`.
+  - At 5 years it is High, and only `purpose` is assumed, because the signature's reach no longer decides it.
+- **Each assessment records** the rule, the ruleset release and digest, the policy version, the context revision, the context used (defaults filled in), reasons, missing facts, citations, recommendations and deadlines. Its JSON has no nulls, and the same inputs give byte-identical output.
+- **Decisions that add to the piece's text** (for the owner to confirm):
+  1. `knowledge.Lookup` now stamps `RulesetVersion` and `RulesetDigest` on its `Result`, so `Assess` keeps the requested signature. The ruleset format did not change.
+  2. Vulnerable uses for `hashing`, `protocol` or `other` purposes are Medium (rule 6), not Unknown. Unknown ranks below Low, so a vulnerable key would otherwise be listed under safe ones.
+  3. `Assess` returns an error for a context value outside its vocabulary or range (years 0 to 200, revision 0 or more) and for a Policy not built by `PolicyV1`. An empty field means unknown.
+  4. Sensitivity is recorded, but no v1 rule uses it.
+  5. **Deadlines** (owner, 2026-12-14: say when each use will be deprecated):
+     - every vulnerable use that is still classically acceptable lists NIST's "deprecated after 2030" and "disallowed after 2035" (IR 8547 Tables 2 and 4);
+     - it also lists the US federal move-by dates for its purposes: key exchange by 2030-12-31, signatures by 2031-12-31 (IR 8547, citing OMB M-26-15). A use of unknown purpose gets both;
+     - uses that are already weak get none, since they are past them;
+     - deadlines never change the tier, so results do not change with the calendar.
+  6. Sort order within a tier is `SortKey` plus `Compare`, a list of facts rather than a number.
+- **Tests**:
+  - the owner's acceptance table;
+  - every policy row on hand-built answers;
+  - every combination of unknown and set context values (625);
+  - bad-input refusals;
+  - slice ownership; no nulls in JSON;
+  - deadlines; the sort order, one field at a time;
+  - properties over 3,000 random samples: byte-identical output; raising years, reach, criticality or sensitivity never lowers the tier; resistant and acceptable is always Low;
+  - every baseline answer for 18 names × 4 kinds × 10 purposes × 10 sizes ranks, and nothing vulnerable or weak ranks below Medium.
+- **Results**:
+  - statement coverage: `internal/assessment` 100%, `internal/knowledge` 100%;
+  - mutation (gremlins): 33 killed, 1 survivor, 97.06%. The survivor turns `<` into `<=` in `Tier.above`, which only differs for equal tiers, where either choice keeps the same top tier;
+  - gremlins also reports 4 mutants "not covered" in `compareBits`, which Go's coverage counts as covered; the sort tests exercise every branch;
+  - `internal/assessment` is added to the weekly mutation workflow.

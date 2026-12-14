@@ -272,3 +272,14 @@ func TestChaChaIsNotCoveredByNIST(t *testing.T) {
 }
 
 func ptr64(n int64) *int64 { return &n }
+
+// Every answer names the ruleset that gave it, known or not.
+func TestLookupNamesItsRuleset(t *testing.T) {
+	r := baseline(t)
+	for _, e := range []knowledge.Evidence{{Algorithm: ptr("RSA")}, {Algorithm: ptr("nonsense")}, {}} {
+		got := r.Lookup(e)
+		if got.RulesetVersion != r.ReleaseVersion() || got.RulesetDigest != r.Digest() || got.RulesetVersion == "" {
+			t.Errorf("%+v", got)
+		}
+	}
+}

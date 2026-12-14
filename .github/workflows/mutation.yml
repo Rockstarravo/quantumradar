@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [internal/inventory, internal/agent, internal/knowledge]
+        package: [internal/inventory, internal/agent, internal/knowledge, internal/assessment]
     permissions:
       contents: read
     services:
