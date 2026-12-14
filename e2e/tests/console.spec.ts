@@ -20,12 +20,21 @@ test("the demo collector's findings arrive and open in a drawer", async ({ page 
     await expect(page.getByRole("button", { name: /^Details: / }).first()).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 180_000, intervals: [5_000] });
 
+  // The worker ranks each finding moments after it arrives; the list opens
+  // with the highest priority first.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.locator("td .priority").first()).toHaveText(/^(High|Medium|Low|Unknown)$/, { timeout: 2_000 });
+  }).toPass({ timeout: 60_000, intervals: [2_000] });
+
   const details = page.getByRole("button", { name: /^Details: / }).first();
   const name = (await details.getAttribute("aria-label"))!.replace(/^Details: /, "");
   await details.click();
   const drawer = page.getByRole("dialog", { name });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name })).toBeFocused();
+  await expect(drawer.getByRole("heading", { name: "Priority" })).toBeVisible();
+  await expect(drawer.getByText(/^Ranked by rule /)).toBeVisible();
   await expectAccessible(page, ".drawer");
 
   await page.keyboard.press("Escape");
