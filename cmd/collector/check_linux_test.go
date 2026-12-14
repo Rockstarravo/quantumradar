@@ -49,6 +49,7 @@ func TestCheckReportsAReadyCollector(t *testing.T) {
 		"ok    policy: 2 folders allowed (root, spare)",
 		"ok    folder root: readable",
 		"ok    folder spare: readable",
+		"ok    spool: no scans waiting to be sent",
 		"ok    server: reached; 1 scope assigned",
 		"ok    scope 22222222: due now; the next run scans it",
 		"",

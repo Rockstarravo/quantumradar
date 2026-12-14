@@ -187,6 +187,24 @@ export interface Collector {
   lastScanId: string | null;
   assets: { assetId: string; name: string; expiresAt: string | null }[];
   assetsTruncated: boolean;
+  // state is the server's one rule for the collector's condition; see
+  // labels.ts for the words. A code this console does not know is shown
+  // as it is.
+  state: string;
+  // What the last heartbeat said is stuck on the host; null when that
+  // collector is too old to say.
+  spoolBytes: number | null;
+  scansWaiting: number | null;
+  oldestWaitingAt: string | null;
+  lastError: string | null;
+  // Scans the host removed unsent in the last 7 days, by reason.
+  scansDropped: { dropped: number; expired: number; damaged: number; refused: number };
+}
+
+export interface CollectorSummary {
+  byState: Record<string, number>;
+  attention: number;
+  total: number;
 }
 
 export interface Asset {
@@ -259,7 +277,8 @@ export type HealthStatus = "ok" | "warn" | "fail";
 
 export interface SystemHealth {
   status: HealthStatus;
-  checks: { area: string; status: HealthStatus; message: string }[];
+  // link, when set, is the console route that shows what a check is about.
+  checks: { area: string; status: HealthStatus; message: string; link?: string }[];
   asOf: string;
 }
 
@@ -408,7 +427,10 @@ export const api = {
       { cursor, limit: "25", assetId: filters.assetId || undefined, state: filters.state || undefined },
       { background },
     ),
-  collectors: (cursor?: string, background = false) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }, { background }),
+  // state filters by a comma list of states, or "attention".
+  collectors: (cursor?: string, background = false, state?: string) =>
+    getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50", state: state || undefined }, { background }),
+  collectorSummary: () => getJSON<CollectorSummary>("/v1/collectors/summary"),
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),

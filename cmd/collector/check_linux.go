@@ -47,10 +47,12 @@ func (r *report) fail(format string, args ...any) {
 	fmt.Fprintf(r.out, "FAIL  "+format+"\n", args...)
 }
 
-// runCheck tests an installed collector without scanning or changing
-// anything: its state and certificate, the CA bundle, the host's policy and
-// folders, and an authenticated request for its plans, each of which it
-// holds against the policy. It neither renews the certificate nor uploads.
+// runCheck tests an installed collector without scanning or changing its
+// scans or settings: its state and certificate, the CA bundle, the host's
+// policy and folders, the scans waiting to be sent, and an authenticated
+// request for its plans, each of which it holds against the policy. It
+// neither renews the certificate nor uploads. Once the server answers, it
+// sends a heartbeat with what it found, so that the console shows the same.
 func runCheck(ctx context.Context, args []string, output, diagnostics io.Writer) int {
 	const line = "collector check -state DIR -server https://HOST:9443 -ca FILE -policy FILE"
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
@@ -68,10 +70,15 @@ func runCheck(ctx context.Context, args []string, output, diagnostics io.Writer)
 	state, creds := checkState(r, *stateDir, now)
 	roots := checkCA(r, *caFile)
 	policy := checkPolicy(r, *policyFile)
+	var sp *agent.Spool
+	spoolRead := false
+	if state != nil {
+		sp, spoolRead = checkSpool(r, state, now)
+	}
 
 	code := exitOK
 	if state != nil && creds != nil && roots != nil {
-		code = checkServer(ctx, r, state, *server, roots, policy, now, diagnostics)
+		code = checkServer(ctx, r, state, sp, spoolRead, *server, roots, policy, now, diagnostics)
 	} else {
 		r.fail("server: not tried until the problems above are fixed")
 	}
@@ -187,8 +194,70 @@ var listFolder = func(root string) error {
 	return nil
 }
 
-func checkServer(ctx context.Context, r *report, state *agent.State, server string, roots *x509.CertPool, policy *agent.Policy, now time.Time,
-	diagnostics io.Writer) int {
+// checkSpool reports the scans waiting on this host to be sent and those
+// removed unsent that the server has not been told about. It reads the
+// spool without creating or tidying it, and says whether it could: the
+// spool is nil when the collector has not run yet.
+func checkSpool(r *report, state *agent.State, now time.Time) (*agent.Spool, bool) {
+	sp, err := state.ExistingSpool(time.Now)
+	if err != nil {
+		r.fail("spool: the spool folder must be private to this user")
+		return nil, false
+	}
+	var waiting int64
+	var oldest time.Time
+	if sp != nil {
+		if waiting, oldest, err = sp.Backlog(); err != nil {
+			r.fail("spool: cannot be read by this user")
+			return nil, false
+		}
+	}
+	switch {
+	case waiting == 0:
+		r.ok("spool: no scans waiting to be sent")
+	case oldest.IsZero():
+		r.warn("spool: %s waiting to be sent; the next run sends them", count(int(waiting), "scan", "scans"))
+	case now.Sub(oldest) > agent.SpoolRetention-48*time.Hour:
+		r.warn("spool: %s waiting to be sent, the oldest from %s; it is removed unsent on %s unless the server takes it first",
+			count(int(waiting), "scan", "scans"), minute(oldest), minute(oldest.Add(agent.SpoolRetention)))
+	default:
+		r.warn("spool: %s waiting to be sent, the oldest from %s; the next run sends them", count(int(waiting), "scan", "scans"), minute(oldest))
+	}
+	if dropped, err := state.PendingDrops(); err == nil && dropped.Count > 0 {
+		r.warn("spool: %s removed unsent since the server last heard from this collector (%s); the console shows them once it does",
+			count(int(dropped.Count), "scan was", "scans were"), reasons(dropped.Reasons))
+	}
+	return sp, true
+}
+
+// reasons says how many listed drops had each reason.
+func reasons(list []string) string {
+	var parts []string
+	for _, reason := range []string{"expired", "damaged", "refused"} {
+		if n := countOf(list, reason); n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", reason, n))
+		}
+	}
+	if len(parts) == 0 {
+		return "no reason kept"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func countOf(list []string, v string) int {
+	n := 0
+	for _, s := range list {
+		if s == v {
+			n++
+		}
+	}
+	return n
+}
+
+func minute(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+
+func checkServer(ctx context.Context, r *report, state *agent.State, sp *agent.Spool, spoolRead bool, server string, roots *x509.CertPool,
+	policy *agent.Policy, now time.Time, diagnostics io.Writer) int {
 	client, err := agent.NewClient(state, server, roots, collectorVersion, checkRetry, time.Now)
 	if err != nil {
 		r.fail("server: the address must be https://HOST:PORT")
@@ -200,6 +269,10 @@ func checkServer(ctx context.Context, r *report, state *agent.State, server stri
 	if err != nil {
 		r.fail("server: no answer with this collector's certificate (details below)")
 		return failure(diagnostics, "check", err)
+	}
+	if spoolRead {
+		// The server answered: tell it what waits here, as a run would.
+		heartbeat(ctx, client, state, sp, &spoolSummary{}, diagnostics)
 	}
 	if len(plans) == 0 {
 		r.warn("server: reached; no scope is assigned to this collector yet, so a run scans nothing. Assign it in the console (Fleet)")

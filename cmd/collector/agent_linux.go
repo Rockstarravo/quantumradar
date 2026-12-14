@@ -100,6 +100,28 @@ func readAuthorization(path string) (string, error) {
 	return value, nil
 }
 
+// failureCode is the heartbeat's word for why a step failed: one of
+// contracts.HeartbeatErrors, matching the cases failure reports.
+func failureCode(err error) string {
+	var se *agent.StatusError
+	switch {
+	case errors.Is(err, agent.ErrRejected):
+		return "rejected"
+	case errors.As(err, &se) && se.Code == "server_certificate_rejected":
+		return "server_untrusted"
+	case errors.As(err, &se):
+		return "server_refused"
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return "stopped"
+	case errors.Is(err, agent.ErrSpoolFull):
+		return "spool_full"
+	case errors.Is(err, agent.ErrGaveUp):
+		return "unavailable"
+	default:
+		return "failed"
+	}
+}
+
 // failure turns an agent error into an exit status and a diagnostic that
 // names no path, secret or server-provided text beyond a short code.
 func failure(diagnostics io.Writer, step string, err error) int {
@@ -211,6 +233,16 @@ type spoolSummary struct {
 	// unreachable server would only make each attempt wait out its
 	// retries. The spool keeps everything for the next run.
 	deferred bool
+	// lastError is the run's first delivery failure, as the heartbeat
+	// reports it, or "".
+	lastError string
+}
+
+// failed notes the run's first failure for the heartbeat.
+func (s *spoolSummary) failed(code string) {
+	if s.lastError == "" {
+		s.lastError = code
+	}
 }
 
 // openSpool opens the state directory's spool with a limit in MiB.
@@ -234,6 +266,7 @@ func drain(ctx context.Context, client *agent.Client, sp *agent.Spool, sum *spoo
 	}
 	if err != nil {
 		sum.deferred = true
+		sum.failed(failureCode(err))
 		return failure(diagnostics, "upload", err)
 	}
 	return exitOK
@@ -337,23 +370,26 @@ func deliverTarget(ctx context.Context, step string, a uploadArgs, t target,
 	var sum spoolSummary
 	// Older scans go first, so that the new scan lands after them.
 	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
+		heartbeat(ctx, client, state, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, code)
 	}
 	if reason := spoolRefusal(sp, t); reason != "" {
 		fmt.Fprintln(diagnostics, step+": not scanning: "+reason)
-		heartbeat(ctx, client, sp, &sum, diagnostics)
+		sum.noteRefusal(reason)
+		heartbeat(ctx, client, state, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, exitPartial)
 	}
 	result, err := produce(state, sp)
 	if err != nil {
 		code := failure(diagnostics, "spool", err)
-		heartbeat(ctx, client, sp, &sum, diagnostics)
+		sum.failed(failureCode(err))
+		heartbeat(ctx, client, state, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, code)
 	}
 	result.Renewed = renewed
 	code := drain(ctx, client, sp, &sum, diagnostics)
 	result.Pending = !slices.Contains(sum.Spool.Delivered, result.ScanID)
-	heartbeat(ctx, client, sp, &sum, diagnostics)
+	heartbeat(ctx, client, state, sp, &sum, diagnostics)
 	if c := writeResult(output, diagnostics, result); c != exitOK && code == exitOK {
 		code = c
 	}
@@ -401,23 +437,72 @@ type target struct {
 	detectors []string
 }
 
-// heartbeat reports health, the spool's size and the last scan delivered.
-// It is skipped once delivery was deferred, so a rejected collector stays
-// silent and an unreachable server is not waited on twice.
-func heartbeat(ctx context.Context, client *agent.Client, sp *agent.Spool, sum *spoolSummary, diagnostics io.Writer) {
-	if sum.deferred {
+// noteRefusal notes a full spool, which stops new scans, for the heartbeat.
+func (s *spoolSummary) noteRefusal(reason string) {
+	if reason == agent.SkipSpoolFull {
+		s.failed("spool_full")
+	}
+}
+
+// Heartbeat time limits: a normal one rides out the usual retries; one
+// sent after delivery failed is tried once, briefly, so an unreachable
+// server is not waited on twice.
+const (
+	heartbeatTimeout         = time.Minute
+	deferredHeartbeatTimeout = 15 * time.Second
+)
+
+// health is what this run's heartbeat reports: the spool's size and what
+// waits in it, the scans removed unsent that no heartbeat has reported
+// yet, the last scan delivered and why delivery failed, if it did. A nil
+// spool is one the collector has not made yet: nothing waits.
+func health(state *agent.State, sp *agent.Spool, sum *spoolSummary) agent.Health {
+	h := agent.Health{Capabilities: capabilities(), LastError: sum.lastError}
+	if id := sum.lastDelivered(); id != "" {
+		h.LastScanID = &id
+	}
+	if sp != nil {
+		h.SpoolBytes, _ = sp.Bytes()
+		h.Waiting, h.OldestWaiting, _ = sp.Backlog()
+	}
+	h.Dropped, _ = state.PendingDrops()
+	return h
+}
+
+// heartbeat reports health. After a delivery failure it is tried once,
+// quietly, so that the console learns what is stuck and why when only
+// scans cannot get through. The dropped scans it carries are forgotten only once the
+// server has taken them.
+func heartbeat(ctx context.Context, client *agent.Client, state *agent.State, sp *agent.Spool, sum *spoolSummary, diagnostics io.Writer) {
+	if ctx.Err() != nil || sum.lastError == "rejected" || sum.lastError == "server_untrusted" {
+		// A stopped run ends without asking the server more; a refused
+		// collector stays silent, and one that cannot trust the server
+		// sends it nothing.
 		return
 	}
-	hbCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	var last *string
-	if id := sum.lastDelivered(); id != "" {
-		last = &id
+	timeout := heartbeatTimeout
+	if sum.deferred {
+		timeout = deferredHeartbeatTimeout
 	}
-	used, _ := sp.Bytes()
+	hbCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	h := health(state, sp, sum)
 	// Health only; a failed heartbeat does not undo a sealed upload.
-	if err := client.Heartbeat(hbCtx, capabilities(), used, last); err != nil {
-		failure(diagnostics, "heartbeat", err)
+	legacy, err := client.Heartbeat(hbCtx, h, sum.deferred)
+	if err != nil {
+		if !sum.deferred {
+			// After a failed delivery, the reason is already reported.
+			failure(diagnostics, "heartbeat", err)
+		}
+		return
+	}
+	if state.NoteLegacy(legacy) {
+		fmt.Fprintln(diagnostics, "heartbeat: the server is older than this collector and took the heartbeat without the scan backlog; upgrade the server to see waiting and dropped scans in the console")
+	}
+	if !legacy {
+		if err := state.AcknowledgeDrops(h.Dropped); err != nil {
+			fmt.Fprintln(diagnostics, "heartbeat: could not clear the reported dropped scans; the next heartbeat reports them again")
+		}
 	}
 }
 
@@ -589,11 +674,16 @@ func runManaged(ctx context.Context, args []string, output, diagnostics io.Write
 	var sum spoolSummary
 	// Deliver what earlier runs left before scanning anything new.
 	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
+		heartbeat(ctx, client, state, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, code)
 	}
 	plans, err := client.Plans(reqCtx)
 	if err != nil {
-		return finish(output, diagnostics, sp, &sum, failure(diagnostics, "plans", err))
+		code := failure(diagnostics, "plans", err)
+		sum.deferred = true
+		sum.failed(failureCode(err))
+		heartbeat(ctx, client, state, sp, &sum, diagnostics)
+		return finish(output, diagnostics, sp, &sum, code)
 	}
 	return finish(output, diagnostics, sp, &sum, runPlans(ctx, client, state, sp, &sum, policy, plans, output, diagnostics, parsers))
 }
@@ -608,12 +698,14 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 		t := target{asset: plan.AssetID, scope: plan.ScopeID, revision: plan.Revision, roots: roots, detectors: plan.Detectors}
 		if skip == "" {
 			skip = spoolRefusal(sp, t)
+			sum.noteRefusal(skip)
 		}
 		result := runResult{PlanID: plan.PlanID, Skipped: skip}
 		if skip == "" {
 			r, err := scanToSpool(ctx, state, sp, t, parsers)
 			if err != nil {
 				failure(diagnostics, "spool", err)
+				sum.failed(failureCode(err))
 				code, result.Failed = exitPartial, true
 			} else {
 				result.ScanID, result.Outcome, result.Observations, result.Dropped = r.ScanID, r.Outcome, r.Observations, r.Dropped
@@ -621,6 +713,7 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 				result.Pending = !slices.Contains(sum.Spool.Delivered, r.ScanID)
 				if c == exitRejected || ctx.Err() != nil {
 					_ = enc.Encode(result)
+					heartbeat(ctx, client, state, sp, sum, diagnostics)
 					return c
 				}
 				if c != exitOK {
@@ -636,6 +729,6 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 			return exitPartial
 		}
 	}
-	heartbeat(ctx, client, sp, sum, diagnostics)
+	heartbeat(ctx, client, state, sp, sum, diagnostics)
 	return code
 }

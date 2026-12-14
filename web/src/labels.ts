@@ -57,3 +57,175 @@ export const concernHelp: Record<string, string> = {
   weak_key: "An RSA, DSA or Diffie-Hellman key under 2048 bits, or an elliptic-curve key under 224 bits.",
   legacy_algorithm: "MD5, SHA-1, DES, triple DES, RC2 or RC4: no longer considered safe.",
 };
+
+// Collector states, worst first, as the server's rule orders them. The
+// tone is for the chip; the word always says it, never the colour alone.
+const collectorStates: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "muted" }> = {
+  refused: { label: "Refused", tone: "bad" },
+  dropping: { label: "Scans dropped", tone: "bad" },
+  offline: { label: "Offline", tone: "bad" },
+  late: { label: "Late", tone: "warn" },
+  behind: { label: "Behind", tone: "warn" },
+  never_connected: { label: "Never connected", tone: "muted" },
+  healthy: { label: "Healthy", tone: "ok" },
+};
+
+export const collectorStateCodes = Object.keys(collectorStates);
+
+export function collectorStateLabel(state: string): string {
+  return collectorStates[state]?.label ?? state;
+}
+
+export function collectorStateTone(state: string): string {
+  return collectorStates[state]?.tone ?? "muted";
+}
+
+// Why a host removed a scan unsent.
+const dropReasons: Record<string, string> = {
+  expired: "too old to send (scans wait at most 7 days)",
+  damaged: "damaged on the host's disk",
+  refused: "refused by the server",
+};
+
+export function dropReasonLabel(reason: string): string {
+  return dropReasons[reason] ?? reason;
+}
+
+// What went wrong the last time a collector ran, as it reported it.
+const collectorErrors: Record<string, string> = {
+  rejected: "the server refused this collector",
+  server_untrusted: "the server's certificate did not match the CA the host trusts",
+  server_refused: "the server refused a scan",
+  unavailable: "the server could not be reached",
+  stopped: "the run was stopped before it finished",
+  spool_full: "the host's space for waiting scans was full",
+  failed: "a run failed",
+};
+
+export function collectorErrorLabel(code: string): string {
+  return collectorErrors[code] ?? code;
+}
+
+// Commands a next step offers, run on the host as root. The check runs
+// from the folder the install command downloaded the installer to.
+export const collectorCommands = {
+  check: "sudo sh collector-install.sh --check",
+  status: "systemctl status quantumradar-collector",
+  scanNow: "sudo systemctl start quantumradar-collector.service",
+  start: "sudo systemctl enable --now quantumradar-collector.timer",
+};
+
+// A next step: a command to copy, a link, or reactivating the collector.
+export type CollectorStep =
+  | { kind: "command"; text: string; command: string }
+  | { kind: "link"; text: string; href: string; action: string }
+  | { kind: "reactivate"; text: string };
+
+// CollectorFacts is what the advice reads from a collector.
+export interface CollectorFacts {
+  state: string;
+  status: string;
+  heartbeat: string | null;
+  scansWaiting: number | null;
+  oldestWaitingAt: string | null;
+  lastError: string | null;
+  scansDropped: { dropped: number; expired: number; damaged: number; refused: number };
+  // The host's scans page, when the collector is assigned to one.
+  hostHref: string | null;
+}
+
+export interface CollectorAdvice {
+  // The problem in one plain sentence.
+  problem: string;
+  // What Quantum Radar is already doing about it.
+  doing: string;
+  steps: CollectorStep[];
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+// droppedReasons says why scans were dropped: "2 too old to send …, 1
+// refused by the server".
+export function droppedReasons(d: CollectorFacts["scansDropped"]): string {
+  const parts = (["expired", "damaged", "refused"] as const).filter((r) => d[r] > 0).map((r) => `${d[r]} ${dropReasonLabel(r)}`);
+  const unsaid = d.dropped - d.expired - d.damaged - d.refused;
+  if (unsaid > 0) parts.push(`${unsaid} for reasons the host did not keep`);
+  return parts.join(", ");
+}
+
+// collectorAdvice says what is wrong with a collector, what is already
+// happening about it and what to do next. ago turns a time into words
+// such as "3 hours ago".
+export function collectorAdvice(c: CollectorFacts, now: number, ago: (t: string) => string): CollectorAdvice {
+  const check: CollectorStep = { kind: "command", text: "Check the collector on the host:", command: collectorCommands.check };
+  switch (c.state) {
+    case "refused":
+      if (c.status === "suspended")
+        return {
+          problem: "This collector is suspended, so the server refuses its scans.",
+          doing: "Its scans wait on the host until it is reactivated, for at most 7 days.",
+          steps: [{ kind: "reactivate", text: "Let it send scans again:" }],
+        };
+      return {
+        problem:
+          c.status === "revoked"
+            ? "This collector is revoked and can never send scans again."
+            : "The server refused this collector's certificate the last time it reported.",
+        doing: "Nothing: it stops sending until the host is enrolled again.",
+        steps: [{ kind: "link", text: "Enroll the host again with a new collector:", href: "#/fleet/add", action: "Add a host" }],
+      };
+    case "dropping": {
+      const n = c.scansDropped.dropped;
+      const steps: CollectorStep[] = [check, { kind: "command", text: "Then scan again now:", command: collectorCommands.scanNow }];
+      if (c.hostHref) steps.push({ kind: "link", text: "See the new scan arrive:", href: c.hostHref, action: "Open the host's scans" });
+      return {
+        problem: `${n} ${n === 1 ? "scan from this host was" : "scans from this host were"} dropped, so its findings may be out of date.`,
+        doing: `It keeps scanning on its timer. Why they were dropped: ${droppedReasons(c.scansDropped)}.`,
+        steps,
+      };
+    }
+    case "offline":
+      return {
+        problem: c.heartbeat ? `Last heard from ${ago(c.heartbeat)}.` : "Not heard from.",
+        doing: "The server keeps its findings. Scans wait on the host until it reports, for at most 7 days.",
+        steps: [check, { kind: "command", text: "Or see whether its service runs:", command: collectorCommands.status }],
+      };
+    case "late":
+      return {
+        problem: `It missed its last two runs; last heard from ${c.heartbeat ? ago(c.heartbeat) : "never"}.`,
+        doing: "The server waits for its next run. It shows as Offline after a day without a report.",
+        steps: [{ kind: "command", text: "See whether its service runs:", command: collectorCommands.status }],
+      };
+    case "behind": {
+      const n = c.scansWaiting ?? 0;
+      const oldest = c.oldestWaitingAt;
+      const old = oldest !== null && now - Date.parse(oldest) > dayMs;
+      return {
+        problem: `${plural(n, "scan is", "scans are")} waiting to send${oldest ? `, the oldest from ${ago(oldest)}` : ""}.`,
+        doing: "It resends them on every run.",
+        steps: old ? [check] : [],
+      };
+    }
+    case "never_connected":
+      return {
+        problem: "This collector enrolled but has never reported.",
+        doing: "The server waits for its first run.",
+        steps: [
+          { kind: "command", text: "Start its timer on the host:", command: collectorCommands.start },
+          { kind: "command", text: "Then check it:", command: collectorCommands.check },
+        ],
+      };
+    case "healthy":
+      return { problem: "Nothing needs doing.", doing: "It reports on every run.", steps: [] };
+    default:
+      return {
+        problem: `The server reports the state ${c.state}, which this console does not know yet.`,
+        doing: "Update the console to see what it means.",
+        steps: [],
+      };
+  }
+}

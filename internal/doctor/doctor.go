@@ -30,12 +30,9 @@ const expiryWarning = 30 * 24 * time.Hour
 // doctorTimeout bounds each network check.
 const doctorTimeout = 5 * time.Second
 
-// Doctor's thresholds for a worker that is not keeping up and for a
-// collector that has gone quiet.
-const (
-	jobOverdue     = 5 * time.Minute
-	collectorQuiet = 24 * time.Hour
-)
+// Doctor's threshold for a worker that is not keeping up. When a
+// collector counts as late or offline is collectorhealth's rule.
+const jobOverdue = 5 * time.Minute
 
 // doctorReport prints one line per check, "ok", "warn" or "FAIL", in the
 // same form as the collector's check.
@@ -64,6 +61,10 @@ func (r *doctorReport) add(c Check) {
 	case StatusOK:
 		r.ok("%s: %s", c.Area, c.Message)
 	case StatusWarn:
+		if c.Link != "" {
+			r.warn("%s: %s Open Collectors in the console.", c.Area, c.Message)
+			return
+		}
 		r.warn("%s: %s", c.Area, c.Message)
 	default:
 		r.fail("%s: %s", c.Area, c.Message)
@@ -169,13 +170,13 @@ func expiry(r *doctorReport, what string, cert *x509.Certificate, now time.Time)
 func Certificate(area string, cert *x509.Certificate, now time.Time) Check {
 	switch until := cert.NotAfter.Format("2006-01-02"); {
 	case now.After(cert.NotAfter):
-		return Check{area, StatusFail, fmt.Sprintf("expired on %s; replace it", until)}
+		return Check{Area: area, Status: StatusFail, Message: fmt.Sprintf("expired on %s; replace it", until)}
 	case now.Before(cert.NotBefore):
-		return Check{area, StatusFail, fmt.Sprintf("not valid until %s; check this machine's clock", cert.NotBefore.Format("2006-01-02"))}
+		return Check{Area: area, Status: StatusFail, Message: fmt.Sprintf("not valid until %s; check this machine's clock", cert.NotBefore.Format("2006-01-02"))}
 	case cert.NotAfter.Sub(now) < expiryWarning:
-		return Check{area, StatusWarn, fmt.Sprintf("expires on %s, %s; replace it soon", until, within(cert.NotAfter.Sub(now)))}
+		return Check{Area: area, Status: StatusWarn, Message: fmt.Sprintf("expires on %s, %s; replace it soon", until, within(cert.NotAfter.Sub(now)))}
 	default:
-		return Check{area, StatusOK, "valid until " + until}
+		return Check{Area: area, Status: StatusOK, Message: "valid until " + until}
 	}
 }
 
@@ -300,6 +301,9 @@ type Check struct {
 	Area    string `json:"area"`
 	Status  Status `json:"status"`
 	Message string `json:"message"`
+	// Link, when set, is the console page that shows what the check is
+	// about, as a route such as "collectors?state=behind".
+	Link string `json:"link,omitempty"`
 }
 
 // Database checks what the server's own database says about its health:
@@ -311,43 +315,29 @@ func Database(ctx context.Context, pool *pgxpool.Pool, now time.Time) []Check {
 	current, latest, err := postgres.SchemaVersions(ctx, pool)
 	switch {
 	case err != nil:
-		return []Check{{"database", StatusFail, "connected, but cannot read the schema version"}}
+		return []Check{{Area: "database", Status: StatusFail, Message: "connected, but cannot read the schema version"}}
 	case current > latest:
-		return []Check{{"database", StatusFail, fmt.Sprintf("schema version %d is newer than this server (%d); run the newer server", current, latest)}}
+		return []Check{{Area: "database", Status: StatusFail, Message: fmt.Sprintf("schema version %d is newer than this server (%d); run the newer server", current, latest)}}
 	case current < latest:
-		return []Check{{"database", StatusWarn, fmt.Sprintf("schema version %d of %d; serve applies the rest when it starts", current, latest)}}
+		return []Check{{Area: "database", Status: StatusWarn, Message: fmt.Sprintf("schema version %d of %d; serve applies the rest when it starts", current, latest)}}
 	}
-	out := []Check{{"database", StatusOK, fmt.Sprintf("connected, schema version %d", current)}}
+	out := []Check{{Area: "database", Status: StatusOK, Message: fmt.Sprintf("connected, schema version %d", current)}}
 
 	var overdue, failed int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'pending' AND next_attempt_at < $1),
 		count(*) FILTER (WHERE state = 'failed') FROM job`, now.Add(-jobOverdue)).Scan(&overdue, &failed); err != nil {
-		return append(out, Check{"worker", StatusFail, "cannot read the job queue"})
+		return append(out, Check{Area: "worker", Status: StatusFail, Message: "cannot read the job queue"})
 	}
 	if overdue > 0 {
-		out = append(out, Check{"worker", StatusWarn, fmt.Sprintf("%s waiting for more than %d minutes; check that the worker is running", count(overdue, "job", "jobs"), int(jobOverdue.Minutes()))})
+		out = append(out, Check{Area: "worker", Status: StatusWarn, Message: fmt.Sprintf("%s waiting for more than %d minutes; check that the worker is running", count(overdue, "job", "jobs"), int(jobOverdue.Minutes()))})
 	} else {
-		out = append(out, Check{"worker", StatusOK, "keeping up"})
+		out = append(out, Check{Area: "worker", Status: StatusOK, Message: "keeping up"})
 	}
 	if failed > 0 {
-		out = append(out, Check{"findings", StatusWarn, fmt.Sprintf("%s could not update the findings; retry them from the scan's page in the console", count(failed, "scan", "scans"))})
+		out = append(out, Check{Area: "findings", Status: StatusWarn, Message: fmt.Sprintf("%s could not update the findings; retry them from the scan's page in the console", count(failed, "scan", "scans"))})
 	}
 
-	var active, quiet int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'active'),
-		count(*) FILTER (WHERE status = 'active' AND (last_heartbeat IS NULL OR last_heartbeat < $1)) FROM collector`,
-		now.Add(-collectorQuiet)).Scan(&active, &quiet); err != nil {
-		return append(out, Check{"collectors", StatusFail, "cannot read them"})
-	}
-	switch {
-	case active == 0:
-		out = append(out, Check{"collectors", StatusOK, "none yet; add a host in the console (Fleet)"})
-	case quiet > 0:
-		out = append(out, Check{"collectors", StatusWarn, fmt.Sprintf("%d of %d active not heard from in a day; see Collectors in the console", quiet, active)})
-	default:
-		out = append(out, Check{"collectors", StatusOK, fmt.Sprintf("%s, all heard from in the last day", count(active, "active", "active"))})
-	}
-	return out
+	return append(out, collectorChecks(ctx, pool, now)...)
 }
 
 func doctorOIDC(ctx context.Context, r *doctorReport, c *serverconfig.Flags) {

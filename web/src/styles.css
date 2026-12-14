@@ -1074,3 +1074,34 @@ ul.reasons {
 .cards.priorities button.card strong {
   font-size: 1.9rem;
 }
+
+/* Collector health: the count that links to Collectors, and the drawer's
+   problem, what is being done and the next step, one under the other. */
+.attention {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--warn);
+}
+
+dl.advice {
+  display: block;
+}
+
+dl.advice dt {
+  margin-top: 0.75rem;
+}
+
+dl.advice dd + dd {
+  margin-top: 0.5rem;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.command code {
+  overflow-wrap: anywhere;
+}

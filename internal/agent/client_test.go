@@ -348,7 +348,7 @@ func TestRetriesAreBounded(t *testing.T) {
 	_, c := e.enrolled(t)
 	c.t.retry.Attempts = 3
 	e.faults.queue("/heartbeat", "503", "503", "503", "503")
-	err := c.Heartbeat(context.Background(), nil, 0, nil)
+	_, err := c.Heartbeat(context.Background(), Health{}, false)
 	if err == nil || !strings.Contains(err.Error(), "gave up after 3 attempts") {
 		t.Fatalf("bounded retry: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestRenewalAtHalfLifeRecoversALostAnswer(t *testing.T) {
 	// After the overlap the old certificate is dead; the client must be
 	// using the new one.
 	e.clock.advance(inventory.RenewalOverlap + time.Minute)
-	if err := c.Heartbeat(context.Background(), []string{"x509:1"}, 4096, nil); err != nil {
+	if _, err := c.Heartbeat(context.Background(), Health{Capabilities: []string{"x509:1"}, SpoolBytes: 4096}, false); err != nil {
 		t.Fatalf("heartbeat on renewed certificate: %v", err)
 	}
 	var spoolBytes int64
