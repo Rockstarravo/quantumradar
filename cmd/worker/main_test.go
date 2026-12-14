@@ -12,7 +12,9 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/jobs"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestUsage(t *testing.T) {
@@ -31,7 +33,11 @@ func TestWorkerStopsOnCancelAndRunsMaintenance(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
-		work(ctx, inventory.New(pool, nil, nil), jobs.New(pool, nil), config{poll: 10 * time.Millisecond, maintenance: time.Hour},
+		rules, err := knowledge.Baseline()
+		if err != nil {
+			panic(err)
+		}
+		work(ctx, inventory.New(pool, nil, nil), rules, jobs.New(pool, nil), config{poll: 10 * time.Millisecond, maintenance: time.Hour},
 			slog.New(slog.NewTextHandler(io.Discard, nil)))
 		close(done)
 	}()
@@ -57,5 +63,101 @@ func TestLogProjectionNamesPermanentFailures(t *testing.T) {
 	// Causes are not logged: they may carry stored data.
 	if strings.Contains(buf.String(), "secret detail") {
 		t.Fatalf("log leaks the cause: %q", buf.String())
+	}
+}
+
+// runFor runs the worker against pool until d has passed.
+func runFor(t *testing.T, pool *pgxpool.Pool, d time.Duration) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	var out bytes.Buffer
+	code := run(ctx, []string{"-database-url", pool.Config().ConnString(), "-poll", "10ms"}, &out)
+	return code, out.String()
+}
+
+func TestRunRecordsTheRulesOnce(t *testing.T) {
+	pool := pgtest.New(t)
+	code, out := runFor(t, pool, 300*time.Millisecond)
+	if code != 0 || !strings.Contains(out, "ranking every finding again") {
+		t.Fatalf("first start: exit %d, %q", code, out)
+	}
+	code, out = runFor(t, pool, 300*time.Millisecond)
+	if code != 0 || strings.Contains(out, "ranking every finding again") {
+		t.Fatalf("second start: exit %d, %q", code, out)
+	}
+}
+
+func TestRunRefusesWhatItCannotRankBy(t *testing.T) {
+	pool := pgtest.New(t)
+	saved := loadRules
+	t.Cleanup(func() { loadRules = saved })
+	loadRules = func() (*knowledge.Ruleset, error) { return nil, errors.New("digest mismatch") }
+	if code, out := runFor(t, pool, time.Second); code != 1 || !strings.Contains(out, "assessment rules cannot be used") {
+		t.Fatalf("broken rules: exit %d, %q", code, out)
+	}
+	loadRules = saved
+
+	_, err := pool.Exec(context.Background(), `DROP TABLE assessment_basis`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runFor(t, pool, time.Second); code != 1 || !strings.Contains(out, "cannot record the assessment rules") {
+		t.Fatalf("no basis table: exit %d, %q", code, out)
+	}
+}
+
+func TestWorkerRanksFindingsAndLogsFailures(t *testing.T) {
+	pool := pgtest.New(t)
+	ctx := context.Background()
+	store := inventory.New(pool, nil, nil)
+	admin := inventory.Principal{Kind: "local_admin", ID: "test"}
+	const asset, scope = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000001"
+	if err := store.PutAsset(ctx, admin, asset, inventory.AssetInput{Kind: "host", Namespace: "site", ExternalIdentity: "h", DisplayHandle: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	// 501 findings without evidence: more than one ranking pass.
+	_, err := pool.Exec(ctx, `INSERT INTO artifact (id, asset_id, kind, stable_locator, created_at)
+		VALUES ('cccccccc-0000-4000-8000-000000000001', $1, 'certificate', 'x', now())`, asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO finding (asset_id, scope_id, fingerprint, artifact_id, detector, evidence_type, fact_digest,
+			status, first_seen, last_seen, last_generation, last_revision, updated_generation)
+		SELECT $1, $2, sha256(i::text::bytea), 'cccccccc-0000-4000-8000-000000000001', 'x509', 'certificate', sha256('f'::bytea),
+			'new', now(), now(), 1, 1, 1
+		FROM generate_series(1, $3::int) AS i`, asset, scope, assessBatch+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := knowledge.Baseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	worker := func() {
+		ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		work(ctx, store, rules, jobs.New(pool, nil), config{poll: 10 * time.Millisecond, maintenance: time.Hour},
+			slog.New(slog.NewJSONHandler(&logs, nil)))
+	}
+	worker()
+	var waiting, ranked int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM finding WHERE needs_assessment), (SELECT count(*) FROM finding_assessment)`).
+		Scan(&waiting, &ranked); err != nil {
+		t.Fatal(err)
+	}
+	if waiting != 0 || ranked != assessBatch+1 {
+		t.Fatalf("%d waiting, %d ranked", waiting, ranked)
+	}
+
+	// A ranking failure is logged without detail, and the worker goes on.
+	if _, err := pool.Exec(ctx, `UPDATE finding SET needs_assessment = true; DROP TABLE finding_assessment`); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	worker()
+	if !strings.Contains(logs.String(), "ranking findings failed; will retry") || strings.Contains(logs.String(), "finding_assessment") {
+		t.Fatalf("log %q", logs.String())
 	}
 }

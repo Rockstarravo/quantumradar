@@ -189,22 +189,25 @@ func (a Assessment) SortKey(keyBits *int64, hostName, fingerprint string) SortKe
 	return k
 }
 
+// Positions places the key in the fixed sort order, for a store that must
+// sort by it: tier, reach, criticality and purpose (key exchange first),
+// each counted from 0 for the first in its order. They are positions in a
+// list, not a score, and are never added up.
+func (k SortKey) Positions() [4]int {
+	purpose := 1
+	if k.KeyExchange {
+		purpose = 0
+	}
+	return [4]int{k.Priority.order(), reachOrder(k.Reach), criticalityOrder(k.Criticality), purpose}
+}
+
 // Compare orders two findings: negative when a comes first.
 func Compare(a, b SortKey) int {
-	if c := cmp.Compare(a.Priority.order(), b.Priority.order()); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(reachOrder(a.Reach), reachOrder(b.Reach)); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(criticalityOrder(a.Criticality), criticalityOrder(b.Criticality)); c != 0 {
-		return c
-	}
-	if a.KeyExchange != b.KeyExchange {
-		if a.KeyExchange {
-			return -1
+	pa, pb := a.Positions(), b.Positions()
+	for i := range pa {
+		if c := cmp.Compare(pa[i], pb[i]); c != 0 {
+			return c
 		}
-		return 1
 	}
 	if c := compareBits(a.KeyBits, b.KeyBits); c != 0 {
 		return c

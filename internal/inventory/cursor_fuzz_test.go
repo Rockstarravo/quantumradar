@@ -21,6 +21,10 @@ func FuzzDecodeCursor(f *testing.F) {
 	for sort := range sortCodes {
 		f.Add(sort, encodeCursor(sort, p))
 	}
+	// The last priority position: a finding not ranked yet, with no key size.
+	last := p
+	last.positions, last.keyBits = maxPositions, unknownKeyBits
+	f.Add(SortPriority, encodeCursor(SortPriority, last))
 	f.Add(SortAsset, "")
 	f.Add(SortRecent, "AAAA")
 	f.Fuzz(func(t *testing.T, sort, c string) {
