@@ -1766,3 +1766,9 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - mutation (gremlins): 33 killed, 1 survivor, 97.06%. The survivor turns `<` into `<=` in `Tier.above`, which only differs for equal tiers, where either choice keeps the same top tier;
   - gremlins also reports 4 mutants "not covered" in `compareBits`, which Go's coverage counts as covered; the sort tests exercise every branch;
   - `internal/assessment` is added to the weekly mutation workflow.
+
+## Owner answers after piece 2
+
+- **3DES stays `deprecated`** (owner, 2026-12-14). SP 800-131A Rev. 2 says three-key TDEA encryption is "Disallowed after 2023". The owner keeps `deprecated` because "broken" would suggest a different meaning. The priority is High either way (policy rule 1). No rule changes.
+- **US federal deadlines** (owner, 2026-12-14): shown on each finding, never used to rank. Built in piece 2.
+- Still open: whether rules may cite the IETF (RFC 6151 for MD5, RFC 7465 for RC4) as a second source, and the owner's OK on piece 2's four added decisions.
