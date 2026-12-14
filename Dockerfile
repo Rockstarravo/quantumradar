@@ -8,9 +8,9 @@ RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.13/ensurepip \
         /usr/local/lib/python3.13/site-packages/pip \
         /usr/local/lib/python3.13/site-packages/pip-*
 
-FROM eclipse-temurin:21-jdk-jammy@sha256:d8f38a1b0dd10ea48bfdd161614157d29ef6154ca86371446dcd54cadcda8faf AS java
+FROM eclipse-temurin:25-jdk-jammy@sha256:43d6f1775a0660b561c1c42edfdf8538a89672a040961acb3730c3ccc53c53de AS java
 
-FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS web
+FROM node:25-trixie-slim@sha256:aabbe39553d15ede8a97cc60c9e1a97034ff772afcf696ea42b94e7f5f2ec71b AS web
 WORKDIR /web
 # Install from the lockfile only, without package scripts, then typecheck
 # and build the console.
@@ -20,7 +20,7 @@ COPY web/index.html web/tsconfig.json web/vite.config.ts ./
 COPY web/src ./src
 RUN npm run build
 
-FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 WORKDIR /src
 # The release workflow passes the tag's version, as GoReleaser does for the
 # collector binary; other builds report "dev".
