@@ -380,6 +380,8 @@ group("console", () => {
             observedAt: "2026-12-09T12:00:00Z",
           }
         : null,
+    assessment: null,
+    rankingPending: true,
     ...over,
   });
   const summary = {
@@ -394,6 +396,13 @@ group("console", () => {
       { key: "EC", count: 5 },
     ],
     byAsset: [{ key: "11111111-1111-4111-8111-111111111111", name: "web-01", count: 12 }],
+    byPriority: [
+      { key: "high", count: 5 },
+      { key: "medium", count: 6 },
+      { key: "low", count: 1 },
+      { key: "unknown", count: 0 },
+      { key: "pending", count: 0 },
+    ],
     asOf: "2026-12-09T12:00:00Z",
   };
   const findingsQuery = () =>
@@ -416,8 +425,8 @@ group("console", () => {
     expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
     expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
     expectLabelledByColumn(screen.getByRole("table"));
-    // Current findings, by host name, are the default.
-    expect(findingsQuery()?.toString()).toBe("limit=50&sort=asset&state=current");
+    // Current findings, by priority, are the default.
+    expect(findingsQuery()?.toString()).toBe("limit=50&sort=priority&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
     expect(screen.getByText("no longer kept")).toBeTruthy();
@@ -467,7 +476,7 @@ group("console", () => {
       window.location.hash = "#/findings?concern=legacy_algorithm";
     });
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("legacy_algorithm"));
-    expect(findingsQuery()?.get("sort")).toBe("asset");
+    expect(findingsQuery()?.get("sort")).toBe("priority");
     expect((screen.getByLabelText("Concern") as HTMLSelectElement).value).toBe("legacy_algorithm");
   });
 
@@ -516,7 +525,7 @@ group("console", () => {
     await screen.findByText("No findings match these filters.");
     const q = findingsQuery()!;
     expect(q.get("concern")).toBe("legacy_algorithm");
-    expect(q.get("sort")).toBe("asset");
+    expect(q.get("sort")).toBe("priority");
     expect(q.has("x")).toBe(false);
     expect(q.get("q")).toHaveLength(100);
     // The summary failing leaves the list usable, with a retry.
@@ -562,6 +571,162 @@ group("console", () => {
     expect(screen.queryByRole("dialog")).not.toBeNull();
     fireEvent.mouseDown(document.querySelector(".drawer-backdrop")!);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // The assessment of a 4096-bit RSA certificate on a host nobody has
+  // described, as the worker stores it.
+  const rsaAssessment = {
+    priority: "medium",
+    exposure: "vulnerable",
+    classical: "acceptable",
+    purposes: ["signature", "key_transport"],
+    assumed: true,
+    assumedFacts: ["confidentialityYears", "purpose"],
+    reasonCodes: ["quantum_vulnerable_signature", "shor_factoring", "transition_by_2035"],
+    missingFacts: [],
+    citations: ["https://csrc.nist.gov/pubs/ir/8547/final"],
+    recommendations: [
+      { code: "replace_with", purpose: "signature", algorithms: ["ML-DSA", "SLH-DSA"] },
+      { code: "replace_with", purpose: "authentication", algorithms: ["ML-DSA", "SLH-DSA"] },
+      { code: "replace_with", purpose: "key_transport", algorithms: ["ML-KEM"] },
+      { code: "replace_with", purpose: "encryption", algorithms: ["ML-KEM"] },
+    ],
+    deadlines: [
+      { code: "nist_deprecated_after", date: "2030-12-31" },
+      { code: "nist_disallowed_after", date: "2035-12-31" },
+      { code: "us_federal_move_by", purpose: "key_exchange", date: "2030-12-31" },
+      { code: "us_federal_move_by", purpose: "signature", date: "2031-12-31" },
+    ],
+    context: { sensitivity: "unknown", confidentialityYears: 2, exposure: "internet", criticality: "unknown", revision: 0 },
+    ruleId: "rsa-2048-and-up",
+    rulesetVersion: "2026.12.1",
+    rulesetDigest: "sha256:" + "a".repeat(64),
+    policyVersion: "1",
+    contextRevision: 0,
+  };
+
+  it("shows each finding's priority, filters by it, and counts by it", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, {
+      ...summary,
+      byPriority: summary.byPriority.map((c) => (c.key === "pending" ? { ...c, count: 2 } : c)),
+    });
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(1, { assessment: { ...rsaAssessment, priority: "high", assumed: false, assumedFacts: [] }, rankingPending: false }),
+        finding(2, { assessment: rsaAssessment, rankingPending: true, fingerprint: "2".repeat(64) }),
+        finding(3, { fingerprint: "3".repeat(64) }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[1]!).getByText("High").className).toBe("priority priority-high");
+    expect(within(rows[1]!).queryByText("assumed")).toBeNull();
+    expect(within(rows[2]!).getByText("Medium")).toBeTruthy();
+    expect(within(rows[2]!).getByText("assumed").getAttribute("title")).toBe(
+      "Rests on a default for how long the host's data must stay secret, what the key is used for.",
+    );
+    expect(within(rows[2]!).getByText("updating")).toBeTruthy();
+    expect(within(rows[3]!).getByText("Not ranked yet")).toBeTruthy();
+
+    // The cards count by priority; the pending card shows while the worker catches up.
+    const cards = screen.getByRole("group", { name: "Current findings by priority" });
+    expect(
+      within(cards)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["5High", "6Medium", "1Low", "0Unknown", "2Not ranked yet"]);
+    fireEvent.click(within(cards).getByRole("button", { name: /High/ }));
+    await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("high"));
+    expect(window.location.hash).toBe("#/findings?priority=high");
+    expect((screen.getByLabelText("Priority") as HTMLSelectElement).value).toBe("high");
+    fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "pending" } });
+    await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("pending"));
+    fireEvent.click(screen.getByRole("button", { name: /Current findings/ }));
+    await waitFor(() => expect(findingsQuery()?.has("priority")).toBe(false));
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "asset" } });
+    await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=asset"));
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("explains a priority: why, what to move to, by when, and what it assumed", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: rsaAssessment, rankingPending: false })], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByText("Vulnerable to a quantum computer")).toBeTruthy();
+    expect(d.getByText("Acceptable today")).toBeTruthy();
+    expect(d.getByText("signatures, key transport")).toBeTruthy();
+    expect(d.getByText("A quantum computer could forge its signatures.")).toBeTruthy();
+    expect(d.getByText("NIST plans to retire it by 2035 (IR 8547).")).toBeTruthy();
+    // Advice for the uses this finding has, not for every use of RSA.
+    expect(d.getByText("Move for signatures to ML-DSA or SLH-DSA.")).toBeTruthy();
+    expect(d.getByText("Move for key transport to ML-KEM.")).toBeTruthy();
+    expect(d.queryByText("Move for encryption to ML-KEM.")).toBeNull();
+    expect(d.getByText("NIST deprecates it after 31 December 2030.")).toBeTruthy();
+    expect(d.getByText("NIST disallows it after 31 December 2035.")).toBeTruthy();
+    expect(d.getByText("US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
+    expect(d.getByText("US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
+    expect(d.getByText("Deadlines are shown for planning. They never change the priority.")).toBeTruthy();
+    expect(d.getByText(/Nobody has said how long the host's data must stay secret, or what the key is used for/).textContent).toMatch(
+      /describe this host in Fleet/,
+    );
+    const source = d.getByRole("link", { name: "https://csrc.nist.gov/pubs/ir/8547/final" });
+    expect(source.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(d.getByText("Ranked by rule rsa-2048-and-up in rules 2026.12.1, policy 1, host not described.")).toBeTruthy();
+    expect(d.queryByText("Would help to know")).toBeNull();
+  });
+
+  it("names a resistant use's rules release, and shows codes it does not know as they are", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    const resistant = {
+      ...rsaAssessment,
+      priority: "low",
+      exposure: "resistant",
+      purposes: [],
+      assumed: false,
+      assumedFacts: [],
+      reasonCodes: ["nist_pqc_standard", "brand_new_reason"],
+      missingFacts: ["keyBits", "made_up_fact"],
+      citations: [],
+      recommendations: [{ code: "future_advice", algorithms: ["X"] }],
+      deadlines: [{ code: "future_deadline", purpose: "signature", date: "2040-01-02" }],
+      contextRevision: 4,
+    };
+    replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: resistant, rankingPending: false })], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    const d = within(screen.getByRole("dialog"));
+    expect(d.getByText("Resistant under current NIST standards, as of rules 2026.12.1")).toBeTruthy();
+    expect(d.getByText("A NIST post-quantum standard.")).toBeTruthy();
+    expect(d.getByText("brand_new_reason")).toBeTruthy();
+    expect(d.getByText("the key size")).toBeTruthy();
+    expect(d.getByText("made_up_fact")).toBeTruthy();
+    expect(d.getByText("future_advice: X")).toBeTruthy();
+    expect(d.getByText("future_deadline (signature): 2 January 2040")).toBeTruthy();
+    expect(d.getByText(/host description revision 4\.$/)).toBeTruthy();
+    expect(d.queryByText("Assumed")).toBeNull();
+    expect(d.queryByText("Used for")).toBeNull();
+  });
+
+  it("says when a finding has not been ranked yet", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    expect(within(screen.getByRole("dialog")).getByText(/The worker has not ranked it yet/)).toBeTruthy();
+    // No findings waiting: no pending card.
+    expect(within(screen.getByRole("group", { name: "Current findings by priority" })).getAllByRole("button")).toHaveLength(4);
   });
 
   it("explains when a finding's evidence is gone", async () => {
@@ -692,6 +857,7 @@ group("fleet", () => {
     scopesTruncated: false,
     collectors: [{ collectorId: collectorC, expiresAt: null }],
     collectorsTruncated: true,
+    context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
   };
   const ack = (id: string, replayed = false) => json(200, { resourceId: id, replayed });
 
@@ -1193,6 +1359,66 @@ group("fleet", () => {
     expect(screen.getByRole("button", { name: "Add a host" })).toBeTruthy();
   });
 
+  it("describes a host for ranking, as the next revision", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies[`/v1/assets/${assetA}/context`] = ack(assetA);
+    window.location.hash = "#/fleet";
+    render(<App />);
+    expect(await screen.findByText("Not described")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("unknown");
+    fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "internet" } });
+    fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
+    fireEvent.change(form.getByLabelText("Sensitivity"), { target: { value: "moderate" } });
+
+    // Years out of range are explained, and nothing is sent.
+    const years = form.getByLabelText("Years the data must stay secret");
+    for (const bad of ["201", "1.5", "-1", "ten"]) {
+      fireEvent.change(years, { target: { value: bad } });
+      fireEvent.click(form.getByRole("button", { name: "Save description" }));
+      expect((await form.findByRole("alert")).textContent).toBe("The years must be a whole number from 0 to 200, or empty.");
+    }
+    expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
+
+    fireEvent.change(years, { target: { value: " 10 " } });
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect(await form.findByText("Saved.")).toBeTruthy();
+    const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
+    expect(put.init?.method).toBe("PUT");
+    expect(JSON.parse(String(put.init?.body))).toEqual({
+      revision: 1,
+      sensitivity: "moderate",
+      confidentialityYears: 10,
+      exposure: "internet",
+      criticality: "high",
+    });
+  });
+
+  it("shows a host's description, keeps values it does not offer, and explains a stale save", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    const described = {
+      ...asset,
+      context: { sensitivity: "secret", confidentialityYears: 1, exposure: "internal", criticality: "low", revision: 3 },
+    };
+    replies["/v1/assets"] = json(200, { items: [described], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies[`/v1/assets/${assetA}/context`] = json(409, { code: "context_revision_stale", requestId: "req-9" });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    expect(await screen.findByText("Internal network only · criticality low · sensitivity secret · secret 1 year")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    expect((form.getByLabelText("Sensitivity") as HTMLSelectElement).value).toBe("secret");
+    fireEvent.change(form.getByLabelText("Years the data must stay secret"), { target: { value: "" } });
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-9/);
+    const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
+    expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
+  });
+
   it("explains a refused write", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
@@ -1223,6 +1449,7 @@ group("home", () => {
     scopesTruncated: false,
     collectors: [],
     collectorsTruncated: false,
+    context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
   };
   const collector = {
     id: "cccccccc-0000-4000-8000-000000000001",

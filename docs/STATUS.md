@@ -1860,3 +1860,23 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - golangci-lint, staticcheck, gitleaks, Semgrep, actionlint and zizmor: clean;
   - gremlins on `internal/collectorhealth`: 2 killed, 0 lived. It reports 18 mutants "not covered", which Go's coverage counts as covered (100%); this is the same quirk as in piece 2.
   - The e2e test needs Docker and runs in CI only.
+
+## M4 piece 3b: priorities on screen
+
+- **Findings page**:
+  - a Priority column first: High, Medium, Low or Unknown; "assumed" when it rests on a default (hover names the facts); "updating" while a newer ranking is on its way; "Not ranked yet" before the first;
+  - priority cards (High, Medium, Low, Unknown) that filter; a "Not ranked yet" card only while the worker catches up;
+  - a Priority filter and a Priority sort.
+- **Details drawer**, Priority section first:
+  - quantum exposure and strength today in words. A resistant use reads "Resistant under current NIST standards, as of rules <release>";
+  - why (each reason in a sentence), what to move to, the NIST and US federal deadlines as calendar dates, with "Deadlines are shown for planning. They never change the priority.";
+  - what was assumed, pointing operators to Fleet; what would help to know; the NIST sources as links; and which rule, rules release, policy and host revision decided.
+- **Fleet**: a "For ranking" column, and "Describe for ranking" in each host's Manage drawer: reachable from, criticality, sensitivity and years of secrecy, each allowing "not known". Each save sends the next revision; a stale save is explained in words. CSRF as for every console write.
+- **Decisions** (applied under the standing direction; for the owner to review):
+  1. **The findings list opens sorted by priority**, High first, instead of by host name. The other sorts stay one click away, and links that name a sort keep it.
+  2. **Advice is shown only for the uses the finding has.** The rules list advice per use (an RSA rule advises for signatures, authentication, key transport and encryption); a certificate shows only its own uses. A use that is not known shows all of it. The same sentence for two uses is said once.
+  3. **Colour only repeats the word.** Badges carry the priority's name; Unknown and Not ranked yet are dashed and muted, so they never read as safe.
+  4. **Every code has a plain sentence**, written from the rules and `docs/RULE_SOURCES.md`; a code a newer server adds is shown as it is, never hidden.
+  5. **A host value the console does not offer stays selectable** in the form, so saving never changes it silently.
+- **Tests**: console unit tests for the list, cards, filter, sort, drawer (including unknown codes, resistant wording and filtered advice), the Fleet form (revision, bounds, refusal) and every wording helper. The browser test against the real worker now waits for a ranked finding and checks the drawer's Priority section.
+- **Results**: console 86 tests pass; coverage 97.9% statements, 91.79% branches; typecheck, oxlint, Prettier and the production build pass.
