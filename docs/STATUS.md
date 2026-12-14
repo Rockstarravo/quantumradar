@@ -1800,3 +1800,4 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - golangci-lint, staticcheck, vet, gitleaks, Semgrep: clean; `make lint` passes up to hadolint, which needs Docker (not available in this session; no Dockerfile changed);
   - mutation, `internal/assessment`: 44 killed, 1 survivor, 97.78%. A new test pins the year bounds on one row at a time, killing a mutant that policy v1's row order hid (at exactly 5 years the High row matches first). The survivor is piece 2's equivalent `Tier.above` mutant;
   - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
+  - mutation, `internal/inventory`, whole package, on GitHub's runners (Mutation workflow run 49246572484, on this branch): 451 killed, 29 survivors, 7 timed out, 58 not covered; efficacy 93.96% (floor 80%). A local run could not judge it: with three DB-heavy test runs at once on this machine, every mutant exceeded gremlins' time budget.
