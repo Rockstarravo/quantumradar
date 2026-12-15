@@ -7,7 +7,8 @@ import { Drawer } from "../Drawer";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
-import { AddHost, freshnessChoices } from "./AddHost";
+import { AddHost } from "./AddHost";
+import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 import { Enrollment } from "./Enrollment";
 import { AttentionCount, NextStep } from "./HomeView";
 import { Confirm } from "../Confirm";
@@ -147,13 +148,35 @@ const kindText: Record<string, string> = { host: "Host", repository: "Repository
 // The schema allows only these two; Coverage counts "expected" assets too.
 const assetStatusText: Record<string, string> = { expected: "Expected", retired: "Retired" };
 
+function ScanNow({ assetId, scopeId }: { assetId: string; scopeId: string }) {
+  const [outcome, run] = useAction();
+  const request = () =>
+    run(async () => {
+      await api.requestScan(assetId, scopeId);
+      return "Scan queued for the next collector check-in. The default check-in interval is 15 minutes.";
+    });
+  return (
+    <div>
+      <button type="button" disabled={outcome.busy} onClick={request}>
+        Scan now
+      </button>
+      <OutcomeLine outcome={outcome} />
+    </div>
+  );
+}
+
 function ScopeList({ asset }: { asset: Asset }) {
   if (asset.scopes.length === 0) return <span className="muted">none</span>;
   return (
     <ul className="plain">
       {asset.scopes.map((s) => (
         <li key={s.scopeId}>
-          {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} · every {s.freshnessHours} h
+          {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} ·{" "}
+          {s.dailyUTC ? `daily at ${s.dailyUTC} UTC` : s.scanHours ? `every ${s.scanHours} h` : "legacy schedule"} ·{" "}
+          {s.freshnessHours ? `stale after ${s.freshnessHours} h` : "no freshness limit"}
+          {asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0 && (
+            <ScanNow assetId={asset.id} scopeId={s.scopeId} />
+          )}
         </li>
       ))}
       {asset.scopesTruncated && <li className="muted">and more not shown</li>}
@@ -414,6 +437,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   const [handles, setHandles] = useState("");
   const [chosen, setChosen] = useState<string[]>(() => (host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []));
   const [typed, setTyped] = useState("");
+  const [schedule, setSchedule] = useState(defaultSchedule);
   const [freshness, setFreshness] = useState(24);
   const [tried, setTried] = useState(false);
   const [outcome, run, reset] = useAction();
@@ -427,6 +451,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     setHandles(s ? s.selectorHandles.join(", ") : "");
     setChosen(s ? s.detectors : host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []);
     setTyped(s ? s.detectors.join(", ") : "");
+    setSchedule(s ? { scanHours: s.scanHours ?? 0, dailyUTC: s.dailyUTC ?? "", freshnessHours: s.freshnessHours } : defaultSchedule);
     setFreshness(s ? s.freshnessHours : 24);
   };
 
@@ -439,9 +464,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   // Detectors this console does not describe stay listed, so a revision
   // never drops them silently.
   const extra = chosen.filter((id) => !hostDetectors.some((x) => x.id === id));
-  const choices = freshnessChoices.some((c) => c.hours === freshness)
-    ? freshnessChoices
-    : [...freshnessChoices, { hours: freshness, label: `Every ${freshness} hours` }];
+  const choices = [...new Set([6, 12, 24, 168, freshness])];
   const toggle = (id: string, on: boolean) => setChosen((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)));
 
   const submit = async (e: FormEvent) => {
@@ -450,8 +473,9 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     if (bad.handles || bad.detectors) return;
     const scopeId = current ? current.scopeId : newID;
     const revision = current ? current.revision + 1 : 1;
+    const timing = host ? scheduleFields(schedule) : { freshnessHours: freshness };
     const ok = await run(async () =>
-      saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, freshnessHours: freshness })),
+      saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, ...timing })),
     );
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
@@ -506,16 +530,20 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
       ) : (
         <Field label="Detectors" value={typed} onChange={setTyped} invalid={tried && bad.detectors} hint="Separated by commas." />
       )}
-      <label>
-        <span>Scan</span>
-        <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
-          {choices.map((c) => (
-            <option key={c.hours} value={c.hours}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {host ? (
+        <Schedule value={schedule} onChange={setSchedule} legacy={current?.scanHours ? undefined : current?.freshnessHours} />
+      ) : (
+        <label>
+          <span>Stale after</span>
+          <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
+            {choices.map((hours) => (
+              <option key={hours} value={hours}>
+                {hours} hours
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div>
         <button type="submit" disabled={outcome.busy}>
           {current ? "Save changes" : "Add scope"}

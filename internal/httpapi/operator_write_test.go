@@ -189,6 +189,10 @@ func TestOperatorAssetAndScopeWrites(t *testing.T) {
 		http.StatusBadRequest, "invalid_request")
 	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, `{"revision":2,"selectorHandles":[],"detectors":[],"freshnessHours":8761}`),
 		http.StatusBadRequest, "invalid_request")
+	manual := scopePath + "/scan"
+	expectError(t, e.do(t, "viewer", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.json(t, "operator", http.MethodPost, manual, "{}"), http.StatusBadRequest, "unexpected_body")
+	expectAck(t, e.do(t, "operator", http.MethodPost, manual, "", ""), http.StatusAccepted, scopeID, false)
 	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.body["expected"] != 1.0 || r.body["unknown"] != 1.0 {
 		t.Fatalf("coverage after API registration: %v", r.body)
 	}

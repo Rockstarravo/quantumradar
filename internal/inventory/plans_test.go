@@ -156,3 +156,38 @@ func TestPlansIgnoreFutureAssignmentsAndOtherRevisionsScans(t *testing.T) {
 		t.Fatalf("future assignment gave plans: %+v", plans)
 	}
 }
+
+func TestScheduledAndManualPlans(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collector, _ := f.enroll(t, hostAsset)
+	_, err := f.pool.Exec(ctx, `UPDATE expected_scope SET scan_hours = 24, freshness_hours = 30
+		WHERE asset_id = $1 AND scope_id = $2`, hostAsset, scopeID)
+	must(t, err)
+	due := func() time.Time {
+		at, err := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore)
+		must(t, err)
+		return at
+	}
+	next := due().Add(24 * time.Hour)
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{})
+	if got := due(); !got.Equal(next) {
+		t.Fatalf("first scheduled scan due %s, want %s", got, next)
+	}
+	f.clock.advance(time.Hour)
+	must(t, f.store.RequestScan(ctx, admin, hostAsset, scopeID))
+	if due().After(f.clock.now()) {
+		t.Fatal("manual scan did not become due")
+	}
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{})
+	if got := due(); !got.Equal(next) {
+		t.Fatalf("manual scan moved schedule to %s, want %s", got, next)
+	}
+	_, err = f.pool.Exec(ctx, `UPDATE expected_scope SET daily_utc = '04:30' WHERE asset_id = $1`, hostAsset)
+	must(t, err)
+	if got := due().UTC(); got.Hour() != 4 || got.Minute() != 30 || !got.After(f.clock.now()) {
+		t.Fatalf("unexpected daily UTC slot %s", got)
+	}
+}

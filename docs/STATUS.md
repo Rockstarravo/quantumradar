@@ -1958,3 +1958,8 @@ Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-
 - **Tests**:
   - new: rules (purpose table, the advice-or-reason sweep, AES sizes, TLS missing facts); engine (the F3 acceptance at 10, 5 and 4 years, size from the name, TLS, no federal dates); detectors (Go, Java and Python purposes, wire mapping); PostgreSQL (ingest, worker, read model and reranking with no rescan); console (ML-KEM wording, neutral Low, key size row, new reasons).
   - A probe on main printed each old behavior above; the same probe on this branch prints the new.
+
+## Managed host schedules and on-demand scans
+
+- Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
+- Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.

@@ -946,12 +946,25 @@ group("fleet", () => {
     expectLabelledByColumn(table);
   });
 
+  it("queues a scan for the assigned scope without revising the schedule", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    const path = `/v1/assets/${assetA}/scopes/${scopeS}/scan`;
+    replies[path] = ack(scopeS);
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Scan now" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({ method: "POST", url: path });
+    expect((await screen.findAllByText(/Scan queued for the next collector/)).length).toBeGreaterThan(0);
+  });
+
   it("registers an asset once, with the same ID when sent again", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    expect(await screen.findByText(/etc → x509 · revision 3 · every 24 h/)).toBeTruthy();
+    expect(await screen.findByText(/etc → x509 · revision 3 · legacy schedule/)).toBeTruthy();
     expect(screen.getByText("and more not shown")).toBeTruthy();
     fireEvent.click(screen.getByText("Register a repository or another asset"));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
@@ -1093,13 +1106,13 @@ group("fleet", () => {
     expect(screen.getByText("Choose at least one thing to look for.")).toBeTruthy();
     expect(writes().length).toBe(none);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Programs using crypto libraries/ }));
-    fireEvent.change(screen.getByLabelText("Scan"), { target: { value: "168" } });
+    fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "6" } });
     // Every mocked ID answers, so the test learns which one the form chose.
     for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
     fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
     await waitFor(() => expect(writes().length).toBe(none + 1));
     expect(writes().at(-1)?.url).toMatch(new RegExp(`^/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000\\d$`));
-    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], freshnessHours: 168 });
+    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], scanHours: 6, freshnessHours: 8 });
 
     // Assignments: collectors are chosen from the enrolled, active ones that are not assigned yet.
     const other = "eeeeeeee-0000-4000-8000-000000000001";
@@ -1308,7 +1321,10 @@ group("fleet", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/at least one/);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Certificates/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /^Installed crypto packages/ }));
-    fireEvent.change(screen.getByLabelText("Scan"), { target: { value: "12" } });
+    expect((screen.getByLabelText("Scan frequency") as HTMLSelectElement).value).toBe("24");
+    fireEvent.change(screen.getByLabelText("Daily time in UTC (optional)"), { target: { value: "04:30" } });
+    fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "12" } });
+    expect(screen.queryByLabelText("Daily time in UTC (optional)")).toBeNull();
     fireEvent.click(wiz().getByRole("button", { name: "Next" }));
     expect(step()).toBe("Where to look");
 
@@ -1371,7 +1387,8 @@ group("fleet", () => {
       revision: 1,
       selectorHandles: ["etc", "dpkg"],
       detectors: ["x509-certificate", "dpkg-installed"],
-      freshnessHours: 12,
+      scanHours: 12,
+      freshnessHours: 15,
     });
     expect(scope?.url.startsWith(`${register?.url}/scopes/`)).toBe(true);
     // Once registered, the name is fixed: going back cannot change it.

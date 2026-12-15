@@ -128,7 +128,7 @@ function ScanList({ query }: { query: string }) {
           <p className="muted">
             {state || assetId
               ? "No scans match. Show all scans to see the rest."
-              : "No scans yet. A collector scans on its timer, every 15 minutes unless set otherwise, and its scans appear here."}
+              : "No scans yet. Collectors check for due scans every 15 minutes by default. Check the schedule in Fleet."}
           </p>
         ) : (
           <>
