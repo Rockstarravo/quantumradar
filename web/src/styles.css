@@ -1105,3 +1105,20 @@ dl.advice dd + dd {
 .command code {
   overflow-wrap: anywhere;
 }
+
+/* A newer saved host description, shown beside the operator's draft. */
+.conflict {
+  border: 1px solid var(--warn);
+  border-left-width: 4px;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.conflict h4 {
+  margin: 0 0 0.25rem;
+}
+
+.conflict tr.changed td {
+  font-weight: 600;
+}
