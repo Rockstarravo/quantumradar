@@ -1814,6 +1814,13 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
   - mutation, `internal/inventory`, whole package, on GitHub's runners (Mutation workflow run 49246572484, on this branch): 451 killed, 29 survivors, 7 timed out, 58 not covered; efficacy 93.96% (floor 80%). A local run could not judge it: with three DB-heavy test runs at once on this machine, every mutant exceeded gremlins' time budget.
 
+## Host scan guidance and findings filters
+
+The first unfiltered page for one host explains the latest scan and links
+to that host's findings. Partial and empty reports call out coverage.
+Operators can reset individual filters and bookmark the existing fragment
+without writing a second copy of searches to browser storage.
+
 ## Item 17: stuck and dropped scans (collector health)
 
 - **What it does**: each collector has one state, worked out by one rule (`internal/collectorhealth`) that the API, the console, `quantumradar doctor` and System health all use. Worst first:

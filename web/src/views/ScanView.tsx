@@ -94,6 +94,18 @@ function Live() {
   return <p className="muted live">Updates every {refreshMs / 1000} seconds while this page is open.</p>;
 }
 
+export function scanGuidance(scan: ScanStatus | undefined): string {
+  if (!scan) return "Waiting for the first scan. Check that the collector is running and connected to this server.";
+  if (scan.state === "open") return "Receiving results. Keep this page open to follow the scan.";
+  if (scan.state === "expired") return "The scan timed out. Check collector connectivity before the next scan.";
+  if (scan.outcome === "failed") return "Collection failed. Open the scan details and check the collector logs.";
+  if (scan.projection === "failed") return "Findings could not be updated. Open the scan details to review the failure.";
+  if (scan.projection === "pending") return "Processing results. The findings list may still show earlier data.";
+  if (scan.outcome === "partial") return "Coverage was partial. Check the scan details for skipped items.";
+  if (!scan.observations) return "No items were reported. Check the scan scope before drawing conclusions.";
+  return "Results processed. Open this host’s findings to review priorities.";
+}
+
 function ScanList({ query }: { query: string }) {
   const { assetId, state } = scanFiltersFrom(query);
   const pager = usePager();
@@ -122,6 +134,11 @@ function ScanList({ query }: { query: string }) {
         )}
       </div>
       <Live />
+      {assetId && !state && pager.page === 1 && load.state === "ok" && (
+        <p aria-live="polite">
+          {scanGuidance(load.value.items[0])} <a href={`#/findings?assetId=${encodeURIComponent(assetId)}`}>View host findings</a>
+        </p>
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (

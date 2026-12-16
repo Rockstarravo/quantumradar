@@ -12,7 +12,7 @@ import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
-import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
+import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
 import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
@@ -467,6 +467,10 @@ group("console", () => {
     expect(q.has("state")).toBe(false);
     expect(window.location.hash).toBe(`#/findings?sort=recent&state=&assetId=${summary.byAsset[0]!.key}&algorithm=EC&concern=weak_key`);
 
+    fireEvent.click(screen.getByRole("button", { name: "Reset algorithm · EC" }));
+    await waitFor(() => expect(findingsQuery()?.has("algorithm")).toBe(false));
+    expect(findingsQuery()?.get("concern")).toBe("weak_key");
+    expect(findingsQuery()?.get("sort")).toBe("recent");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=recent"));
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
@@ -1973,6 +1977,18 @@ group("live views", () => {
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
   const reads = (prefix: string) => requests.filter((r) => r.url.startsWith(prefix));
   const background = (r: { init: RequestInit | undefined }) => new Headers(r.init?.headers).get("QR-Background") === "1";
+
+  it("guides a host operator without mistaking incomplete coverage for a clean scan", () => {
+    expect(scanGuidance(undefined)).toContain("first scan");
+    expect(scanGuidance(scan())).toContain("Receiving");
+    expect(scanGuidance(scan({ state: "expired" }))).toContain("timed out");
+    expect(scanGuidance(sealed({ outcome: "failed" }))).toContain("Collection failed");
+    expect(scanGuidance(sealed({ projection: "failed" }))).toContain("could not be updated");
+    expect(scanGuidance(sealed({ projection: "pending" }))).toContain("earlier data");
+    expect(scanGuidance(sealed())).toContain("partial");
+    expect(scanGuidance(sealed({ outcome: "complete", observations: 0 }))).toContain("scope");
+    expect(scanGuidance(sealed({ outcome: "complete", observations: 1 }))).toContain("review priorities");
+  });
 
   it("says where a scan is, in words", () => {
     expect(scanChips(scan())).toEqual([{ text: "Running", tone: "running" }]);

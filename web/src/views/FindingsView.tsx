@@ -198,6 +198,27 @@ export function FindingsView({ query = "" }: { query?: string }) {
         )}
       </div>
 
+      {narrowed && (
+        <div className="filters" role="group" aria-label="Active filters">
+          {(["state", "priority", "concern", "assetId", "algorithm", "q"] as const).map((field) => {
+            if (filters[field] === defaults[field]) return null;
+            const labels = { state: "show", priority: "priority", concern: "concern", assetId: "host", algorithm: "algorithm", q: "search" };
+            return (
+              <button
+                type="button"
+                key={field}
+                onClick={() => {
+                  if (field === "q") setTyped("");
+                  change({ [field]: defaults[field] });
+                }}
+              >
+                Reset {labels[field]} · {filters[field] || "Everything"}
+              </button>
+            );
+          })}
+          <small>Bookmark this page to reopen these filters. The address includes your search terms.</small>
+        </div>
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
