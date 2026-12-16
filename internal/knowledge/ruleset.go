@@ -1,7 +1,7 @@
 // Package knowledge holds QuantumRadar's cryptographic rules: a versioned,
 // data-only ruleset that maps evidence (a normalized algorithm or library,
 // an optional purpose and an optional key-size band) to a quantum exposure
-// and a classical classification, with reason codes and NIST citations.
+// and a classical classification, with reason codes and publication citations.
 //
 // Rules are data. A ruleset is strict JSON (no duplicate keys, no unknown
 // fields) whose predicates are exact matches on typed fields; it holds no
@@ -63,6 +63,7 @@ type Classical string
 const (
 	ClassicalAcceptable Classical = "acceptable"
 	ClassicalDeprecated Classical = "deprecated"
+	ClassicalDisallowed Classical = "disallowed"
 	ClassicalBroken     Classical = "broken"
 	ClassicalUnknown    Classical = "unknown"
 )
@@ -75,7 +76,7 @@ const (
 
 var (
 	exposureValues  = map[Exposure]bool{ExposureVulnerable: true, ExposureResistant: true, ExposureNotApplicable: true, ExposureUnknown: true}
-	classicalValues = map[Classical]bool{ClassicalAcceptable: true, ClassicalDeprecated: true, ClassicalBroken: true, ClassicalUnknown: true}
+	classicalValues = map[Classical]bool{ClassicalAcceptable: true, ClassicalDeprecated: true, ClassicalDisallowed: true, ClassicalBroken: true, ClassicalUnknown: true}
 	// Purposes are the wire purposes plus what rules assume by default.
 	purposes = map[string]bool{
 		"signature": true, "key_transport": true, "key_establishment": true, "authentication": true,
@@ -95,6 +96,7 @@ var (
 	idPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	releasePattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
 	citationPath   = regexp.MustCompile(`^[a-z0-9/._-]{1,120}$`)
+	rfcURL         = regexp.MustCompile(`^https://www\.rfc-editor\.org/rfc/rfc[0-9]{1,5}\.html$`)
 )
 
 // ErrInvalid reports a ruleset that is not acceptable. Messages name the
@@ -151,6 +153,8 @@ type Recommendation struct {
 
 // Rule is one entry of a ruleset.
 type Rule struct {
+	Ratings         []Rating `json:"ratings,omitempty"`
+	headlineSource  string
 	ID              string          `json:"id"`
 	Algorithm       string          `json:"algorithm,omitempty"`
 	Library         string          `json:"library,omitempty"`

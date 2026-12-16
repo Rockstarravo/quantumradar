@@ -1,5 +1,7 @@
 package knowledge
 
+//go:generate go test -run ^TestRatingQuotesAreCurrent$ -args -update-sources
+
 import (
 	_ "embed"
 	"errors"

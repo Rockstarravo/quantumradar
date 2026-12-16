@@ -907,10 +907,10 @@ paths:
           default: 50
       - name: sort
         in: query
-        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last.
+        description: headline orders by classical severity (broken, disallowed, deprecated, acceptable, unknown, pending); asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last.
         schema:
           type: string
-          enum: [asset, recent, oldest, priority]
+          enum: [asset, recent, oldest, priority, headline]
           default: asset
       - name: state
         in: query
@@ -2499,7 +2499,24 @@ components:
       properties:
         priority: {type: string, enum: [high, medium, low, unknown]}
         exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
-        classical: {type: string, enum: [acceptable, deprecated, broken, unknown]}
+        classical: &classicalRating {type: string, enum: [acceptable, deprecated, disallowed, broken, unknown]}
+        headlineSource:
+          type: string
+          enum: [NIST, IETF]
+        ratings:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, classical, publication, section, url, quote]
+            properties:
+              source: {type: string, enum: [NIST, IETF]}
+              classical: *classicalRating
+              publication: {type: string}
+              section: {type: string}
+              url: {type: string, format: uri}
+              quote: {type: string}
         purposes:
           type: array
           maxItems: 9

@@ -543,3 +543,21 @@ func TestStaleBatchPausesAndRestartReassesses(t *testing.T) {
 		t.Fatalf("active worker ranked %d", n)
 	}
 }
+
+func TestHeadlinePages(t *testing.T) {
+	f := queryFixture(t)
+	count := f.rankAll(t)
+	all := listAll(t, f, inventory.FindingQuery{Sort: inventory.SortHeadline})
+	if len(all) != count || count == 0 {
+		t.Fatalf("%d of %d", len(all), count)
+	}
+	ranks := map[knowledge.Classical]int{"broken": 1, "disallowed": 2, "deprecated": 3, "acceptable": 4, "unknown": 5}
+	last := 0
+	for _, fd := range all {
+		rank := ranks[fd.Assessment.Classical]
+		if rank < last {
+			t.Fatalf("out of order: %v", fd.Assessment)
+		}
+		last = rank
+	}
+}

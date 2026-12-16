@@ -370,3 +370,11 @@ func TestValidate(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestDisallowedHeadlineIsHigh(t *testing.T) {
+	res := knowledge.Result{Classical: knowledge.ClassicalDisallowed, HeadlineSource: "IETF", Ratings: []knowledge.Rating{{Source: "IETF", Classical: knowledge.ClassicalDisallowed}}}
+	got, err := assessment.Assess(res, assessment.PolicyV1(), assessment.HostContext{})
+	if err != nil || got.Priority != assessment.TierHigh || got.HeadlineSource != "IETF" || len(got.Ratings) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

@@ -20,6 +20,8 @@ type Evidence struct {
 // Result is a rule's answer for one piece of evidence. Every slice is a
 // fresh copy.
 type Result struct {
+	HeadlineSource string
+	Ratings        []Rating
 	// RuleID is the rule that matched, or empty when none did.
 	RuleID string
 	// Kind and Name are the canonical subject, when it was recognized.
@@ -206,6 +208,7 @@ func matches(rule Rule, e Evidence) bool {
 func answer(rule Rule, kind, canonical string, e Evidence) Result {
 	res := Result{
 		RuleID: rule.ID, Kind: kind, Name: canonical,
+		HeadlineSource: rule.headlineSource, Ratings: slices.Clone(rule.Ratings),
 		Exposure: rule.Exposure, Classical: rule.Classical,
 		ReasonCodes:  slices.Clone(rule.ReasonCodes),
 		MissingFacts: slices.Clone(rule.MissingFacts),
@@ -217,7 +220,7 @@ func answer(rule Rule, kind, canonical string, e Evidence) Result {
 		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
 	}
 	res.Recommendations = recommendationsFor(rule.Recommendations, res.Purposes)
-	bad := rule.Exposure == ExposureVulnerable || rule.Classical == ClassicalDeprecated || rule.Classical == ClassicalBroken
+	bad := rule.Exposure == ExposureVulnerable || severity[rule.Classical] >= severity[ClassicalDeprecated]
 	if bad && len(res.Recommendations) == 0 {
 		res.ReasonCodes = append(res.ReasonCodes, ReasonNoAdviceForPurpose)
 		if !slices.Contains(res.MissingFacts, "purpose") {

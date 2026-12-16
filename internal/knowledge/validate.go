@@ -39,6 +39,10 @@ func (r *Ruleset) index(doc document) error {
 	r.bySubject = map[string][]Rule{}
 	ids := map[string]bool{}
 	for i, rule := range doc.Rules {
+		if err := rule.resolveRatings(); err != nil {
+			return invalid("rule %d: %v", i, err)
+		}
+		r.rules[i] = rule
 		if err := checkRule(rule); err != nil {
 			return invalid("rule %d: %v", i, err)
 		}
@@ -222,7 +226,7 @@ func checkRule(rule Rule) error {
 // checkRecommendationShape checks what one rule can check alone; whether
 // each named algorithm is a sound target needs the whole ruleset.
 func checkRecommendationShape(rule Rule) error {
-	needed := rule.Exposure == ExposureVulnerable || rule.Classical == ClassicalDeprecated || rule.Classical == ClassicalBroken
+	needed := rule.Exposure == ExposureVulnerable || severity[rule.Classical] >= severity[ClassicalDeprecated]
 	switch {
 	case needed && len(rule.Recommendations) == 0:
 		return errText("a vulnerable, deprecated or broken rating needs a recommendation")
@@ -333,9 +337,12 @@ func checkCitations(rule Rule) error {
 	return checkCodes(rule.Citations, 0, maxCitations, allowedCitation)
 }
 
-// allowedCitation accepts only a plain https URL under a NIST publications
+// allowedCitation accepts only a plain https URL under a NIST or RFC Editor
 // path: no query, fragment, credentials or port.
 func allowedCitation(url string) bool {
+	if strings.HasPrefix(url, "https://www.rfc-editor.org/rfc/rfc") {
+		return rfcURL.MatchString(url)
+	}
 	for _, prefix := range citationPrefixes {
 		if rest, ok := strings.CutPrefix(url, prefix); ok {
 			return citationPath.MatchString(rest) && !strings.Contains(rest, "..")

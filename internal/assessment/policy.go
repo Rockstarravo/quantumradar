@@ -94,7 +94,7 @@ func PolicyV1() Policy {
 	vulnerable := []knowledge.Exposure{knowledge.ExposureVulnerable}
 	return Policy{version: "1", rows: []row{
 		// 1. Already weak by classical standards.
-		{classical: []knowledge.Classical{knowledge.ClassicalBroken, knowledge.ClassicalDeprecated},
+		{classical: []knowledge.Classical{knowledge.ClassicalBroken, knowledge.ClassicalDisallowed, knowledge.ClassicalDeprecated},
 			tier: TierHigh, reason: ReasonWeakToday},
 		// 2. Recorded key exchange could be decrypted while the data still matters.
 		{exposure: vulnerable, purposes: keyExchange, minYears: years(highSecrecyYears),

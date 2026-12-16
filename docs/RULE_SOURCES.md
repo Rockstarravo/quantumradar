@@ -2,7 +2,7 @@
 
 Every citation in the built-in rules (`internal/knowledge/baseline.json`) is listed here, with what it supports. A test (`TestEveryCitationIsListed`) fails when the rules cite a page that is missing from this list.
 
-Each source was read on NIST's own site (csrc.nist.gov and nvlpubs.nist.gov) on 2026-12-13. The quotes are copied from the publications. A rating is only added or changed with a quote from its source, checked the same way.
+The original NIST sources were read on NIST's own site (csrc.nist.gov and nvlpubs.nist.gov) on 2026-12-13. The quotes are copied from the publications. A rating is only added or changed with a quote from its source, checked the same way.
 
 ## Judgements: what is vulnerable, deprecated or disallowed
 
@@ -29,14 +29,47 @@ These define the algorithms the rules recommend or rate resistant. Each title wa
 | [FIPS 180-4, Secure Hash Standard](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) | SHA-1 and the SHA-2 family |
 | [FIPS 202, SHA-3 Standard](https://csrc.nist.gov/pubs/fips/202/final) | SHA-3 |
 
-## What NIST does not cover
+<!-- generated from internal/knowledge/baseline.json -->
+## Source ratings
 
-Some ratings rest on facts NIST does not state, because the rules cite NIST only:
+### dsa-2048-and-up · NIST · deprecated
 
-- **ChaCha20 and ChaCha20-Poly1305** appear in none of the publications above. They are rated "resistant under current standards, not covered by NIST" (reason `not_covered_by_nist`), on IR 8547's general statement about symmetric primitives with at least 128 bits of security.
-- **RC2 and RC4** appear in none of them either. They are rated broken because NIST never approved them and their weaknesses are well known; no NIST text says "broken".
-  - Further reading on RC4: RFC 7465, *Prohibiting RC4 Cipher Suites*, which removes RC4 from TLS.
-- **MD5** is rated broken. NIST says only that it is **not approved** (SP 800-52 Rev. 2).
-  - Further reading: RFC 6151, *Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms*.
+[FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), Digital Signature Standard
 
-The rules cite NIST only, and NIST is the authority for every rating. The RFCs are pointers for readers, not citations. They are named by number and title only, without quotes, because rfc-editor.org could not be reached when this list was written.
+> This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard.
+
+### dsa-size-unknown · NIST · deprecated
+
+[FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), Digital Signature Standard
+
+> This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard.
+
+### chacha20-poly1305 · IETF · acceptable
+
+[RFC 8439](https://www.rfc-editor.org/rfc/rfc8439.html), Sec. 4
+
+> The ChaCha20 cipher is designed to provide 256-bit security.
+
+### chacha20 · IETF · acceptable
+
+[RFC 8439](https://www.rfc-editor.org/rfc/rfc8439.html), Sec. 4
+
+> The ChaCha20 cipher is designed to provide 256-bit security.
+
+### rc4 · IETF · broken
+
+[RFC 8758](https://www.rfc-editor.org/rfc/rfc8758.html), Sec. 2
+
+> Arcfour (and RC4) has known weaknesses [RFC7465] [RFC8429] and MUST NOT be used.
+
+### tlsv1-2 · NIST · acceptable
+
+[SP 800-52 Rev. 2](https://csrc.nist.gov/pubs/sp/800/52/r2/final), Sec. 3.1
+
+> Servers that support government-only applications shall be configured to use TLS 1.2 and should be configured to use TLS 1.3 as well.
+
+### tlsv1-3 · NIST · acceptable
+
+[SP 800-52 Rev. 2](https://csrc.nist.gov/pubs/sp/800/52/r2/final), Sec. 3.1
+
+> Servers that support government-only applications shall be configured to use TLS 1.2 and should be configured to use TLS 1.3 as well.

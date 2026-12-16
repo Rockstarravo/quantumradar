@@ -11,9 +11,11 @@ import (
 // slice is a fresh copy, and none is nil, so the same inputs always give
 // byte-identical JSON.
 type Assessment struct {
-	Priority  Tier                `json:"priority"`
-	Exposure  knowledge.Exposure  `json:"exposure"`
-	Classical knowledge.Classical `json:"classical"`
+	HeadlineSource string              `json:"headlineSource,omitempty"`
+	Ratings        []knowledge.Rating  `json:"ratings,omitempty"`
+	Priority       Tier                `json:"priority"`
+	Exposure       knowledge.Exposure  `json:"exposure"`
+	Classical      knowledge.Classical `json:"classical"`
 	// Purposes are the purposes assessed, as the rules gave them.
 	Purposes []string `json:"purposes"`
 	// Assumed is set when the priority rests on a fact nobody gave; the
@@ -75,6 +77,7 @@ func Assess(res knowledge.Result, policy Policy, ctx HostContext) (Assessment, e
 	rested, reasons, missing := summarize(outcomes, top, res)
 	a := Assessment{
 		Priority: top, Exposure: res.Exposure, Classical: res.Classical,
+		HeadlineSource: res.HeadlineSource, Ratings: slices.Clone(res.Ratings),
 		Purposes:        purposes,
 		ReasonCodes:     reasons,
 		MissingFacts:    missing,

@@ -2,9 +2,13 @@ package knowledge_test
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 // Every page the built-in rules cite is listed, with its verified quote, in
@@ -47,5 +51,42 @@ func TestEveryCitationIsListed(t *testing.T) {
 				t.Errorf("docs/RULE_SOURCES.md lists %s, which no rule cites", url)
 			}
 		}
+	}
+}
+
+var updateSources = flag.Bool("update-sources", false, "refresh generated rating quotes")
+
+const marker = "<!-- generated from internal/knowledge/baseline.json -->"
+
+func TestRatingQuotesAreCurrent(t *testing.T) {
+	data, err := os.ReadFile("baseline.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Rules []knowledge.Rule }
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	fmt.Fprintln(&out, marker)
+	fmt.Fprintln(&out, "## Source ratings")
+	for _, rule := range doc.Rules {
+		for _, r := range rule.Ratings {
+			fmt.Fprintf(&out, "\n### %s · %s · %s\n\n[%s](%s), %s\n\n> %s\n", rule.ID, r.Source, r.Classical, r.Publication, r.URL, r.Section, r.Quote)
+		}
+	}
+	path := "../../docs/RULE_SOURCES.md"
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, _, _ := strings.Cut(string(current), marker)
+	want := prefix + out.String()
+	if *updateSources {
+		if err := os.WriteFile(path, []byte(want), 0644); err != nil {
+			t.Fatal(err)
+		}
+	} else if string(current) != want {
+		t.Fatal("run go generate ./internal/knowledge")
 	}
 }

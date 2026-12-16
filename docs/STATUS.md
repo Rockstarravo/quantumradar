@@ -2059,3 +2059,7 @@ Owner's list of 2026-12-14, PR 4 of 4. Started after #67 merged. Tests, test dat
   2. **sntrup761x25519** is rated resistant, but NIST does not cover sntrup761. Flagged, not changed: the manifest follows the current rule.
   3. **nginx `ssl_protocols`** travels the wire with purpose `other`, because the wire has no protocol purpose. Flagged, not changed.
   4. **Advice format**: rules for a single use (DSA, ECDSA, EdDSA, DH, ECDH, X25519, X448) give advice with no purpose tag, meaning any use; the manifest writes it the same way. A format convention, not a change of substance.
+
+## Multi-source rules, PR 1 in progress
+
+Source ratings retain publication, section, URL and quote. The strongest statement per authority decides its badge. Equal ratings retain the first source in the rule. The findings API accepts sort=headline separately from priority. The first seven converted rules preserve existing answers. The remaining migration and golden changes await the PR 1 tables. Table 8 of SP 800-131A Rev. 2 could not be verified from this workspace (HTTP 403). No new SHA-224 family rating was added.

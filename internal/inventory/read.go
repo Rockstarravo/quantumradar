@@ -80,12 +80,13 @@ type FindingPage struct {
 // within each host; SortRecent by most recently seen first; SortOldest by
 // first seen, oldest first; SortPriority by priority, High first, in the
 // assessment's fixed order (assessment.Compare), with findings not yet
-// ranked last.
+// ranked last. SortHeadline orders by classical severity independently of priority.
 const (
 	SortAsset    = "asset"
 	SortRecent   = "recent"
 	SortOldest   = "oldest"
 	SortPriority = "priority"
+	SortHeadline = "headline"
 )
 
 // PriorityPending selects findings not yet ranked.
@@ -158,7 +159,7 @@ func (q *FindingQuery) validate() error {
 	}
 	_, stateOK := findingStates[q.State]
 	switch {
-	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority:
+	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority && q.Sort != SortHeadline:
 		return fail(KindInvalid, "invalid_sort")
 	case q.State != "" && !stateOK,
 		q.AssetID != "" && !contracts.ValidUUID(q.AssetID),
@@ -177,7 +178,7 @@ func (q *FindingQuery) validate() error {
 // cursor from one sort order is refused by another.
 const cursorIdentityLen = 16 + 16 + 32
 
-var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o', SortPriority: 'p'}
+var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o', SortPriority: 'p', SortHeadline: 'h'}
 
 func uuidBytes(s string) []byte {
 	b, _ := hex.DecodeString(s[0:8] + s[9:13] + s[14:18] + s[19:23] + s[24:])
@@ -205,6 +206,8 @@ func encodeCursor(sort string, p findingPosition) string {
 	b := []byte{sortCodes[sort]}
 	b = append(append(append(b, uuidBytes(p.assetID)...), uuidBytes(p.scopeID)...), p.fingerprint...)
 	switch sort {
+	case SortHeadline:
+		b = append(b, p.positions[0])
 	case SortAsset:
 		b = append(b, p.name...)
 	case SortPriority:
@@ -236,6 +239,11 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 	p := findingPosition{assetID: uuidString(b[1:17]), scopeID: uuidString(b[17:33]), fingerprint: b[33:65]}
 	rest := b[65:]
 	switch sort {
+	case SortHeadline:
+		if len(rest) != 1 || rest[0] > 5 {
+			return findingPosition{}, bad
+		}
+		p.positions[0] = rest[0]
 	case SortAsset:
 		if !contracts.ValidDisplayName(string(rest)) {
 			return findingPosition{}, bad
@@ -304,8 +312,13 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		where = append(where, `strpos(lower(concat_ws(' ', h.display_handle, o.algorithm, o.library, o.curve, f.detector, f.identity, a.kind)), lower(`+
 			arg(q.Search)+`)) > 0`)
 	}
+	const headlineSQL = `CASE WHEN f.needs_assessment THEN 5 ELSE CASE fa.assessment->>'classical'
+ WHEN 'broken' THEN 0 WHEN 'disallowed' THEN 1 WHEN 'deprecated' THEN 2
+ WHEN 'acceptable' THEN 3 ELSE 4 END END`
 	var order string
 	switch q.Sort {
+	case SortHeadline:
+		order = headlineSQL + ", f.asset_id, f.scope_id, f.fingerprint"
 	case SortAsset:
 		order = "h.display_handle, f.asset_id, f.scope_id, f.fingerprint"
 	case SortRecent:
@@ -322,6 +335,8 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		}
 		id := arg(p.assetID) + "::uuid, " + arg(p.scopeID) + "::uuid, " + arg(p.fingerprint) + "::bytea"
 		switch q.Sort {
+		case SortHeadline:
+			where = append(where, "("+headlineSQL+", f.asset_id, f.scope_id, f.fingerprint) > ("+arg(int(p.positions[0]))+"::int, "+id+")")
 		case SortAsset:
 			where = append(where, "(h.display_handle, f.asset_id, f.scope_id, f.fingerprint) > ("+arg(p.name)+", "+id+")")
 		case SortRecent:
@@ -342,7 +357,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
 		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at,
 		coalesce(` + weakKeySQL + `, false), coalesce(` + legacyAlgorithmSQL + `, false),
-		fa.assessment, f.needs_assessment, ` + prioritySQL + `
+		fa.assessment, f.needs_assessment, ` + headlineSQL + `, ` + prioritySQL + `
 		FROM finding f JOIN artifact a ON a.id = f.artifact_id JOIN asset h ON h.id = f.asset_id
 		LEFT JOIN observation o ON o.id = f.last_observation_id
 		LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)`
@@ -368,6 +383,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			observedAt          *time.Time
 			weak, legacy        bool
 			assessed            []byte
+			headline            byte
 			pos                 [4]int16
 			bits                int64
 		)
@@ -375,7 +391,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen, &f.AssetName,
 			&hasEvidence, &e.DetectorVersion, &e.Source, &e.Confidence, &e.Line,
 			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt,
-			&weak, &legacy, &assessed, &f.RankingPending, &pos[0], &pos[1], &pos[2], &pos[3], &bits, &f.AssetName); err != nil {
+			&weak, &legacy, &assessed, &f.RankingPending, &headline, &pos[0], &pos[1], &pos[2], &pos[3], &bits, &f.AssetName); err != nil {
 			return FindingPage{}, err
 		}
 		if len(page.Items) == q.Limit {
@@ -410,6 +426,8 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		page.Items = append(page.Items, f)
 		last = findingPosition{assetID: f.AssetID, scopeID: f.ScopeID, fingerprint: fp, name: f.AssetName}
 		switch q.Sort {
+		case SortHeadline:
+			last.positions[0] = headline
 		case SortRecent:
 			last.at = lastSeen
 		case SortPriority:
