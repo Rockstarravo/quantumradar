@@ -1633,6 +1633,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - The tests pass race-enabled and shuffled, three times.
 - **The pull request summary** script now shows changed-lines and console coverage and the package table. That workflow runs the default branch's copy of the script, so the new lines appear only on pull requests opened after this one merges.
 
+## 2026-12-16 · Certificate metadata
+
+R8 first step. The standalone report now distinguishes the subject public key from the signature on the certificate. Only crypto/x509 signature names are accepted across the subprocess boundary. Unknown issuer signatures stay absent. Managed contract v1 still carries the subject only. A managed issuer field needs a compatible protocol and storage rollout. A signature name does not establish chain validity or active TLS use.
+
 ## M4 piece 1: rules as data (`internal/knowledge`)
 
 - **Format**:

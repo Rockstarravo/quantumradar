@@ -244,7 +244,7 @@ func cachedCertificateParser(invoke func(context.Context, []byte, *[]host.Certif
 				return nil, host.ErrCertificateRead
 			}
 			for _, fact := range facts {
-				if !validKeyFields(fact.Algorithm, fact.KeyBits, fact.Curve) {
+				if !validKeyFields(fact.Algorithm, fact.KeyBits, fact.Curve) || !host.ValidIssuerSignature(fact.IssuerSignature) {
 					return nil, host.ErrCertificateRead
 				}
 			}
