@@ -93,7 +93,9 @@ func FuzzDecoders(f *testing.F) {
 		}
 		if s, d, err := DecodeScanStart(data); err == nil {
 			digest("DecodeScanStart", d)
-			if !ValidUUID(s.AssetID) || !ValidUUID(s.ScopeID) || s.Revision < 1 {
+			// A scope revision starts at 0 (OpenAPI ScanStart.revision,
+			// minimum 0), the same bound the scope write accepts.
+			if !ValidUUID(s.AssetID) || !ValidUUID(s.ScopeID) || s.Revision < 0 || s.Revision > maxCount {
 				t.Fatalf("scan start %+v accepted", s)
 			}
 		}
