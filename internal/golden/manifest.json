@@ -1,0 +1,3304 @@
+{
+  "manifestVersion": 1,
+  "about": "The reviewed golden answers. Each expected value was written by hand from the cited NIST publication or the owner's recorded ruling and Policy v1, never generated from the code under test. A change to any expected value needs the owner's review (CODEOWNERS).",
+  "contexts": {
+    "undescribed": {
+      "sensitivity": "unknown",
+      "confidentialityYears": null,
+      "exposure": "unknown",
+      "criticality": "unknown"
+    },
+    "internal-10y": {
+      "sensitivity": "unknown",
+      "confidentialityYears": 10,
+      "exposure": "internal",
+      "criticality": "unknown"
+    },
+    "internal-4y": {
+      "sensitivity": "unknown",
+      "confidentialityYears": 4,
+      "exposure": "internal",
+      "criticality": "unknown"
+    },
+    "internet-critical": {
+      "sensitivity": "unknown",
+      "confidentialityYears": 2,
+      "exposure": "internet",
+      "criticality": "high"
+    }
+  },
+  "cases": [
+    {
+      "id": "rsa-1024-certificate",
+      "rule": "rsa-below-2048",
+      "why": "RSA under 2048 bits is too weak today, so it is High whatever its use; a certificate's RSA key may sign or transport keys.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "RSA",
+        "keyBits": 1024
+      },
+      "expect": {
+        "ruleId": "rsa-below-2048",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature",
+          "key_transport"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 1024,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rsa-2048-certificate",
+      "rule": "rsa-2048-and-up",
+      "why": "RSA 2048 is acceptable today but quantum-vulnerable; key transport for data secret 10 years is High (Policy v1 row 2), resting on the assumed purpose.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "RSA",
+        "keyBits": 2048
+      },
+      "expect": {
+        "ruleId": "rsa-2048-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "signature",
+          "key_transport"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 2048,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "rsa-2048-certificate-internet-critical",
+      "rule": "rsa-2048-and-up",
+      "why": "A forgeable signature on a critical internet host is High (row 3); key transport for 2-year secrets would be Medium, so the signature sets the tier.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internet-critical",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "RSA",
+        "keyBits": 2048
+      },
+      "expect": {
+        "ruleId": "rsa-2048-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "signature",
+          "key_transport"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 2048,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "rsa-3072-public-key-undescribed",
+      "rule": "rsa-2048-and-up",
+      "why": "An SSH-style public key authenticates; on an undescribed host (assumed internet, criticality unknown) a vulnerable signature is Medium and criticality is missing (row 4).",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed"
+      ],
+      "context": "undescribed",
+      "evidence": {
+        "kind": "public_key",
+        "algorithm": "RSA",
+        "keyBits": 3072
+      },
+      "expect": {
+        "ruleId": "rsa-2048-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "authentication"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 3072,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "authentication",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "criticality"
+        ],
+        "assumedFacts": [
+          "exposure",
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "rsa-oaep-encryption",
+      "rule": "rsa-size-unknown",
+      "why": "RSA-OAEP is encryption (RFC 8017); the size is unknown, so only the quantum exposure is rated; recorded traffic secret 10 years is High (row 2). Advice is for encryption only.",
+      "sources": [
+        "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "encryption"
+      },
+      "fixture": {
+        "file": "rsa.go",
+        "line": 11
+      },
+      "expect": {
+        "ruleId": "rsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "encryption",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rsa-oaep-encryption-4-years",
+      "rule": "rsa-size-unknown",
+      "why": "The same OAEP call for data secret only 4 years is Medium (row 5): below the owner's 5-year line.",
+      "sources": [
+        "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-4y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "rsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "medium",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "encryption",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rsa-pss-signature",
+      "rule": "rsa-size-unknown",
+      "why": "RSASSA-PSS is a signature (RFC 8017); on an internal host a vulnerable signature is Medium (row 4). Advice is for signatures only.",
+      "sources": [
+        "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "signature"
+      },
+      "fixture": {
+        "file": "rsa.go",
+        "line": 15
+      },
+      "expect": {
+        "ruleId": "rsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rsa-key-generation",
+      "rule": "rsa-size-unknown",
+      "why": "Generating a key shows no purpose: the purpose stays unknown and is named missing; Medium (row 6) with every replacement listed.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA"
+      },
+      "fixture": {
+        "file": "rsa.go",
+        "line": 19
+      },
+      "expect": {
+        "ruleId": "rsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "medium",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "authentication",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "encryption",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits",
+          "purpose"
+        ],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "rsa-key-establishment",
+      "rule": "rsa-size-unknown",
+      "why": "RSA establishes keys only by transport (SP 800-56B), so the wire's key establishment is key transport; High for 10-year secrets.",
+      "sources": [
+        "NIST SP 800-56B Rev. 2: RSA establishes keys only by key transport",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "rsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "high",
+        "purposes": [
+          "key_transport"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "dsa-1024-certificate",
+      "rule": "dsa-below-2048",
+      "why": "DSA is no longer approved for signing at any size, and 1024 bits is also too weak: High.",
+      "sources": [
+        "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "DSA",
+        "keyBits": 1024
+      },
+      "expect": {
+        "ruleId": "dsa-below-2048",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 1024,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "dsa-3072-certificate",
+      "rule": "dsa-2048-and-up",
+      "why": "DSA is deprecated at every size (FIPS 186-5): High.",
+      "sources": [
+        "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "DSA",
+        "keyBits": 3072
+      },
+      "expect": {
+        "ruleId": "dsa-2048-and-up",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 3072,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "dsa-size-unknown-certificate",
+      "rule": "dsa-size-unknown",
+      "why": "DSA is deprecated whatever its size, so an unknown size changes nothing and is not missing: High.",
+      "sources": [
+        "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "DSA"
+      },
+      "expect": {
+        "ruleId": "dsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "dh-1024-config",
+      "rule": "dh-below-2048",
+      "why": "DH under 2048 bits is too weak today: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "DH",
+        "keyBits": 1024
+      },
+      "expect": {
+        "ruleId": "dh-below-2048",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 1024,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "dh-2048-config",
+      "rule": "dh-2048-and-up",
+      "why": "DH 2048 is quantum-vulnerable key establishment; secrets of 10 years make it High, resting on the assumed purpose.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "DH",
+        "keyBits": 2048
+      },
+      "expect": {
+        "ruleId": "dh-2048-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 2048,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "dh-size-unknown-config",
+      "rule": "dh-size-unknown",
+      "why": "DH of unknown size: quantum-vulnerable whatever the size; High for 10-year secrets, size missing.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "DH"
+      },
+      "expect": {
+        "ruleId": "dh-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "dh-group14-ssh-4-years",
+      "rule": "dh-modp-2048",
+      "why": "SSH's diffie-hellman-group14-sha256 is 2048-bit MODP DH; for 4-year secrets it is Medium (row 5).",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-4y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "diffie-hellman-group14-sha256",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "dh-modp-2048",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ecdsa-192-certificate",
+      "rule": "ecdsa-below-224",
+      "why": "An EC key under 224 bits is too weak today: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "ECDSA",
+        "keyBits": 192
+      },
+      "expect": {
+        "ruleId": "ecdsa-below-224",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 192,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ecdsa-256-certificate",
+      "rule": "ecdsa-224-and-up",
+      "why": "ECDSA P-256 signs; on an internal host a vulnerable signature is Medium.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "ECDSA",
+        "keyBits": 256
+      },
+      "expect": {
+        "ruleId": "ecdsa-224-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 256,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "ecdsa-sign-source",
+      "rule": "ecdsa-size-unknown",
+      "why": "An ECDSA signing call: Medium on an internal host; the size is unknown.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "ECDSA",
+        "purpose": "signature"
+      },
+      "expect": {
+        "ruleId": "ecdsa-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ec-192-public-key",
+      "rule": "ec-below-224",
+      "why": "An EC public key under 224 bits is too weak today: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "public_key",
+        "algorithm": "EC",
+        "keyBits": 192
+      },
+      "expect": {
+        "ruleId": "ec-below-224",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "authentication"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 192,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "authentication",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ec-256-certificate-undescribed",
+      "rule": "ec-224-and-up",
+      "why": "An EC certificate key signs; on an undescribed host (assumed internet, criticality unknown) it is Medium and criticality is missing.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed"
+      ],
+      "context": "undescribed",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "EC",
+        "keyBits": 256
+      },
+      "expect": {
+        "ruleId": "ec-224-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 256,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "criticality"
+        ],
+        "assumedFacts": [
+          "exposure",
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "ec-size-unknown-config",
+      "rule": "ec-size-unknown",
+      "why": "A bare EC key outside a certificate shows no purpose: unknown, Medium (row 6), with every replacement.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "EC"
+      },
+      "expect": {
+        "ruleId": "ec-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "medium",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "authentication",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_establishment",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits",
+          "purpose"
+        ],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "ecdh-192-config",
+      "rule": "ecdh-below-224",
+      "why": "ECDH under 224 bits is too weak today: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ECDH",
+        "keyBits": 192
+      },
+      "expect": {
+        "ruleId": "ecdh-below-224",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 192,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ecdh-256-config-4-years",
+      "rule": "ecdh-224-and-up",
+      "why": "ECDH 256 for 4-year secrets: Medium (row 5), resting on the assumed purpose.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-4y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ECDH",
+        "keyBits": 256
+      },
+      "expect": {
+        "ruleId": "ecdh-224-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 256,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "ecdh-size-unknown-config",
+      "rule": "ecdh-size-unknown",
+      "why": "ECDH of unknown size for 10-year secrets: High; size missing.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ECDH"
+      },
+      "expect": {
+        "ruleId": "ecdh-size-unknown",
+        "exposure": "vulnerable",
+        "classical": "unknown",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "ecdh-p256-ssh",
+      "rule": "ecdh-p256",
+      "why": "SSH ecdh-sha2-nistp256 key exchange for 10-year secrets: High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ecdh-sha2-nistp256",
+        "purpose": "key_establishment"
+      },
+      "fixture": {
+        "file": "sshd_config",
+        "line": 2
+      },
+      "expect": {
+        "ruleId": "ecdh-p256",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ecdh-p384-ssh-undescribed",
+      "rule": "ecdh-p384",
+      "why": "On an undescribed host the default 2 years applies: Medium (row 5), with the years marked assumed.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "undescribed",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ecdh-sha2-nistp384",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "ecdh-p384",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "confidentialityYears"
+        ]
+      }
+    },
+    {
+      "id": "ecdh-p521-ssh",
+      "rule": "ecdh-p521",
+      "why": "SSH ecdh-sha2-nistp521 key exchange for 10-year secrets: High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ecdh-sha2-nistp521",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "ecdh-p521",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ed25519-sign-source",
+      "rule": "ed25519",
+      "why": "An Ed25519 signing call: quantum-vulnerable signature, Medium on an internal host.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "Ed25519",
+        "purpose": "signature"
+      },
+      "fixture": {
+        "file": "other.go",
+        "line": 15
+      },
+      "expect": {
+        "ruleId": "ed25519",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ed448-certificate",
+      "rule": "ed448",
+      "why": "An Ed448 certificate key signs: Medium on an internal host.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "Ed448"
+      },
+      "expect": {
+        "ruleId": "ed448",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "eddsa-public-key",
+      "rule": "eddsa",
+      "why": "An EdDSA public key authenticates: Medium on an internal host.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "public_key",
+        "algorithm": "EdDSA"
+      },
+      "expect": {
+        "ruleId": "eddsa",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "authentication"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ]
+      }
+    },
+    {
+      "id": "x25519-ssh",
+      "rule": "x25519",
+      "why": "SSH curve25519-sha256 key exchange for 10-year secrets: High; move to ML-KEM.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "curve25519-sha256",
+        "purpose": "key_establishment"
+      },
+      "fixture": {
+        "file": "sshd_config",
+        "line": 2
+      },
+      "expect": {
+        "ruleId": "x25519",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "x448-ssh-4-years",
+      "rule": "x448",
+      "why": "SSH curve448-sha512 for 4-year secrets: Medium.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+      ],
+      "context": "internal-4y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "curve448-sha512",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "x448",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ml-kem-768",
+      "rule": "ml-kem",
+      "why": "ML-KEM is the NIST post-quantum KEM: resistant, Low, no advice.",
+      "sources": [
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ML-KEM-768",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "ml-kem",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "ml-dsa-65-certificate",
+      "rule": "ml-dsa",
+      "why": "ML-DSA is the NIST post-quantum signature: resistant, Low.",
+      "sources": [
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "ML-DSA-65"
+      },
+      "expect": {
+        "ruleId": "ml-dsa",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "slh-dsa-certificate",
+      "rule": "slh-dsa",
+      "why": "SLH-DSA (FIPS 205) is resistant: Low.",
+      "sources": [
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "SLH-DSA"
+      },
+      "expect": {
+        "ruleId": "slh-dsa",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "lms-hss-certificate",
+      "rule": "lms",
+      "why": "HSS is the multi-tree form of LMS (SP 800-208): resistant, Low.",
+      "sources": [
+        "NIST SP 800-208: LMS and XMSS are approved stateful hash-based signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "HSS"
+      },
+      "expect": {
+        "ruleId": "lms",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "xmss-certificate",
+      "rule": "xmss",
+      "why": "XMSS (SP 800-208) is resistant: Low.",
+      "sources": [
+        "NIST SP 800-208: LMS and XMSS are approved stateful hash-based signatures",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "XMSS"
+      },
+      "expect": {
+        "ruleId": "xmss",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "mlkem768-x25519-ssh",
+      "rule": "ml-kem-768-x25519",
+      "why": "The hybrid ML-KEM-768 with X25519 stays secret while ML-KEM holds: resistant, Low.",
+      "sources": [
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "mlkem768x25519-sha256",
+        "purpose": "key_establishment"
+      },
+      "fixture": {
+        "file": "sshd_config",
+        "line": 2
+      },
+      "expect": {
+        "ruleId": "ml-kem-768-x25519",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sntrup761-x25519-ssh",
+      "rule": "sntrup761-x25519",
+      "why": "sntrup761 with X25519 is rated resistant by the rules. NIST does not cover sntrup761; flagged for the owner (see the pull request).",
+      "sources": [
+        "Not covered by NIST: rated on IR 8547 sec. 4.1.3's general statement about 128-bit symmetric security (owner's ruling 4)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "sntrup761x25519-sha512",
+        "purpose": "key_establishment"
+      },
+      "expect": {
+        "ruleId": "sntrup761-x25519",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes128-ctr-ssh",
+      "rule": "aes-128-192",
+      "why": "aes128-ctr is AES with a 128-bit key, as its name states; resistant, Low, with the advice to prefer AES-256 for long-term secrets.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "aes128-ctr",
+        "purpose": "encryption"
+      },
+      "fixture": {
+        "file": "sshd_config",
+        "line": 1
+      },
+      "expect": {
+        "ruleId": "aes-128-192",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 128,
+        "keyBitsFromName": true,
+        "advice": [
+          {
+            "code": "prefer_for_long_term_secrecy",
+            "algorithms": [
+              "AES"
+            ],
+            "keyBits": 256
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes192-ctr-ssh",
+      "rule": "aes-128-192",
+      "why": "aes192-ctr is AES-192 by its name: Low, prefer AES-256 for long-term secrets.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "aes192-ctr",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "aes-128-192",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 192,
+        "keyBitsFromName": true,
+        "advice": [
+          {
+            "code": "prefer_for_long_term_secrecy",
+            "algorithms": [
+              "AES"
+            ],
+            "keyBits": 256
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes128-stated-size",
+      "rule": "aes-128-192",
+      "why": "AES with a reported 128-bit key: the size is the evidence's own, not from a name.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "AES",
+        "purpose": "encryption",
+        "keyBits": 128
+      },
+      "expect": {
+        "ruleId": "aes-128-192",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 128,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "prefer_for_long_term_secrecy",
+            "algorithms": [
+              "AES"
+            ],
+            "keyBits": 256
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes256-gcm-ssh",
+      "rule": "aes-256",
+      "why": "aes256-gcm@openssh.com is AES-256 by its name: Low, no advice.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "aes256-gcm:openssh.com",
+        "purpose": "encryption"
+      },
+      "fixture": {
+        "file": "sshd_config",
+        "line": 1
+      },
+      "expect": {
+        "ruleId": "aes-256",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 256,
+        "keyBitsFromName": true,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes-128-by-name",
+      "rule": "aes-128-192",
+      "why": "AES-128 states a 128-bit key in its name (FIPS 197): Low, prefer AES-256 for long-term secrets.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "AES-128",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "aes-128-192",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 128,
+        "keyBitsFromName": true,
+        "advice": [
+          {
+            "code": "prefer_for_long_term_secrecy",
+            "algorithms": [
+              "AES"
+            ],
+            "keyBits": 256
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes-192-by-name",
+      "rule": "aes-128-192",
+      "why": "AES-192 states a 192-bit key in its name (FIPS 197): Low, prefer AES-256 for long-term secrets.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "AES-192",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "aes-128-192",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 192,
+        "keyBitsFromName": true,
+        "advice": [
+          {
+            "code": "prefer_for_long_term_secrecy",
+            "algorithms": [
+              "AES"
+            ],
+            "keyBits": 256
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes-256-by-name",
+      "rule": "aes-256",
+      "why": "AES-256 states a 256-bit key in its name (FIPS 197): Low, no advice.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "AES-256",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "aes-256",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 256,
+        "keyBitsFromName": true,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes-size-unknown-source",
+      "rule": "aes-size-unknown",
+      "why": "aes.NewCipher shows AES encryption but not the key size: resistant at every size, Low; size missing.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "AES",
+        "purpose": "encryption"
+      },
+      "fixture": {
+        "file": "other.go",
+        "line": 11
+      },
+      "expect": {
+        "ruleId": "aes-size-unknown",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes-255-refused",
+      "rule": "",
+      "why": "AES has no 255-bit key (FIPS 197): the size is refused, nothing is rated, and the size is missing.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "AES",
+        "purpose": "encryption",
+        "keyBits": 255
+      },
+      "expect": {
+        "ruleId": "",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "aes128-ctr-with-256-refused",
+      "rule": "",
+      "why": "A name stating 128 bits with a reported 256 disagrees: refused, nothing guessed, size missing.",
+      "sources": [
+        "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "aes128-ctr",
+        "purpose": "encryption",
+        "keyBits": 256
+      },
+      "expect": {
+        "ruleId": "",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "keyBits"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "chacha20-poly1305-ssh",
+      "rule": "chacha20-poly1305",
+      "why": "ChaCha20-Poly1305: resistant on the 128-bit symmetric argument, not covered by NIST; Low.",
+      "sources": [
+        "Not covered by NIST: rated on IR 8547 sec. 4.1.3's general statement about 128-bit symmetric security (owner's ruling 4)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "chacha20-poly1305:openssh.com",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "chacha20-poly1305",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "chacha20-source",
+      "rule": "chacha20",
+      "why": "ChaCha20: resistant, not covered by NIST; Low.",
+      "sources": [
+        "Not covered by NIST: rated on IR 8547 sec. 4.1.3's general statement about 128-bit symmetric security (owner's ruling 4)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "ChaCha20",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "chacha20",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha-256-digest",
+      "rule": "sha-256",
+      "why": "SHA-256 needs no transition: Low. The wire's digest is the rules' hashing.",
+      "sources": [
+        "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
+        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA-256",
+        "purpose": "digest"
+      },
+      "expect": {
+        "ruleId": "sha-256",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha-384-no-purpose",
+      "rule": "sha-384",
+      "why": "SHA-384 with no purpose seen: a hash hashes, so hashing is assumed; Low.",
+      "sources": [
+        "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA384"
+      },
+      "expect": {
+        "ruleId": "sha-384",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha-512-digest",
+      "rule": "sha-512",
+      "why": "SHA-512: Low.",
+      "sources": [
+        "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA512",
+        "purpose": "digest"
+      },
+      "expect": {
+        "ruleId": "sha-512",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha3-256-digest",
+      "rule": "sha-3",
+      "why": "SHA3-256: Low.",
+      "sources": [
+        "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA3-256",
+        "purpose": "digest"
+      },
+      "expect": {
+        "ruleId": "sha-3",
+        "exposure": "resistant",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha-224-digest",
+      "rule": "sha-224",
+      "why": "SHA-224 offers 112-bit security and is deprecated: High (row 1), move to SHA-256 or SHA-3.",
+      "sources": [
+        "NIST SP 800-131A Rev. 3 draft: SHA-224, SHA-512/224 and SHA3-224 deprecated through 2030, disallowed after",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA-224",
+        "purpose": "digest"
+      },
+      "expect": {
+        "ruleId": "sha-224",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "SHA-256",
+              "SHA-3"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha-512-224-digest",
+      "rule": "sha-512-224",
+      "why": "SHA-512/224 is deprecated like SHA-224: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 3 draft: SHA-224, SHA-512/224 and SHA3-224 deprecated through 2030, disallowed after",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA-512/224",
+        "purpose": "digest"
+      },
+      "engineOnly": "The name holds '/', which the collector wire does not carry; no detector reports it.",
+      "expect": {
+        "ruleId": "sha-512-224",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "SHA-256",
+              "SHA-3"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha3-224-digest",
+      "rule": "sha3-224",
+      "why": "SHA3-224 is deprecated like SHA-224: High.",
+      "sources": [
+        "NIST SP 800-131A Rev. 3 draft: SHA-224, SHA-512/224 and SHA3-224 deprecated through 2030, disallowed after",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA3-224",
+        "purpose": "digest"
+      },
+      "expect": {
+        "ruleId": "sha3-224",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "SHA-256",
+              "SHA-3"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "md5-sum-source",
+      "rule": "md5",
+      "why": "MD5 is not approved and rated broken: High, move to SHA-256 or SHA-3.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "MD5",
+        "purpose": "digest"
+      },
+      "fixture": {
+        "file": "other.go",
+        "line": 19
+      },
+      "expect": {
+        "ruleId": "md5",
+        "exposure": "not_applicable",
+        "classical": "broken",
+        "tier": "high",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "SHA-256",
+              "SHA-3"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "sha1-sum-source",
+      "rule": "sha-1",
+      "why": "SHA-1 is deprecated: High, move to SHA-256 or SHA-3.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: SHA-1 deprecated for signatures; three-key TDEA deprecated through 2023, disallowed after",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "SHA-1",
+        "purpose": "digest"
+      },
+      "fixture": {
+        "file": "other.go",
+        "line": 20
+      },
+      "expect": {
+        "ruleId": "sha-1",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "hashing"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "SHA-256",
+              "SHA-3"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "des-source",
+      "rule": "des",
+      "why": "DES is withdrawn and rated broken: High, move to AES.",
+      "sources": [
+        "NIST FIPS 46-3 (DES): withdrawn",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "DES",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "des",
+        "exposure": "not_applicable",
+        "classical": "broken",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "3des-source",
+      "rule": "3des",
+      "why": "Three-key TDEA is deprecated (disallowed after 2023): High, move to AES.",
+      "sources": [
+        "NIST SP 800-131A Rev. 2: SHA-1 deprecated for signatures; three-key TDEA deprecated through 2023, disallowed after",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "DESEDE",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "3des",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rc2-source",
+      "rule": "rc2",
+      "why": "RC2 was never approved and is rated broken: High, move to AES.",
+      "sources": [
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RC2",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "rc2",
+        "exposure": "not_applicable",
+        "classical": "broken",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "rc4-source",
+      "rule": "rc4",
+      "why": "RC4 was never approved and is rated broken: High, move to AES.",
+      "sources": [
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RC4",
+        "purpose": "encryption"
+      },
+      "expect": {
+        "ruleId": "rc4",
+        "exposure": "not_applicable",
+        "classical": "broken",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "tlsv1-nginx",
+      "rule": "tlsv1",
+      "why": "TLS 1.0 is deprecated: High. A protocol version says nothing about its key exchange or authentication, which are missing. nginx's directive has no wire purpose of its own, so it is sent as other.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLSv1",
+        "purpose": "other"
+      },
+      "fixture": {
+        "file": "nginx.conf",
+        "line": 1
+      },
+      "expect": {
+        "ruleId": "tlsv1",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "other"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "TLSv1.3",
+              "TLSv1.2"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "tlsv1-1-config",
+      "rule": "tlsv1-1",
+      "why": "TLS 1.1 is deprecated: High; key exchange and authentication missing.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLSv1.1"
+      },
+      "expect": {
+        "ruleId": "tlsv1-1",
+        "exposure": "not_applicable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "protocol"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "TLSv1.3",
+              "TLSv1.2"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "tlsv1-2-nginx",
+      "rule": "tlsv1-2",
+      "why": "TLS 1.2 alone is never called safe: Low, version recorded, key exchange and authentication still need verifying.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLSv1.2",
+        "purpose": "other"
+      },
+      "fixture": {
+        "file": "nginx.conf",
+        "line": 1
+      },
+      "expect": {
+        "ruleId": "tlsv1-2",
+        "exposure": "not_applicable",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "other"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "tlsv1-3-config",
+      "rule": "tlsv1-3",
+      "why": "TLS 1.3 alone: Low, key exchange and authentication still need verifying.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLSv1.3"
+      },
+      "expect": {
+        "ruleId": "tlsv1-3",
+        "exposure": "not_applicable",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "protocol"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "tls-version-unknown",
+      "rule": "tls-version-unknown",
+      "why": "TLS of unknown version cannot be rated: Unknown, the version is missing.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLS"
+      },
+      "expect": {
+        "ruleId": "tls-version-unknown",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "protocol"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "protocol_version"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "x509-unknown-key",
+      "rule": "x509-unknown-key",
+      "why": "A certificate whose key algorithm could not be read cannot be rated: Unknown, the algorithm is missing.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "0"
+      },
+      "expect": {
+        "ruleId": "x509-unknown-key",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "algorithm"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-openssl-package",
+      "rule": "library-openssl",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "package",
+        "library": "libssl3"
+      },
+      "expect": {
+        "ruleId": "library-openssl",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-gnutls-package",
+      "rule": "library-gnutls",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "package",
+        "library": "libgnutls30"
+      },
+      "expect": {
+        "ruleId": "library-gnutls",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-libgcrypt-package",
+      "rule": "library-libgcrypt",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "package",
+        "library": "libgcrypt20"
+      },
+      "expect": {
+        "ruleId": "library-libgcrypt",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-libsodium-package",
+      "rule": "library-libsodium",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "package",
+        "library": "libsodium23"
+      },
+      "expect": {
+        "ruleId": "library-libsodium",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-mbed-tls-linked",
+      "rule": "library-mbed-tls",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "library",
+        "library": "libmbedcrypto.so.7"
+      },
+      "expect": {
+        "ruleId": "library-mbed-tls",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-openssh-package",
+      "rule": "library-openssh",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "package",
+        "library": "openssh-server"
+      },
+      "expect": {
+        "ruleId": "library-openssh",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-x-crypto-import",
+      "rule": "library-golang-org-x-crypto",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "library": "golang.org/x/crypto"
+      },
+      "expect": {
+        "ruleId": "library-golang-org-x-crypto",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-pyca-cryptography-manifest",
+      "rule": "library-pyca-cryptography",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "manifest",
+        "library": "cryptography"
+      },
+      "expect": {
+        "ruleId": "library-pyca-cryptography",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-pycryptodome-manifest",
+      "rule": "library-pycryptodome",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "manifest",
+        "library": "PyCryptodome"
+      },
+      "expect": {
+        "ruleId": "library-pycryptodome",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-pynacl-manifest",
+      "rule": "library-pynacl",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "manifest",
+        "library": "PyNaCl"
+      },
+      "expect": {
+        "ruleId": "library-pynacl",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-bouncy-castle-manifest",
+      "rule": "library-bouncy-castle",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "manifest",
+        "library": "org.bouncycastle:bcprov-jdk18on"
+      },
+      "expect": {
+        "ruleId": "library-bouncy-castle",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-tink-manifest",
+      "rule": "library-tink",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "manifest",
+        "library": "com.google.crypto.tink:tink"
+      },
+      "expect": {
+        "ruleId": "library-tink",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-jca-import",
+      "rule": "library-jca",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "library": "JCA"
+      },
+      "expect": {
+        "ruleId": "library-jca",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-jce-import",
+      "rule": "library-jce",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "library": "JCE"
+      },
+      "expect": {
+        "ruleId": "library-jce",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-python-hashlib-import",
+      "rule": "library-python-hashlib",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "library": "hashlib"
+      },
+      "expect": {
+        "ruleId": "library-python-hashlib",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    },
+    {
+      "id": "library-python-ssl-import",
+      "rule": "library-python-ssl",
+      "why": "A library shows only that cryptography may be used, not which algorithm or for what: unknown until its use is seen.",
+      "sources": [
+        "Owner's Policy v1 (2026-12-13)"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "library": "ssl"
+      },
+      "expect": {
+        "ruleId": "library-python-ssl",
+        "exposure": "unknown",
+        "classical": "unknown",
+        "tier": "unknown",
+        "purposes": [
+          "unknown"
+        ],
+        "purposesAssumed": true,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "usage"
+        ],
+        "assumedFacts": []
+      }
+    }
+  ]
+}
