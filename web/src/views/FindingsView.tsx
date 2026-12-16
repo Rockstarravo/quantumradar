@@ -7,6 +7,7 @@ import {
   classicalLabel,
   deadlineText,
   exposureLabel,
+  keySizeText,
   factLabel,
   hostFacts,
   pending,
@@ -15,6 +16,7 @@ import {
   priorityOrder,
   purposeLabel,
   reasonText,
+  priorityHelpFor,
   recommendationText,
   relevantRecommendations,
 } from "../priority";
@@ -358,7 +360,7 @@ export function PriorityBadge({ finding: f }: { finding: Finding }) {
     );
   return (
     <span className="priority-cell">
-      <span className={`priority priority-${a.priority}`} title={priorityHelp[a.priority]}>
+      <span className={`priority priority-${a.priority}`} title={priorityHelpFor(a)}>
         {priorityLabel(a.priority)}
       </span>
       {a.assumed && (
@@ -384,7 +386,7 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
   return (
     <>
       <p className="priority-line">
-        <PriorityBadge finding={f} /> <span className="muted">{priorityHelp[a.priority]}</span>
+        <PriorityBadge finding={f} /> <span className="muted">{priorityHelpFor(a)}</span>
       </p>
       <dl>
         <dt>Quantum computer</dt>
@@ -395,6 +397,12 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
           <>
             <dt>Used for</dt>
             <dd>{a.purposes.map(purposeLabel).join(", ")}</dd>
+          </>
+        )}
+        {a.keyBits !== undefined && (
+          <>
+            <dt>Key size assessed</dt>
+            <dd>{keySizeText(a.keyBits, a.keyBitsFromName)}</dd>
           </>
         )}
       </dl>

@@ -16,24 +16,42 @@ type Evidence struct {
 	Kind      string `json:"kind"`
 	Algorithm string `json:"algorithm,omitempty"`
 	Library   string `json:"library,omitempty"`
-	Setting   string `json:"setting,omitempty"`
-	Value     string `json:"value,omitempty"`
-	Line      int    `json:"line"`
-	Test      bool   `json:"test"`
+	// Purpose is the wire purpose a call shows (contracts
+	// Observation.purpose), or empty when the call does not show one: key
+	// generation, and every import.
+	Purpose string `json:"purpose,omitempty"`
+	Setting string `json:"setting,omitempty"`
+	Value   string `json:"value,omitempty"`
+	Line    int    `json:"line"`
+	Test    bool   `json:"test"`
 }
 
+// goCryptoAPI is one standard-library package: its algorithm, and each
+// recognized call with the purpose that call shows ("" for none).
 type goCryptoAPI struct {
 	algorithm string
-	calls     map[string]bool
+	calls     map[string]string
 }
 
+// Wire purposes a call can show.
+const (
+	purposeSignature  = "signature"
+	purposeEncryption = "encryption"
+	purposeDigest     = "digest"
+)
+
 var goCryptoAPIs = map[string]goCryptoAPI{
-	"crypto/aes":     {"AES", map[string]bool{"NewCipher": true}},
-	"crypto/ecdsa":   {"ECDSA", map[string]bool{"GenerateKey": true, "Sign": true, "SignASN1": true, "Verify": true, "VerifyASN1": true}},
-	"crypto/ed25519": {"Ed25519", map[string]bool{"GenerateKey": true, "Sign": true, "Verify": true}},
-	"crypto/md5":     {"MD5", map[string]bool{"New": true, "Sum": true}},
-	"crypto/rsa":     {"RSA", map[string]bool{"GenerateKey": true, "EncryptOAEP": true, "DecryptOAEP": true, "SignPKCS1v15": true, "SignPSS": true, "VerifyPSS": true}},
-	"crypto/sha1":    {"SHA-1", map[string]bool{"New": true, "Sum": true}},
+	"crypto/aes": {"AES", map[string]string{"NewCipher": purposeEncryption}},
+	"crypto/ecdsa": {"ECDSA", map[string]string{"GenerateKey": "", "Sign": purposeSignature, "SignASN1": purposeSignature,
+		"Verify": purposeSignature, "VerifyASN1": purposeSignature}},
+	"crypto/ed25519": {"Ed25519", map[string]string{"GenerateKey": "", "Sign": purposeSignature, "Verify": purposeSignature}},
+	"crypto/md5":     {"MD5", map[string]string{"New": purposeDigest, "Sum": purposeDigest}},
+	// RSA-OAEP is encryption (SP 800-56B key transport is built on it, but
+	// the call alone shows only that data is encrypted); PSS and PKCS #1
+	// v1.5 signing are signatures. Key generation shows no purpose.
+	"crypto/rsa": {"RSA", map[string]string{"GenerateKey": "", "EncryptOAEP": purposeEncryption, "DecryptOAEP": purposeEncryption,
+		"SignPKCS1v15": purposeSignature, "SignPSS": purposeSignature, "VerifyPSS": purposeSignature}},
+	"crypto/sha1": {"SHA-1", map[string]string{"New": purposeDigest, "Sum": purposeDigest}},
 }
 
 // InspectGoSource recognizes a limited set of standard-library calls and
@@ -51,9 +69,9 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 	}
 	test := strings.HasSuffix(name, "_test.go")
 	var evidence []Evidence
-	add := func(kind, algorithm string, pos token.Pos) {
+	add := func(kind, algorithm, purpose string, pos token.Pos) {
 		evidence = append(evidence, Evidence{
-			Kind: kind, Algorithm: algorithm, Line: files.PositionFor(pos, false).Line, Test: test,
+			Kind: kind, Algorithm: algorithm, Purpose: purpose, Line: files.PositionFor(pos, false).Line, Test: test,
 		})
 	}
 	imports := make(map[string]goCryptoAPI)
@@ -66,7 +84,7 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 		if !known {
 			continue
 		}
-		add("import", api.algorithm, item.Pos())
+		add("import", api.algorithm, "", item.Pos())
 		alias := path.Base(pkg)
 		if item.Name != nil {
 			alias = item.Name.Name
@@ -88,8 +106,10 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 		if !ok || alias.Obj != nil {
 			return true
 		}
-		if api, exists := imports[alias.Name]; exists && api.calls[selector.Sel.Name] {
-			add("static_call", api.algorithm, call.Pos())
+		if api, exists := imports[alias.Name]; exists {
+			if purpose, known := api.calls[selector.Sel.Name]; known {
+				add("static_call", api.algorithm, purpose, call.Pos())
+			}
 		}
 		return true
 	})

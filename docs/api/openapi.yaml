@@ -2436,7 +2436,7 @@ components:
         by the published rules and the ranking policy from the finding's sanitized
         facts and its host's context. Deadlines are shown for information and never
         change the priority.
-      required: [priority, exposure, classical, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, contextRevision]
+      required: [priority, exposure, classical, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, keyBitsFromName, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, purposeTableVersion, contextRevision]
       properties:
         priority: {type: string, enum: [high, medium, low, unknown]}
         exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
@@ -2493,6 +2493,16 @@ components:
               code: *id002
               purpose: *id002
               date: {type: string, format: date}
+        keyBits:
+          description: >-
+            The key size assessed: the evidence's own, or the size its algorithm's name
+            states (keyBitsFromName). Absent when unknown, or when the size was refused
+            as conflicting or not a size of the algorithm.
+          type: integer
+          minimum: 1
+        keyBitsFromName:
+          description: True when the key size comes from the algorithm's name, such as aes128-ctr.
+          type: boolean
         context:
           type: object
           additionalProperties: false
@@ -2511,6 +2521,13 @@ components:
         rulesetVersion: *id002
         rulesetDigest: *id006
         policyVersion: *id002
+        purposeTableVersion:
+          description: >-
+            The table that converted the collector's purpose to the rules' purpose
+            (digest is hashing; RSA key establishment is key transport). Empty on an
+            assessment made before the table existed, until it is ranked again.
+          type: string
+          maxLength: 16
         contextRevision: {type: integer, minimum: 0, maximum: 100000000}
     Job:
       type: object

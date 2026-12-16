@@ -67,6 +67,10 @@ var (
 		"AES": true, "RSA": true, "3DES": true, "ChaCha20-Poly1305": true, "MD5": true, "SHA-1": true, "SHA-256": true,
 		"SHA-384": true, "SHA-512": true, "ECDSA": true, "Ed25519": true, "EC": true,
 	}
+	// javaPurposes maps the parser's purpose field to the wire purpose:
+	// Cipher encrypts, Signature signs, MessageDigest hashes; "-" is a call
+	// that shows none (KeyPairGenerator) and every import.
+	javaPurposes = map[string]string{"-": "", "encryption": purposeEncryption, "signature": purposeSignature, "digest": purposeDigest}
 )
 
 func decodeJavaEvidence(name string, data, reply []byte) ([]Evidence, error) {
@@ -77,17 +81,21 @@ func decodeJavaEvidence(name string, data, reply []byte) ([]Evidence, error) {
 	scanner := bufio.NewScanner(bytes.NewReader(reply))
 	for scanner.Scan() {
 		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			return nil, ErrJavaSource
 		}
-		line, err := strconv.Atoi(fields[2])
+		purpose, known := javaPurposes[fields[2]]
+		line, err := strconv.Atoi(fields[3])
 		if err != nil || line < 1 || line > lines {
 			return nil, ErrJavaSource
 		}
-		fact := Evidence{Kind: fields[0], Line: line, Test: test}
+		if !known {
+			return nil, ErrJavaSource
+		}
+		fact := Evidence{Kind: fields[0], Purpose: purpose, Line: line, Test: test}
 		switch fact.Kind {
 		case "import":
-			if !javaLibraries[fields[1]] {
+			if !javaLibraries[fields[1]] || purpose != "" {
 				return nil, ErrJavaSource
 			}
 			fact.Library = fields[1]

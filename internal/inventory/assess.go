@@ -13,8 +13,8 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
-// The policy findings are ranked by. A change of policy or ruleset ranks
-// every finding again (RefreshAssessmentBasis).
+// The policy findings are ranked by. A change of policy, ruleset or
+// purpose table ranks every finding again (RefreshAssessmentBasis).
 var rankingPolicy = assessment.PolicyV1()
 
 // MaxAssessBatch bounds one AssessPending call.
@@ -87,11 +87,17 @@ func sameContext(a, b HostContext) bool {
 	return sameYears && a.Sensitivity == b.Sensitivity && a.Exposure == b.Exposure && a.Criticality == b.Criticality
 }
 
-// RefreshAssessmentBasis records the rules and policy findings are ranked
-// by. When they differ from the stored ones, every finding is marked for
-// ranking again. It reports whether they differed.
+// basisVersion names what ranking rests on besides the rules: the policy
+// and the table that converts a collector's purpose for the rules.
+func basisVersion() string {
+	return rankingPolicy.Version() + "; purposes " + knowledge.PurposeTableVersion
+}
+
+// RefreshAssessmentBasis records the rules, policy and purpose table
+// findings are ranked by. When they differ from the stored ones, every
+// finding is marked for ranking again. It reports whether they differed.
 func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Ruleset) (changed bool, err error) {
-	digest, version := rules.Digest(), rankingPolicy.Version()
+	digest, version := rules.Digest(), basisVersion()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// One worker at a time decides; the others then see the new basis.
 		if _, err := tx.Exec(ctx, `LOCK TABLE assessment_basis IN EXCLUSIVE MODE`); err != nil {

@@ -24,6 +24,7 @@ func nextScanID() string {
 type sighting struct {
 	detector, kind, locator string
 	algorithm, library      string
+	purpose                 string // wire purpose; none when empty
 	keyBits                 int
 	version                 string // detector version; "1" when empty
 }
@@ -39,13 +40,13 @@ func (s sighting) json() string {
 	if s.keyBits > 0 {
 		bits = fmt.Sprint(s.keyBits)
 	}
-	evidence := map[string]string{"certificate": "public_metadata", "package": "installed", "library": "linked", "config": "configured"}[s.kind]
+	evidence := map[string]string{"certificate": "public_metadata", "package": "installed", "library": "linked", "config": "configured", "source": "static_call"}[s.kind]
 	version := s.version
 	if version == "" {
 		version = "1"
 	}
-	return fmt.Sprintf(`{"detector":%q,"detectorVersion":%q,"artifactKind":%q,"source":"host","locator":%q,"line":null,"observedAt":"2026-12-07T00:00:00Z","evidenceType":%q,"confidence":"high","algorithm":%s,"purpose":null,"keyBits":%s,"curve":null,"library":%s,"libraryVersion":null}`,
-		s.detector, version, s.kind, s.locator, evidence, str(s.algorithm), bits, str(s.library))
+	return fmt.Sprintf(`{"detector":%q,"detectorVersion":%q,"artifactKind":%q,"source":"host","locator":%q,"line":null,"observedAt":"2026-12-07T00:00:00Z","evidenceType":%q,"confidence":"high","algorithm":%s,"purpose":%s,"keyBits":%s,"curve":null,"library":%s,"libraryVersion":null}`,
+		s.detector, version, s.kind, s.locator, evidence, str(s.algorithm), str(s.purpose), bits, str(s.library))
 }
 
 type scanSpec struct {

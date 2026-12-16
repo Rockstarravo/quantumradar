@@ -6,21 +6,22 @@ import java.util.*;
 import javax.tools.*;
 
 class JavaCryptoParser {
-    record Api(String library, Map<String, String> algorithms) {}
-    record Finding(String kind, String value, long line) {}
+    // purpose is the wire purpose a call on this API shows; "-" for none.
+    record Api(String library, String purpose, Map<String, String> algorithms) {}
+    record Finding(String kind, String value, String purpose, long line) {}
 
     static final Map<String, Api> APIS = Map.of(
-        "javax.crypto.Cipher", new Api("JCE", Map.of(
+        "javax.crypto.Cipher", new Api("JCE", "encryption", Map.of(
             "AES", "AES", "AES/GCM/NOPADDING", "AES", "AES/CBC/PKCS5PADDING", "AES",
             "RSA", "RSA", "RSA/ECB/OAEPWITHSHA-256ANDMGF1PADDING", "RSA",
             "DESEDE", "3DES", "CHACHA20-POLY1305", "ChaCha20-Poly1305")),
-        "java.security.MessageDigest", new Api("JCA", Map.of(
+        "java.security.MessageDigest", new Api("JCA", "digest", Map.of(
             "MD5", "MD5", "SHA-1", "SHA-1", "SHA-256", "SHA-256",
             "SHA-384", "SHA-384", "SHA-512", "SHA-512")),
-        "java.security.Signature", new Api("JCA", Map.of(
+        "java.security.Signature", new Api("JCA", "signature", Map.of(
             "SHA256WITHRSA", "RSA", "RSASSA-PSS", "RSA",
             "SHA256WITHECDSA", "ECDSA", "ED25519", "Ed25519")),
-        "java.security.KeyPairGenerator", new Api("JCA", Map.of(
+        "java.security.KeyPairGenerator", new Api("JCA", "-", Map.of(
             "RSA", "RSA", "EC", "EC", "ED25519", "Ed25519")));
 
     public static void main(String[] args) throws Exception {
@@ -42,7 +43,7 @@ class JavaCryptoParser {
             if (invalid[0]) System.exit(1);
             List<Finding> facts = inspect(tree, Trees.instance(task).getSourcePositions());
             for (Finding fact : facts) {
-                System.out.println(fact.kind() + "\t" + fact.value() + "\t" + fact.line());
+                System.out.println(fact.kind() + "\t" + fact.value() + "\t" + fact.purpose() + "\t" + fact.line());
             }
         }
     }
@@ -58,7 +59,7 @@ class JavaCryptoParser {
             Api api = APIS.get(name);
             if (api != null) {
                 if (imports.put(alias, api) != null) shadowed.add(alias);
-                add(facts, "import", api.library(), tree, positions, item);
+                add(facts, "import", api.library(), "-", tree, positions, item);
             } else {
                 shadowed.add(alias);
             }
@@ -90,7 +91,7 @@ class JavaCryptoParser {
                     if (!shadowed.contains(head)) {
                         Api api = dot < 0 ? imports.get(owner) : APIS.get(owner);
                         String canonical = api == null ? null : api.algorithms().get(algorithm.toUpperCase(Locale.ROOT));
-                        if (canonical != null) add(facts, "static_call", canonical, tree, positions, call);
+                        if (canonical != null) add(facts, "static_call", canonical, api.purpose(), tree, positions, call);
                     }
                 }
                 return super.visitMethodInvocation(call, unused);
@@ -99,10 +100,10 @@ class JavaCryptoParser {
         return facts;
     }
 
-    private static void add(List<Finding> facts, String kind, String value,
+    private static void add(List<Finding> facts, String kind, String value, String purpose,
                             CompilationUnitTree tree, SourcePositions positions, Tree node) {
         if (facts.size() >= 20_000) throw new IllegalArgumentException("finding limit");
         long offset = positions.getStartPosition(tree, node);
-        if (offset >= 0) facts.add(new Finding(kind, value, tree.getLineMap().getLineNumber(offset)));
+        if (offset >= 0) facts.add(new Finding(kind, value, purpose, tree.getLineMap().getLineNumber(offset)));
     }
 }

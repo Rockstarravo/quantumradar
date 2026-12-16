@@ -6,7 +6,9 @@ import {
   deadlineText,
   exposureLabel,
   factLabel,
+  keySizeText,
   longDate,
+  priorityHelpFor,
   priorityLabel,
   purposeLabel,
   reachLabel,
@@ -63,5 +65,40 @@ describe("priority words", () => {
     expect(contextSummary({ ...unknown, revision: 2 })).toBe("Described as not known");
     expect(contextSummary({ ...unknown, confidentialityYears: 0, revision: 1 })).toBe("secret 0 years");
     expect(contextSummary({ ...unknown, exposure: "isolated", sensitivity: "high", revision: 1 })).toBe("Isolated · sensitivity high");
+  });
+
+  // F3: ML-KEM establishes a key; it is never described as a cipher for the data.
+  it("describes ML-KEM as key establishment, not as a cipher for the data", () => {
+    const kem = "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256.";
+    expect(recommendationText({ code: "replace_with", purpose: "encryption", algorithms: ["ML-KEM"] })).toBe(
+      `Move encryption to key establishment with ML-KEM. ${kem}`,
+    );
+    expect(recommendationText({ code: "replace_with", purpose: "key_transport", algorithms: ["ML-KEM"] })).toBe(
+      `Move key transport to key establishment with ML-KEM. ${kem}`,
+    );
+    // Key exchange already is key establishment.
+    expect(recommendationText({ code: "replace_with", algorithms: ["ML-KEM", "ML-KEM-768+X25519"] })).toBe("Move to ML-KEM or ML-KEM-768+X25519.");
+  });
+
+  // F5 and F6: the new reasons and facts in words.
+  it("names refused key sizes, a TLS version alone, and what still needs verifying", () => {
+    expect(reasonText("version_recorded_needs_verification")).toBe("Version recorded. Key exchange and authentication still need verification.");
+    expect(reasonText("key_size_conflict")).toBe("The key size given differs from the size the algorithm's name states, so it is not rated.");
+    expect(reasonText("unsupported_key_size")).toBe("The key size is not one this algorithm has, so it is not rated.");
+    expect(reasonText("unrecognized_purpose")).toBe("The use reported is not one the rules know, so it is not rated.");
+    expect(reasonText("no_advice_for_purpose")).toBe("The rules hold no advice for this use; what the key is really used for is needed.");
+    expect(factLabel("key_exchange")).toBe("the key exchange");
+    expect(factLabel("authentication")).toBe("the authentication");
+    expect(keySizeText(128, true)).toBe("128 bits, as the algorithm's name states");
+    expect(keySizeText(256, false)).toBe("256 bits");
+  });
+
+  it("gives a TLS version alone a neutral Low tooltip, never a safe one", () => {
+    const base = { priority: "low", reasonCodes: ["not_quantum_vulnerable"] } as unknown as Assessment;
+    expect(priorityHelpFor(base)).toBe("Not open to a quantum computer under current NIST standards.");
+    const tls = { priority: "low", reasonCodes: ["version_recorded_needs_verification"] } as unknown as Assessment;
+    expect(priorityHelpFor(tls)).toBe(
+      "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.",
+    );
   });
 });

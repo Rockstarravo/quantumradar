@@ -3,8 +3,9 @@ package knowledge
 import "slices"
 
 // Evidence is what an assessment looks up: one observation's facts.
-// Algorithm and library are as the wire carries them; a nil or empty field
-// is unknown.
+// Algorithm, library and purpose are as the wire carries them; a nil or
+// empty field is unknown. The purpose is converted to the rules' purposes
+// by the purpose table (PurposeTableVersion).
 type Evidence struct {
 	ArtifactKind string
 	Algorithm    *string
@@ -32,9 +33,46 @@ type Result struct {
 	// Recommendations are the rule's, limited to those for the result's
 	// purposes; when the purpose is unknown, all of them.
 	Recommendations []Recommendation
+	// KeyBits is the key size the answer used: the evidence's own, or the
+	// one its algorithm's name states (KeyBitsFromName). Nil when unknown,
+	// or when the size was refused.
+	KeyBits         *int64
+	KeyBitsFromName bool
 	// RulesetVersion and RulesetDigest name the ruleset that answered, so
-	// an assessment can say which rules it rests on.
+	// an assessment can say which rules it rests on; PurposeTableVersion
+	// names the table that converted the evidence's purpose.
 	RulesetVersion, RulesetDigest string
+	PurposeTableVersion           string
+}
+
+// PurposeTableVersion names the conversion from the wire's purposes to the
+// rules' purposes. A change to the table changes this version.
+const PurposeTableVersion = "1"
+
+// wirePurposes converts each purpose a collector may send to the rules'
+// purpose. "digest" is the wire's word for hashing. The wire's
+// "key_establishment" is key transport for the algorithms in keyTransport
+// (SP 800-56B: RSA establishes keys only by transporting them), and key
+// agreement for the rest.
+var (
+	wirePurposes = map[string]string{
+		"signature": "signature", "key_establishment": "key_establishment", "encryption": "encryption",
+		"digest": "hashing", "authentication": "authentication", "other": "other",
+	}
+	keyTransport = map[string]bool{"RSA": true}
+)
+
+// rulePurpose converts a wire purpose for a canonical algorithm. An empty
+// purpose stays empty (unknown); ok is false for one outside the table.
+func rulePurpose(canonical, wire string) (purpose string, ok bool) {
+	if wire == "" {
+		return "", true
+	}
+	p, ok := wirePurposes[wire]
+	if p == "key_establishment" && keyTransport[canonical] {
+		p = "key_transport"
+	}
+	return p, ok
 }
 
 // Reason codes of answers no rule gave.
@@ -43,6 +81,12 @@ const (
 	ReasonUnrecognizedAlgorithm = "unrecognized_algorithm"
 	ReasonUnrecognizedLibrary   = "unrecognized_library"
 	ReasonNoRuleForTheseFacts   = "no_rule_for_these_facts"
+	ReasonUnrecognizedPurpose   = "unrecognized_purpose"
+	ReasonUnsupportedKeySize    = "unsupported_key_size"
+	ReasonKeySizeConflict       = "key_size_conflict"
+	// ReasonNoAdviceForPurpose: the rule rates the use but holds no advice
+	// for this purpose, so what the key is really used for is needed.
+	ReasonNoAdviceForPurpose = "no_advice_for_purpose"
 )
 
 // Lookup returns the rule's answer for e. It is pure: the same ruleset and
@@ -56,7 +100,7 @@ const (
 // neither. Loading refuses rulesets in which two rules could tie.
 func (r *Ruleset) Lookup(e Evidence) Result {
 	res := r.lookup(e)
-	res.RulesetVersion, res.RulesetDigest = r.releaseVersion, r.Digest()
+	res.RulesetVersion, res.RulesetDigest, res.PurposeTableVersion = r.releaseVersion, r.Digest(), PurposeTableVersion
 	return res
 }
 
@@ -75,18 +119,58 @@ func (r *Ruleset) lookup(e Evidence) Result {
 		}
 		return unknown(ReasonUnrecognizedLibrary, "usage")
 	}
+	refuse := func(reason, missing string) Result {
+		res := unknown(reason, missing)
+		res.Kind, res.Name = kind, canonical
+		return res
+	}
+	bits, fromName := e.KeyBits, false
+	if kind == KindAlgorithm {
+		var refused string
+		if bits, fromName, refused = r.keySize(name, canonical, e.KeyBits); refused != "" {
+			return refuse(refused, "keyBits")
+		}
+	}
+	purpose, ok := rulePurpose(canonical, value(e.Purpose))
+	if !ok {
+		return refuse(ReasonUnrecognizedPurpose, "purpose")
+	}
+	facts := Evidence{ArtifactKind: e.ArtifactKind, Purpose: &purpose, KeyBits: bits}
 	for _, rule := range r.bySubject[subjectKey(kind, canonical)] {
-		if matches(rule, e) {
-			return answer(rule, kind, canonical, e)
+		if matches(rule, facts) {
+			res := answer(rule, kind, canonical, facts)
+			if bits != nil {
+				b := *bits
+				res.KeyBits, res.KeyBitsFromName = &b, fromName
+			}
+			return res
 		}
 	}
 	missing := "purpose"
-	if e.KeyBits == nil {
+	if bits == nil {
 		missing = "keyBits"
 	}
-	res := unknown(ReasonNoRuleForTheseFacts, missing)
-	res.Kind, res.Name = kind, canonical
-	return res
+	return refuse(ReasonNoRuleForTheseFacts, missing)
+}
+
+// keySize is the key size of an algorithm named name: the evidence's own,
+// or the one the name states. Two different sizes are a conflict, and a
+// size the algorithm does not have is refused; refused names the reason,
+// and nothing is guessed.
+func (r *Ruleset) keySize(name, canonical string, given *int64) (bits *int64, fromName bool, refused string) {
+	bits = given
+	if named, ok := r.aliasBits[fold(name)]; ok {
+		switch {
+		case bits == nil:
+			bits, fromName = &named, true
+		case *bits != named:
+			return nil, false, ReasonKeySizeConflict
+		}
+	}
+	if bits != nil && !r.sizeAllowed(canonical, *bits) {
+		return nil, false, ReasonUnsupportedKeySize
+	}
+	return bits, fromName, ""
 }
 
 func value(s *string) string {
@@ -124,6 +208,13 @@ func answer(rule Rule, kind, canonical string, e Evidence) Result {
 		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
 	}
 	res.Recommendations = recommendationsFor(rule.Recommendations, res.Purposes)
+	bad := rule.Exposure == ExposureVulnerable || rule.Classical == ClassicalDeprecated || rule.Classical == ClassicalBroken
+	if bad && len(res.Recommendations) == 0 {
+		res.ReasonCodes = append(res.ReasonCodes, ReasonNoAdviceForPurpose)
+		if !slices.Contains(res.MissingFacts, "purpose") {
+			res.MissingFacts = append(res.MissingFacts, "purpose")
+		}
+	}
 	return res
 }
 

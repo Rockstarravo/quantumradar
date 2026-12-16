@@ -265,14 +265,15 @@ Each finding gets one priority: **High**, **Medium**, **Low** or **Unknown**. Th
 4. Any other vulnerable signature: **Medium**.
 5. Vulnerable key exchange or encryption, for data that must stay secret under 5 years: **Medium**.
 6. Vulnerable, for an unknown or other use: **Medium**.
-7. Not vulnerable to a quantum computer: **Low**.
+7. Not vulnerable to a quantum computer: **Low**. A TLS version on its own is also Low, and says "Version recorded. Key exchange and authentication still need verification.": the version alone is not a sign of safety.
 8. Not enough to rank: **Unknown**. It is shown, never counted as safe.
 
 So a vulnerable RSA certificate on a host you have not described is **Medium**. Set the host's data to need 5 or more years of secrecy and it becomes **High**.
 
 **Deadlines** are shown on every vulnerable use that is still acceptable today. They come from NIST IR 8547:
 - NIST deprecates quantum-vulnerable algorithms after 2030 and disallows them after 2035.
-- US federal high-impact systems must move key exchange by 31 December 2030 and signatures by 31 December 2031.
+
+The earlier US federal dates (key exchange by 31 December 2030, signatures by 31 December 2031) bind only designated US federal systems. QuantumRadar cannot yet record that a host is one, so it does not show them.
 
 Deadlines never change the priority: the same facts give the same priority on any day.
 

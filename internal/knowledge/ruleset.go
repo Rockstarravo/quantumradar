@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the only ruleset schema this code reads.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Limits on a ruleset, checked before and while it is read.
 const (
@@ -83,7 +83,10 @@ var (
 	}
 	// recommendationCodes say what a recommendation asks for.
 	recommendationCodes = map[string]bool{"replace_with": true, "prefer_for_long_term_secrecy": true}
-	missingFacts        = map[string]bool{"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true}
+	missingFacts        = map[string]bool{
+		"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true,
+		"key_exchange": true, "authentication": true,
+	}
 	// citationPrefixes are the only places a citation may point to.
 	citationPrefixes = []string{"https://csrc.nist.gov/pubs/", "https://nvlpubs.nist.gov/nistpubs/"}
 
@@ -103,11 +106,20 @@ func invalid(format string, args ...any) error {
 }
 
 // Alias maps another spelling of an algorithm or library to its canonical
-// name, the name rules use.
+// name, the name rules use. KeyBits, for an algorithm alias whose name
+// states its key size (aes128-ctr), is that size.
 type Alias struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Canonical string `json:"canonical"`
+	KeyBits   *int   `json:"keyBits,omitempty"`
+}
+
+// KeySizes lists the only key sizes an algorithm has. Evidence with any
+// other size is not that algorithm as standardized, and is not rated.
+type KeySizes struct {
+	Algorithm string `json:"algorithm"`
+	Bits      []int  `json:"bits"`
 }
 
 // KeyBits is a key-size band: AtLeast <= bits < Below. Either bound may be
@@ -157,11 +169,12 @@ type Rule struct {
 
 // document is the ruleset as written.
 type document struct {
-	SchemaVersion  int     `json:"schemaVersion"`
-	ReleaseVersion string  `json:"releaseVersion"`
-	ReleasedAt     string  `json:"releasedAt"`
-	Aliases        []Alias `json:"aliases"`
-	Rules          []Rule  `json:"rules"`
+	SchemaVersion  int        `json:"schemaVersion"`
+	ReleaseVersion string     `json:"releaseVersion"`
+	ReleasedAt     string     `json:"releasedAt"`
+	Aliases        []Alias    `json:"aliases"`
+	KeySizes       []KeySizes `json:"keySizes,omitempty"`
+	Rules          []Rule     `json:"rules"`
 }
 
 // Ruleset is a loaded, checked ruleset. It is immutable.
@@ -175,6 +188,11 @@ type Ruleset struct {
 	canonical map[string]map[string]string
 	// bySubject holds each subject's rules, most specific first.
 	bySubject map[string][]Rule
+	// aliasBits maps a folded algorithm alias to the key size its name
+	// states.
+	aliasBits map[string]int64
+	// keySizes maps a canonical algorithm to its only key sizes.
+	keySizes map[string][]int64
 }
 
 // ReleaseVersion is the ruleset's release, such as 2026.12.0.

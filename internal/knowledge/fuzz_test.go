@@ -10,7 +10,7 @@ import (
 func FuzzLoadRuleset(f *testing.F) {
 	f.Add(baselineJSON)
 	f.Add(encode(f, fixture()))
-	f.Add([]byte(`{"schemaVersion":1}`))
+	f.Add([]byte(`{"schemaVersion":2}`))
 	f.Add([]byte(`{"a":1,"a":2}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, err := Load(data)

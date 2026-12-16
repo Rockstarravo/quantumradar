@@ -22,7 +22,7 @@ func inspect() {
 	want := []Evidence{
 		{Kind: "import", Algorithm: "AES", Line: 2, Test: true},
 		{Kind: "import", Algorithm: "SHA-1", Line: 3, Test: true},
-		{Kind: "static_call", Algorithm: "AES", Line: 6, Test: true},
+		{Kind: "static_call", Algorithm: "AES", Purpose: "encryption", Line: 6, Test: true},
 	}
 	if err != nil || !reflect.DeepEqual(facts, want) {
 		t.Fatalf("unexpected evidence: %+v, %v", facts, err)
@@ -30,6 +30,48 @@ func inspect() {
 	report, err := json.Marshal(facts)
 	if err != nil || strings.Contains(string(report), "synthetic-forbidden") {
 		t.Fatalf("unexpected serialized evidence: %s, %v", report, err)
+	}
+}
+
+// F3: each call carries the purpose it shows. RSA-OAEP is encryption,
+// PSS and PKCS #1 v1.5 are signatures; key generation and the import show
+// none, and stay unknown.
+func TestCallsCarryTheirPurpose(t *testing.T) {
+	input := []byte(`package fixture
+import (
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/sha1"
+)
+func use() {
+	rsa.EncryptOAEP(nil, nil, nil, nil, nil)
+	rsa.SignPSS(nil, nil, 0, nil, nil)
+	rsa.GenerateKey(nil, 2048)
+	rsa.DecryptOAEP(nil, nil, nil, nil, nil)
+	rsa.SignPKCS1v15(nil, nil, 0, nil)
+	rsa.VerifyPSS(nil, 0, nil, nil, nil)
+	ecdsa.SignASN1(nil, nil, nil)
+	ecdsa.GenerateKey(nil, nil)
+	sha1.Sum(nil)
+}
+`)
+	facts, err := InspectGoSource("keys.go", input)
+	want := []Evidence{
+		{Kind: "import", Algorithm: "ECDSA", Line: 3},
+		{Kind: "import", Algorithm: "RSA", Line: 4},
+		{Kind: "import", Algorithm: "SHA-1", Line: 5},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "encryption", Line: 8},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "signature", Line: 9},
+		{Kind: "static_call", Algorithm: "RSA", Line: 10},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "encryption", Line: 11},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "signature", Line: 12},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "signature", Line: 13},
+		{Kind: "static_call", Algorithm: "ECDSA", Purpose: "signature", Line: 14},
+		{Kind: "static_call", Algorithm: "ECDSA", Line: 15},
+		{Kind: "static_call", Algorithm: "SHA-1", Purpose: "digest", Line: 16},
+	}
+	if err != nil || !reflect.DeepEqual(facts, want) {
+		t.Fatalf("got %+v, %v", facts, err)
 	}
 }
 
