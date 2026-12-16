@@ -84,11 +84,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	store := inventory.New(pool, nil, nil)
 	// New rules or a new policy rank every finding again.
-	if changed, err := store.StartAssessment(ctx, rules); err != nil {
-		if errors.Is(err, inventory.ErrInactiveBasis) {
-			fmt.Fprintln(stderr, "error: worker rules or policy are inactive, deploy the active worker version")
-			return 1
-		}
+	if changed, err := store.RefreshAssessmentBasis(ctx, rules); err != nil {
 		fmt.Fprintln(stderr, "error: cannot record the assessment rules in the database")
 		return 1
 	} else if changed {

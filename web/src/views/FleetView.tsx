@@ -501,6 +501,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     const timing = host ? scheduleFields(schedule) : { freshnessHours: freshness };
     const input = { revision, selectorHandles: h, detectors: d, ...timing };
     const ok = await run(async () => saved(await api.reviseScope(asset.id, scopeId, input)));
+    if (ok && current) setBaseRevision(revision);
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
     if (ok && !current) {

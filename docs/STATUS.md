@@ -1910,6 +1910,31 @@ without writing a second copy of searches to browser storage.
 - **Tests**: console unit tests for the list, cards, filter, sort, drawer (including unknown codes, resistant wording and filtered advice), the Fleet form (revision, bounds, refusal) and every wording helper. The browser test against the real worker now waits for a ranked finding and checks the drawer's Priority section.
 - **Results**: console 86 tests pass; coverage 97.9% statements, 91.79% branches; typecheck, oxlint, Prettier and the production build pass.
 
+## Managed host schedules and on-demand scans
+
+- Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
+- Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.
+
+## 2026-12-16 · Discovery and assessment corrections
+
+The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. An explicit zero is invalid. An absent AES size is recorded as missing evidence. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.
+
+Projection distinguishes explicit signature and encryption uses within a source file. Repeated calls with the same purpose stay grouped. On upgrade the first complete scan may retire a previously unqualified call and create purpose-specific findings. Historical observations are unchanged.
+
+## Combined review of scheduling and enterprise fixes
+
+PR 67 includes the changes from PRs 68 through 74. Review migration 0009,
+fixed UTC slots, manual retries, and stale form protection together.
+Stop older worker binaries before starting the updated worker. Rescan
+source assets to collect purpose evidence. The weekly rehearsal and
+release environment protections require separate operational verification.
+
+### Review follow-up for PR #67
+
+- Keep check-ins separate from full scans. The managed collector drains queued uploads, fetches plans and reports health. Local policy skips future plans. A longer check-in interval delays manual requests and health updates.
+- Added coverage for invalid IDs and schedules, missing scopes, permissions, revision replay and conflict, repeated requests, incomplete results and missed 12-hour slots. Simplified Fleet submission and rendering.
+- Initial CI passed Go, console tests and quickstart. The title, formatting and changed-line coverage needed fixes. Local Go, PostgreSQL and Prettier were unavailable for the follow-up. Verify the new commit in CI before merging.
+
 ## Fix-first PR 1: CI (F1 fuzz on main, F2 daily vulnerability watch)
 
 Owner's list of 2026-12-14; grouping into four PRs per the owner's coding principle of 2026-12-15.
@@ -1988,27 +2013,6 @@ Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-
   - new: rules (purpose table, the advice-or-reason sweep, AES sizes, TLS missing facts); engine (the F3 acceptance at 10, 5 and 4 years, size from the name, TLS, no federal dates); detectors (Go, Java and Python purposes, wire mapping); PostgreSQL (ingest, worker, read model and reranking with no rescan); console (ML-KEM wording, neutral Low, key size row, new reasons).
   - A probe on main printed each old behavior above; the same probe on this branch prints the new.
 
-## Managed host schedules and on-demand scans
+## PR #67 integration with #76
 
-- Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
-- Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.
-
-## 2026-12-16 · Discovery and assessment corrections
-
-The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. Legacy zero still means no size. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.
-
-Projection distinguishes explicit signature and encryption uses within a source file. Repeated calls with the same purpose stay grouped. On upgrade the first complete scan may retire a previously unqualified call and create purpose-specific findings. Historical observations are unchanged.
-
-## Combined review of scheduling and enterprise fixes
-
-PR 67 includes the changes from PRs 68 through 74. Review migration 0009,
-fixed UTC slots, manual retries, and stale form protection together.
-Stop older worker binaries before starting the updated worker. Rescan
-source assets to collect purpose evidence. The weekly rehearsal and
-release environment protections require separate operational verification.
-
-### Review follow-up for PR #67
-
-- Keep check-ins separate from full scans. The managed collector drains queued uploads, fetches plans and reports health. Local policy skips future plans. A longer check-in interval delays manual requests and health updates.
-- Added coverage for invalid IDs and schedules, missing scopes, permissions, revision replay and conflict, repeated requests, incomplete results and missed 12-hour slots. Simplified Fleet submission and rendering.
-- Initial CI passed Go, console tests and quickstart. The title, formatting and changed-line coverage needed fixes. Local Go, PostgreSQL and Prettier were unavailable for the follow-up. Verify the new commit in CI before merging.
+Keep the schema 2 baseline and its checksum from #76. The rules resolve key sizes from aliases and retain the AES-256 recommendation for 128-bit and 192-bit keys. The console keeps separate guidance for TLS versions and key transport. Workers now compare the same policy and purpose table versions during activation and batch processing.

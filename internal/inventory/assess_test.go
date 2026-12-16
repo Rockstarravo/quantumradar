@@ -521,10 +521,10 @@ func TestStaleBatchPausesAndRestartReassesses(t *testing.T) {
 	f := queryFixture(t)
 	ctx := context.Background()
 	rules := baseline(t)
-	if changed, err := f.store.StartAssessment(ctx, rules); err != nil || !changed {
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil || !changed {
 		t.Fatalf("bootstrap: %v, %v", changed, err)
 	}
-	if changed, err := f.store.StartAssessment(ctx, rules); err != nil || changed {
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil || changed {
 		t.Fatalf("restart: %v, %v", changed, err)
 	}
 	f.rankAll(t)
@@ -533,7 +533,7 @@ func TestStaleBatchPausesAndRestartReassesses(t *testing.T) {
 	if n, err := f.store.AssessPending(ctx, rules, 3); n != 0 || !errors.Is(err, inventory.ErrInactiveBasis) {
 		t.Fatalf("stale batch: %d, %v", n, err)
 	}
-	if changed, err := f.store.StartAssessment(ctx, rules); !changed || err != nil {
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); !changed || err != nil {
 		t.Fatalf("digest change: %v, %v", changed, err)
 	}
 	if n := f.marked(t, ""); n != 12 {

@@ -42,7 +42,7 @@ export function keySizeText(bits: number, fromName: boolean): string {
 export const priorityHelp: Record<string, string> = {
   high: "Move first: weak today, or open to a quantum computer where it matters most.",
   medium: "Open to a quantum computer: plan the move.",
-  low: "Low migration priority for this finding. Check related keys and signatures separately.",
+  low: "Not open to a quantum computer under current NIST standards.",
   unknown: "Not enough is known to rank it. It is shown, never counted as safe.",
   [pending]: "The worker has not ranked it yet. This takes moments after a scan.",
 };

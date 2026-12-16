@@ -95,7 +95,7 @@ describe("priority words", () => {
 
   it("gives a TLS version alone a neutral Low tooltip, never a safe one", () => {
     const base = { priority: "low", reasonCodes: ["not_quantum_vulnerable"] } as unknown as Assessment;
-    expect(priorityHelpFor(base)).toBe("Low migration priority for this finding. Check related keys and signatures separately.");
+    expect(priorityHelpFor(base)).toBe("Not open to a quantum computer under current NIST standards.");
     const tls = { priority: "low", reasonCodes: ["version_recorded_needs_verification"] } as unknown as Assessment;
     expect(priorityHelpFor(tls)).toBe(
       "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.",
