@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import { api, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector } from "../api";
+import { api, ApiError, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector, type HostContext } from "../api";
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
@@ -302,64 +302,65 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
 }
 
 // HostForm records what an operator knows about a host, which the ranking
-// uses in place of its defaults. Each save is the next revision; if another
-// operator saved in between, the server refuses and the list reloads.
+// uses in place of its defaults. The draft is bound to the revision it
+// started from, and a save is that revision plus one. When a newer one is
+// saved (the list reloads with it, or the server refuses the save), the
+// form shows the saved values beside the draft and sends nothing until the
+// operator reloads: a refused save is never retried over someone's work.
 function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
   const c = asset.context;
-  const [revision, setRevision] = useState(c.revision);
-  const changed = c.revision > revision;
+  const [base, setBase] = useState(c);
   const [sensitivity, setSensitivity] = useState(c.sensitivity);
   const [exposure, setExposure] = useState(c.exposure);
   const [criticality, setCriticality] = useState(c.criticality);
-  const [years, setYears] = useState(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
+  const [years, setYears] = useState(yearsText(c.confidentialityYears));
+  const [refused, setRefused] = useState(false);
   const [tried, setTried] = useState(false);
   const [outcome, run, clear] = useAction();
   const y = years.trim();
   const badYears = y !== "" && !(/^\d{1,3}$/.test(y) && Number(y) <= 200);
+  const conflict = refused || c.revision !== base.revision;
+  const draft = { sensitivity, confidentialityYears: y === "" ? null : Number(y), exposure, criticality };
+  const reload = () => {
+    // Read again, in case the list has not caught up with the refusal.
+    onChanged();
+    // Until it has, the draft keeps its revision: loading the older values
+    // would hide the newer save.
+    if (c.revision === base.revision) return;
+    setBase(c);
+    setSensitivity(c.sensitivity);
+    setExposure(c.exposure);
+    setCriticality(c.criticality);
+    setYears(yearsText(c.confidentialityYears));
+    setRefused(false);
+    setTried(false);
+    clear();
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (conflict) return;
     setTried(true);
-    if (badYears || changed) return;
-    const accepted = await run(async () =>
-      saved(
-        await api.describeHost(asset.id, {
-          revision: revision + 1,
-          sensitivity,
-          confidentialityYears: y === "" ? null : Number(y),
-          exposure,
-          criticality,
-        }),
-      ),
-    );
-    if (accepted) setRevision(revision + 1);
-    // A refusal may mean another operator saved first: reload to show it.
+    if (badYears) return;
+    const next = { ...draft, revision: base.revision + 1 };
+    let stale = false;
+    const ok = await run(async () => {
+      try {
+        return saved(await api.describeHost(asset.id, next));
+      } catch (err) {
+        stale = err instanceof ApiError && err.status === 409;
+        throw err;
+      }
+    });
+    if (ok) setBase(next);
+    if (stale) setRefused(true);
     onChanged();
   };
   return (
     <section aria-labelledby="host-form-title">
       <h3 id="host-form-title">Describe for ranking</h3>
-      <p className="muted">
-        When reachability or confidentiality is unknown, ranking assumes internet exposure and two years of secrecy. Affected findings show “assumed”.
-      </p>
-      {changed && (
-        <div role="status">
-          <p>Another operator saved revision {c.revision}. Your draft is still below. Compare it with the saved values before editing again.</p>
-          <p>Saved values: {contextSummary(c)}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setRevision(c.revision);
-              setSensitivity(c.sensitivity);
-              setExposure(c.exposure);
-              setCriticality(c.criticality);
-              setYears(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
-              setTried(false);
-              clear();
-            }}
-          >
-            Discard draft and load saved values
-          </button>
-        </div>
+      <p className="muted">Findings are ranked by what you say here. Findings that rest on a default are marked assumed.</p>
+      {conflict && (
+        <HostConflict current={c} draft={draft} draftYears={y === "" ? "Not known" : y} waiting={c.revision === base.revision} onReload={reload} />
       )}
       <form className="grid" onSubmit={submit} noValidate>
         <Choice
@@ -368,7 +369,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
           set={setExposure}
           choices={reachChoices}
           text={reachLabel}
-          hint="Can the internet reach this host?"
+          hint="Can the internet reach this host? If not known, ranking assumes the internet can reach it."
         />
         <Choice
           label="Criticality"
@@ -376,7 +377,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
           set={setCriticality}
           choices={scaleChoices}
           text={scaleLabel}
-          hint="How much would it matter if this host were compromised?"
+          hint="How much would it matter if this host were compromised? If not known, nothing is assumed: internet-facing signatures stay Medium."
         />
         <Choice
           label="Sensitivity"
@@ -384,17 +385,17 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
           set={setSensitivity}
           choices={scaleChoices}
           text={scaleLabel}
-          hint="Recorded for reference. Sensitivity does not affect priority under policy 1."
+          hint="Recorded for reference. Does not affect Policy v1."
         />
         <Field
           label="Years the data must stay secret"
           value={years}
           onChange={setYears}
           invalid={tried && badYears}
-          hint="A whole number from 0 to 200. Leave empty if not known. At 5 years, vulnerable key exchange ranks High."
+          hint="A whole number from 0 to 200. 5 or more ranks its key exchange High. If empty, ranking assumes 2 years."
         />
         <div>
-          <button type="submit" disabled={outcome.busy || changed}>
+          <button type="submit" disabled={outcome.busy || conflict}>
             Save description
           </button>
         </div>
@@ -406,6 +407,76 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
       )}
       <OutcomeLine outcome={outcome} />
       {outcome.message && <a href={`#/findings?assetId=${asset.id}`}>Check updated priorities for this host</a>}
+    </section>
+  );
+}
+
+function yearsText(years: number | null): string {
+  return years === null ? "" : String(years);
+}
+
+function yearsLabel(years: number | null): string {
+  return years === null ? "Not known" : String(years);
+}
+
+// HostConflict shows a newer saved description beside the draft. Only
+// reloading, which replaces the draft with the saved values, lets the
+// operator save again.
+function HostConflict({
+  current,
+  draft,
+  draftYears,
+  waiting,
+  onReload,
+}: {
+  current: HostContext;
+  draft: Omit<HostContext, "revision" | "confidentialityYears">;
+  draftYears: string;
+  waiting: boolean;
+  onReload: () => void;
+}) {
+  const id = useId();
+  const rows: [string, string, string][] = [
+    ["Reachable from", reachLabel(current.exposure), reachLabel(draft.exposure)],
+    ["Criticality", scaleLabel(current.criticality), scaleLabel(draft.criticality)],
+    ["Sensitivity", scaleLabel(current.sensitivity), scaleLabel(draft.sensitivity)],
+    ["Years the data must stay secret", yearsLabel(current.confidentialityYears), draftYears],
+  ];
+  return (
+    <section className="conflict" aria-labelledby={id}>
+      <h4 id={id}>Someone else saved this host&apos;s description</h4>
+      {waiting ? (
+        <p className="muted">Your save was refused because a newer description is saved. Reload to see it.</p>
+      ) : (
+        <>
+          <p>It changed after you started. Your draft was not saved. Compare, reload, then make your change again.</p>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="visually-hidden">Field</span>
+                </th>
+                <th scope="col">Saved (revision {current.revision})</th>
+                <th scope="col">Your draft</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, a, b]) => (
+                <tr key={label} className={a === b ? undefined : "changed"}>
+                  <th scope="row">{label}</th>
+                  <td>{a}</td>
+                  <td>{b}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <p className="actions">
+        <button type="button" className="primary" onClick={onReload}>
+          Reload the saved description
+        </button>
+      </p>
     </section>
   );
 }

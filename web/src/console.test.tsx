@@ -1504,14 +1504,152 @@ group("fleet", () => {
     expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
     const newer = { ...asset, context: { ...described.context, exposure: "isolated", revision: 4 } };
     replies["/v1/assets"] = json(200, { items: [newer], nextCursor: null });
+    // The list read after the refusal still showed revision 3: the refusal
+    // is explained, and Save stays disabled. No second save is sent.
     const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
-    fireEvent.click(save);
-    const discard = await form.findByRole("button", { name: "Discard draft and load saved values" });
     expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(requests.filter((r) => r.url === `/v1/assets/${assetA}/context`)).toHaveLength(1);
+    expect(form.getByText(/Your save was refused because a newer description is saved/)).toBeTruthy();
+    // Reloading before the list caught up keeps the draft and its revision;
+    // once revision 4 arrives, it is shown beside the draft.
+    const reload = form.getByRole("button", { name: "Reload the saved description" });
+    fireEvent.click(reload);
+    expect(await form.findByText("Saved (revision 4)")).toBeTruthy();
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
-    fireEvent.click(discard);
+    expect(save.disabled).toBe(true);
+    fireEvent.click(form.getByRole("button", { name: "Reload the saved description" }));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("isolated");
     expect(save.disabled).toBe(false);
+  });
+
+  // F7: the draft is bound to the revision it started from. Another
+  // operator's save is shown beside the draft, and nothing is sent until
+  // the operator reloads; a refused save is never retried blindly.
+  it("refuses to save a draft over a description someone else saved, and shows both", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    const theirs = {
+      ...asset,
+      context: { sensitivity: "high", confidentialityYears: 7, exposure: "internal", criticality: "low", revision: 1 },
+    };
+    let current: typeof asset | typeof theirs = asset;
+    replies["/v1/assets"] = () => json(200, { items: [current], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies[`/v1/assets/${assetA}/context`] = json(409, { code: "context_revision_stale", requestId: "req-7" });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "isolated" } });
+    fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
+    // Another operator saved revision 1 after this draft began at revision 0.
+    current = theirs;
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-7/);
+    const conflict = within(await form.findByRole("region", { name: "Someone else saved this host's description" }));
+    // Until the list catches up, the refusal is explained without values.
+    expect(await conflict.findByText("Saved (revision 1)")).toBeTruthy();
+    expect(JSON.parse(String(requests.find((r) => r.url.endsWith("/context"))?.init?.body))).toMatchObject({ revision: 1 });
+
+    // Saved and proposed values, side by side.
+    const rows = conflict.getAllByRole("row").map((r) => Array.from(r.children).map((c) => c.textContent));
+    expect(rows).toEqual([
+      ["Field", "Saved (revision 1)", "Your draft"],
+      ["Reachable from", "Internal network only", "Isolated"],
+      ["Criticality", "Low", "High"],
+      ["Sensitivity", "High", "Not known"],
+      ["Years the data must stay secret", "7", "Not known"],
+    ]);
+    // Saving again is refused: nothing more is sent until a reload.
+    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(requests.filter((r) => r.url.endsWith("/context"))).toHaveLength(1);
+
+    // Reloading replaces the draft with what is saved, at that revision.
+    replies[`/v1/assets/${assetA}/context`] = ack(assetA);
+    fireEvent.click(conflict.getByRole("button", { name: "Reload the saved description" }));
+    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
+    expect((form.getByLabelText("Years the data must stay secret") as HTMLInputElement).value).toBe("7");
+    fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect(await form.findByText("Saved.")).toBeTruthy();
+    const puts = requests.filter((r) => r.url.endsWith("/context"));
+    expect(puts).toHaveLength(2);
+    expect(JSON.parse(String(puts[1]?.init?.body))).toEqual({
+      revision: 2,
+      sensitivity: "high",
+      confidentialityYears: 7,
+      exposure: "internal",
+      criticality: "high",
+    });
+  });
+
+  it("notices a newer description when the list reloads, before any save", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    let current = asset;
+    replies["/v1/assets"] = () => json(200, { items: [current], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(collectorC);
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
+    // Another write on the panel reloads the list, which now holds revision 1.
+    current = { ...asset, context: { ...asset.context, criticality: "moderate", revision: 1 } };
+    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
+    expect(await form.findByRole("region", { name: "Someone else saved this host's description" })).toBeTruthy();
+    // The draft is kept as typed, and cannot be sent over revision 1.
+    expect((form.getByLabelText("Criticality") as HTMLSelectElement).value).toBe("high");
+    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.submit(save.closest("form")!);
+    expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
+  });
+
+  it("says sensitivity does not affect the ranking, and shows each default beside its field", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    const hint = (label: string) => {
+      const id = form.getByLabelText(label).getAttribute("aria-describedby")!;
+      return document.getElementById(id)!.textContent;
+    };
+    expect(hint("Sensitivity")).toBe("Recorded for reference. Does not affect Policy v1.");
+    expect(hint("Reachable from")).toBe("Can the internet reach this host? If not known, ranking assumes the internet can reach it.");
+    expect(hint("Years the data must stay secret")).toBe(
+      "A whole number from 0 to 200. 5 or more ranks its key exchange High. If empty, ranking assumes 2 years.",
+    );
+    expect(hint("Criticality")).toBe(
+      "How much would it matter if this host were compromised? If not known, nothing is assumed: internet-facing signatures stay Medium.",
+    );
+  });
+
+  it("treats a refusal that is not a revision conflict as an error, not a conflict", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies[`/v1/assets/${assetA}/context`] = json(403, { code: "csrf_failed", requestId: "req-4" });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    const form = within(screen.getByRole("dialog"));
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/security check failed.*req-4/);
+    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    // The operator may try again: the draft still rests on revision 0.
+    replies[`/v1/assets/${assetA}/context`] = ack(assetA, true);
+    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    expect(await form.findByText("No change: it was already so.")).toBeTruthy();
+    const puts = requests.filter((r) => r.url.endsWith("/context")).map((r) => JSON.parse(String(r.init?.body)).revision);
+    expect(puts).toEqual([1, 1]);
   });
 
   it("explains a refused write", async () => {

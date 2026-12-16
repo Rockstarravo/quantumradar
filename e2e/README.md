@@ -9,6 +9,9 @@ fails on a Content-Security-Policy violation or an error in the page.
   - every page meets WCAG 2.2 A and AA as far as axe can check;
   - the Add a host wizard adds a host and issues an enrollment, which the test then revokes;
   - signing in from a deep link returns to the same page.
+- **Host details** (`tests/host-details.spec.ts`), in both modes: two browsers with separate sessions edit the same host. The second save
+  is refused and shows the saved values beside its draft; nothing more is sent until that operator reloads, and the next save is then the
+  next revision.
 - **Collector health** (`tests/collector-health.spec.ts`), in light mode only: a real collector runs on this machine against the quickstart,
   through a relay in front of the collector listener that the test stops and starts. With the listener down its scan waits and the console
   shows Behind; once delivered, Healthy; suspended, Refused, until Reactivate after a confirmation; and when a waiting scan expires, Scans

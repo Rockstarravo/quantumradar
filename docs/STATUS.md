@@ -2016,3 +2016,26 @@ Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-
 ## PR #67 integration with #76
 
 Keep the schema 2 baseline and its checksum from #76. The rules resolve key sizes from aliases and retain the AES-256 recommendation for 128-bit and 192-bit keys. The console keeps separate guidance for TLS versions and key transport. Workers now compare the same policy and purpose table versions during activation and batch processing.
+
+## Fix-first PR 3: host details form (F7)
+
+Owner's list of 2026-12-14, PR 3 of 4. Console only: no server, rules, AES, purpose or golden-test code changes.
+
+- **After #67 merged** (merge of main into this branch): #67 had added a first version of this form's revision check (draft revision kept; Save disabled when the list shows a newer one; a one-line summary of the saved values; "Discard draft and load saved values"). This PR replaces it with the version below. The differences on main as merged: a refused save could be sent again before the list caught up (the server refused it again, so nothing was overwritten); the saved values were one summary line, not beside the draft; sensitivity read "Sensitivity does not affect priority under policy 1." instead of the owner's wording; defaults stayed in the paragraph. #67's link "Check updated priorities for this host" after a save is kept, and its console test now follows the new flow: no second save after a refusal, a reload before the list catches up keeps the draft and its revision.
+
+- **F7a. A draft is bound to the revision it started from**:
+  - **Old**: the form sent the list's *latest* revision plus one, not the revision the draft began at. The server refused the first stale save correctly (`context_revision_stale`), but the refusal reloaded the list, so the next click sent the new revision plus one and overwrote the other operator's values without showing them. A probe at a8eaa5f: draft at revision 0, another operator saves revision 1 (sensitivity high, 7 years, internal), the draft's save is refused, a second click sends revision 2 with sensitivity unknown, years empty, reach unknown, and is accepted.
+  - **New**:
+    - The save is the draft's starting revision plus one.
+    - When a newer description is saved (the server refuses with 409, or the list reloads with a newer revision before any save), the form shows a panel "Someone else saved this host's description": a table of the saved values (with their revision) beside the draft, changed rows in bold.
+    - Save is disabled and a submit sends nothing until "Reload the saved description", which replaces the draft with the saved values at that revision. The operator then makes the change again. There is no automatic or blind retry.
+    - If the list has not caught up with a refusal yet, the panel says so without values; reloading reads the list again.
+    - A refusal that is not a revision conflict (for example a failed security check) stays an ordinary error and may be retried at the same revision, which the server treats as a replay.
+  - The server's revision check is unchanged; it was already correct.
+- **F7b. Sensitivity and defaults in words**:
+  - **Old**: Sensitivity said "How sensitive is the data it handles?", though Policy v1 does not read it. The defaults were one paragraph above the form.
+  - **New**: Sensitivity says "Recorded for reference. Does not affect Policy v1." Each field states its default beside it, from Policy v1: reach "If not known, ranking assumes the internet can reach it"; years "If empty, ranking assumes 2 years"; criticality "If not known, nothing is assumed: internet-facing signatures stay Medium".
+- **Tests**:
+  - Console (written first; the three new tests failed at a8eaa5f and pass now): a stale save is refused, both versions are shown, Save is disabled, nothing more is sent, and after a reload the next save is revision 2 on the saved values; a newer revision noticed on a list reload blocks the save before any request; the sensitivity wording and inline defaults; a non-conflict refusal stays an error and retries at the same revision.
+  - Browser (`e2e/tests/host-details.spec.ts`, two browser contexts with separate sessions and CSRF tokens, in the required Stage 6 job): A saves; B's stale save is refused; B sees A's years beside its own; Save is disabled and exactly one PUT was sent; after reloading, B's second save is the refused revision plus one; A then sees B's value; axe checks the drawer with the panel open. Docker is not available here, so this test runs in CI only.
+  - Results: console 105 tests pass, three times shuffled; coverage 98.02% statements, 91.95% branches (FleetView 89.52% branches, up from 88.29%; its uncovered lines are outside this change); typecheck, oxlint, Prettier (console and e2e) and the production build pass.
