@@ -13,6 +13,10 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Signed releases and reassessment | [Knowledge base](KNOWLEDGE_BASE.md) |
 | Deployment, acceptance and dependencies | [Operations and roadmap](OPERATIONS_AND_ROADMAP.md) |
 
+## 2026-12-16 · Operator review
+
+Host drafts keep their starting revision. When a newer revision arrives, the operator sees the saved values and can discard the draft. Sensitivity stays informational in policy 1. The console distinguishes migration priority from protocol assurance, scopes federal dates, shows evidence type, and links enrollment to host scans and findings. This covers U1 and parts of U2–U4, R4, R5 and R9. Tested conflict handling with an isolated React harness and simulated responses. Full browser verification remains in CI.
+
 ## Owner decisions
 
 | Decision | M0 recommendation | Dependency |

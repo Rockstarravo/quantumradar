@@ -284,22 +284,24 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
 // operator saved in between, the server refuses and the list reloads.
 function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
   const c = asset.context;
+  const [revision, setRevision] = useState(c.revision);
+  const changed = c.revision > revision;
   const [sensitivity, setSensitivity] = useState(c.sensitivity);
   const [exposure, setExposure] = useState(c.exposure);
   const [criticality, setCriticality] = useState(c.criticality);
   const [years, setYears] = useState(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
   const [tried, setTried] = useState(false);
-  const [outcome, run] = useAction();
+  const [outcome, run, clear] = useAction();
   const y = years.trim();
   const badYears = y !== "" && !(/^\d{1,3}$/.test(y) && Number(y) <= 200);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (badYears) return;
-    await run(async () =>
+    if (badYears || changed) return;
+    const accepted = await run(async () =>
       saved(
         await api.describeHost(asset.id, {
-          revision: c.revision + 1,
+          revision: revision + 1,
           sensitivity,
           confidentialityYears: y === "" ? null : Number(y),
           exposure,
@@ -307,6 +309,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
         }),
       ),
     );
+    if (accepted) setRevision(revision + 1);
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
   };
@@ -314,9 +317,28 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
     <section aria-labelledby="host-form-title">
       <h3 id="host-form-title">Describe for ranking</h3>
       <p className="muted">
-        Findings are ranked by what you say here. Anything left as not known uses the default: the internet can reach the host, and its data must stay
-        secret for 2 years. Findings that rest on a default are marked assumed.
+        When reachability or confidentiality is unknown, ranking assumes internet exposure and two years of secrecy. Affected findings show “assumed”.
       </p>
+      {changed && (
+        <div role="status">
+          <p>Another operator saved revision {c.revision}. Your draft is still below. Compare it with the saved values before editing again.</p>
+          <p>Saved values: {contextSummary(c)}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setRevision(c.revision);
+              setSensitivity(c.sensitivity);
+              setExposure(c.exposure);
+              setCriticality(c.criticality);
+              setYears(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
+              setTried(false);
+              clear();
+            }}
+          >
+            Discard draft and load saved values
+          </button>
+        </div>
+      )}
       <form className="grid" onSubmit={submit} noValidate>
         <Choice
           label="Reachable from"
@@ -340,17 +362,17 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
           set={setSensitivity}
           choices={scaleChoices}
           text={scaleLabel}
-          hint="How sensitive is the data it handles?"
+          hint="Recorded for reference. Sensitivity does not affect priority under policy 1."
         />
         <Field
           label="Years the data must stay secret"
           value={years}
           onChange={setYears}
           invalid={tried && badYears}
-          hint="A whole number from 0 to 200. Leave empty if not known. 5 or more ranks its key exchange High."
+          hint="A whole number from 0 to 200. Leave empty if not known. At 5 years, vulnerable key exchange ranks High."
         />
         <div>
-          <button type="submit" disabled={outcome.busy}>
+          <button type="submit" disabled={outcome.busy || changed}>
             Save description
           </button>
         </div>
@@ -361,6 +383,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
         </p>
       )}
       <OutcomeLine outcome={outcome} />
+      {outcome.message && <a href={`#/findings?assetId=${asset.id}`}>Check updated priorities for this host</a>}
     </section>
   );
 }

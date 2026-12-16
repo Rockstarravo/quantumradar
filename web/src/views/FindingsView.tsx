@@ -111,6 +111,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
       <Status load={summary} retry={retrySummary} />
       {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
 
+      {narrowed && <p className="muted">Counts above cover the fleet. The list matches all selected filters. Use Clear filters to start over.</p>}
       <div className="filters" role="search">
         <label>
           Search
@@ -387,6 +388,8 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
         <PriorityBadge finding={f} /> <span className="muted">{priorityHelp[a.priority]}</span>
       </p>
       <dl>
+        <dt>Evidence type</dt>
+        <dd>{f.evidenceType.replaceAll("_", " ")}</dd>
         <dt>Quantum computer</dt>
         <dd>{a.exposure === "resistant" ? `${exposureLabel(a.exposure)}, as of rules ${a.rulesetVersion}` : exposureLabel(a.exposure)}</dd>
         <dt>Today</dt>
@@ -398,6 +401,8 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
           </>
         )}
       </dl>
+      {f.artifactKind === "source" && <p>Source evidence does not confirm runtime use.</p>}
+      {["md5", "rc2", "rc4"].includes(a.ruleId) && <p>“Broken” is QuantumRadar’s assessment. The cited standards address approval status.</p>}
       {a.reasonCodes.length > 0 && (
         <>
           <h4>Why</h4>
@@ -408,6 +413,7 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
           </ul>
         </>
       )}
+      {a.exposure === "vulnerable" && advice.length === 0 && <p>No specific replacement is available. Verify the algorithm and its purpose.</p>}
       {advice.length > 0 && (
         <>
           <h4>What to move to</h4>

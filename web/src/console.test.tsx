@@ -671,8 +671,8 @@ group("console", () => {
     expect(d.queryByText("Move for encryption to ML-KEM.")).toBeNull();
     expect(d.getByText("NIST deprecates it after 31 December 2030.")).toBeTruthy();
     expect(d.getByText("NIST disallows it after 31 December 2035.")).toBeTruthy();
-    expect(d.getByText("US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
-    expect(d.getByText("US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
+    expect(d.getByText("Designated US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
+    expect(d.getByText("Designated US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
     expect(d.getByText("Deadlines are shown for planning. They never change the priority.")).toBeTruthy();
     expect(d.getByText(/Nobody has said how long the host's data must stay secret, or what the key is used for/).textContent).toMatch(
       /describe this host in Fleet/,
@@ -1417,6 +1417,16 @@ group("fleet", () => {
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-9/);
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
+    const newer = { ...asset, context: { ...described.context, exposure: "isolated", revision: 4 } };
+    replies["/v1/assets"] = json(200, { items: [newer], nextCursor: null });
+    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    const discard = await form.findByRole("button", { name: "Discard draft and load saved values" });
+    expect(save.disabled).toBe(true);
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
+    fireEvent.click(discard);
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("isolated");
+    expect(save.disabled).toBe(false);
   });
 
   it("explains a refused write", async () => {
