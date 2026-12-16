@@ -1,0 +1,57 @@
+name: Fleet rehearsal
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 0'
+
+permissions: {}
+concurrency:
+  group: fleet-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  exercise:
+    name: Synthetic fleet and isolated restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Run full profile and check restored inventory
+        env:
+          QR_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres?sslmode=disable&pool_max_conns=20
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/rehearsal"
+          trap 'rm -rf "$work"' EXIT
+          QR_LOAD_COLLECTORS=100 scripts/load/lab-run.sh "$work" -seed 1000000 -duration 30m -rate 1000
+          jq -e '.pass == true and .duplicates == 0 and .failedScans == 0' "$work/report.json"
+          db() { docker exec -i "$DB_CONTAINER" "$@"; }
+          db createdb -U postgres restored
+          start=$SECONDS
+          db pg_dump -U postgres -Fc postgres | db pg_restore -U postgres -d restored --exit-on-error
+          sql="SELECT (SELECT count(*) FROM observation), (SELECT count(*) FROM finding),
+               (SELECT count(*) FROM finding_assessment), (SELECT count(*) FROM audit_event),
+               (SELECT ruleset_digest FROM assessment_basis)"
+          original=$(db psql -U postgres -d postgres -Atc "$sql")
+          restored=$(db psql -U postgres -d restored -Atc "$sql")
+          test "$original" = "$restored"
+          echo "Commit $GITHUB_SHA · dump and restore $((SECONDS - start)) seconds" >> "$GITHUB_STEP_SUMMARY"
+          jq '{collectors,achievedRate,ack,projectionLag,failedScans,duplicates,pass}' "$work/report.json" >> "$GITHUB_STEP_SUMMARY"

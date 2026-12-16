@@ -42,7 +42,7 @@ export function keySizeText(bits: number, fromName: boolean): string {
 export const priorityHelp: Record<string, string> = {
   high: "Move first: weak today, or open to a quantum computer where it matters most.",
   medium: "Open to a quantum computer: plan the move.",
-  low: "Not open to a quantum computer under current NIST standards.",
+  low: "Low migration priority for this finding. Check related keys and signatures separately.",
   unknown: "Not enough is known to rank it. It is shown, never counted as safe.",
   [pending]: "The worker has not ranked it yet. This takes moments after a scan.",
 };
@@ -50,7 +50,7 @@ export const priorityHelp: Record<string, string> = {
 const exposures: Record<string, string> = {
   vulnerable: "Vulnerable to a quantum computer",
   resistant: "Resistant under current NIST standards",
-  not_applicable: "A quantum computer does not change its strength",
+  not_applicable: "Quantum exposure does not apply to this observation",
   unknown: "Not known",
 };
 
@@ -95,7 +95,7 @@ const reasons: Record<string, string> = {
   quantum_vulnerable_signature: "A quantum computer could forge its signatures.",
   quantum_vulnerable_short_lived_secret: "A quantum computer could break its key exchange; the data must stay secret under 5 years.",
   quantum_vulnerable_other_use: "Vulnerable to a quantum computer, for a use that is not known.",
-  not_quantum_vulnerable: "Not vulnerable to a quantum computer under current NIST standards.",
+  not_quantum_vulnerable: "This observation alone does not establish quantum risk for the service.",
   not_enough_to_rank: "Not enough is known to rank it.",
   version_recorded_needs_verification: "Version recorded. Key exchange and authentication still need verification.",
   key_size_conflict: "The key size given differs from the size the algorithm's name states, so it is not rated.",
@@ -114,7 +114,7 @@ const reasons: Record<string, string> = {
   security_strength_112: "It gives 112 bits of security, below what NIST asks for after 2030.",
   dsa_signing_withdrawn: "NIST withdrew DSA for new signatures.",
   deprecated_protocol_version: "An old protocol version that should no longer be used.",
-  protocol_version_informational: "A current protocol version; the keys it uses are ranked on their own.",
+  protocol_version_informational: "Version recorded. Verify the negotiated key exchange and authentication separately.",
   protocol_version_unknown: "The protocol version is not known.",
   hash_no_transition: "No change is needed for this hash (IR 8547).",
   symmetric_no_transition: "No change is needed for this cipher at this strength (IR 8547).",
@@ -175,7 +175,7 @@ export function deadlineText(code: string, purpose: string | undefined, date: st
     case "nist_disallowed_after":
       return `NIST disallows it after ${when}.`;
     case "us_federal_move_by":
-      return `US federal systems must move ${purpose ? purposeLabel(purpose) : "it"} by ${when}.`;
+      return `Designated US federal systems must move ${purpose ? purposeLabel(purpose) : "it"} by ${when}.`;
     default:
       return `${code}${purpose ? ` (${purpose})` : ""}: ${when}`;
   }

@@ -113,6 +113,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
       <Status load={summary} retry={retrySummary} />
       {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
 
+      {narrowed && <p className="muted">Counts above cover the fleet. The list matches all selected filters. Use Clear filters to start over.</p>}
       <div className="filters" role="search">
         <label>
           Search
@@ -200,6 +201,27 @@ export function FindingsView({ query = "" }: { query?: string }) {
         )}
       </div>
 
+      {narrowed && (
+        <div className="filters" role="group" aria-label="Active filters">
+          {(["state", "priority", "concern", "assetId", "algorithm", "q"] as const).map((field) => {
+            if (filters[field] === defaults[field]) return null;
+            const labels = { state: "show", priority: "priority", concern: "concern", assetId: "host", algorithm: "algorithm", q: "search" };
+            return (
+              <button
+                type="button"
+                key={field}
+                onClick={() => {
+                  if (field === "q") setTyped("");
+                  change({ [field]: defaults[field] });
+                }}
+              >
+                Reset {labels[field]} · {filters[field] || "Everything"}
+              </button>
+            );
+          })}
+          <small>Bookmark this page to reopen these filters. The address includes your search terms.</small>
+        </div>
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
@@ -389,6 +411,8 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
         <PriorityBadge finding={f} /> <span className="muted">{priorityHelpFor(a)}</span>
       </p>
       <dl>
+        <dt>Evidence type</dt>
+        <dd>{f.evidenceType.replaceAll("_", " ")}</dd>
         <dt>Quantum computer</dt>
         <dd>{a.exposure === "resistant" ? `${exposureLabel(a.exposure)}, as of rules ${a.rulesetVersion}` : exposureLabel(a.exposure)}</dd>
         <dt>Today</dt>
@@ -406,6 +430,8 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
           </>
         )}
       </dl>
+      {f.artifactKind === "source" && <p>Source evidence does not confirm runtime use.</p>}
+      {["md5", "rc2", "rc4"].includes(a.ruleId) && <p>“Broken” is QuantumRadar’s assessment. The cited standards address approval status.</p>}
       {a.reasonCodes.length > 0 && (
         <>
           <h4>Why</h4>
@@ -416,6 +442,7 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
           </ul>
         </>
       )}
+      {a.exposure === "vulnerable" && advice.length === 0 && <p>No specific replacement is available. Verify the algorithm and its purpose.</p>}
       {advice.length > 0 && (
         <>
           <h4>What to move to</h4>

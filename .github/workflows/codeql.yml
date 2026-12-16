@@ -6,6 +6,7 @@ name: CodeQL
 # results needs security-events: write, which CI's jobs never get.
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
   schedule:

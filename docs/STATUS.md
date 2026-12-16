@@ -13,6 +13,10 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Signed releases and reassessment | [Knowledge base](KNOWLEDGE_BASE.md) |
 | Deployment, acceptance and dependencies | [Operations and roadmap](OPERATIONS_AND_ROADMAP.md) |
 
+## 2026-12-16 · Operator review
+
+Host drafts keep their starting revision. When a newer revision arrives, the operator sees the saved values and can discard the draft. Sensitivity stays informational in policy 1. The console distinguishes migration priority from protocol assurance, scopes federal dates, shows evidence type, and links enrollment to host scans and findings. This covers U1 and parts of U2–U4, R4, R5 and R9. Tested conflict handling with an isolated React harness and simulated responses. Full browser verification remains in CI.
+
 ## Owner decisions
 
 | Decision | M0 recommendation | Dependency |
@@ -1580,6 +1584,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Dependabot alerts watch GitHub's advisories on `main` as well.
   - The first version tag will be the first real release run.
 
+## 2026-12-16 · Decision and migration checks
+
+C1 and C5. Use a synthetic nginx configuration in the real managed collector test. Check the exact priority, rule and advice through the browser. Verify the existing assessment basis survives an upgrade from schema 7 and a repeated migration. These tests are part of the ordinary CI stages.
+
 ## M4 piece 0: the testing standard and its gates
 
 - **Go coverage gate** (`tools/covergate`, run by `scripts/ci/coverage-gate.sh`):
@@ -1632,6 +1640,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Console: statements 97.72%, branches 91.1%, functions 97.58%, lines 98.17%.
   - The tests pass race-enabled and shuffled, three times.
 - **The pull request summary** script now shows changed-lines and console coverage and the package table. That workflow runs the default branch's copy of the script, so the new lines appear only on pull requests opened after this one merges.
+
+## 2026-12-16 · Certificate metadata
+
+R8 first step. The standalone report now distinguishes the subject public key from the signature on the certificate. Only crypto/x509 signature names are accepted across the subprocess boundary. Unknown issuer signatures stay absent. Managed contract v1 still carries the subject only. A managed issuer field needs a compatible protocol and storage rollout. A signature name does not establish chain validity or active TLS use.
 
 ## M4 piece 1: rules as data (`internal/knowledge`)
 
@@ -1721,6 +1733,12 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - Fix: the wizard opens while rendering, only when the link changes to `#/fleet/add`, so nothing runs late.
   - A new test renders outside act and clicks Cancel the moment the wizard appears: it fails on the old code every time, and passes now. The existing test also checks that following the link again reopens the wizard.
 
+## 2026-12-16 · Release and browser safeguards
+
+C2–C6 first pass. Check tagged commit ancestry and successful main push CI and CodeQL before an environment gate for signing and image writes. Configure release reviewers and protected tags in repository settings. Use a narrow Chromium viewport for keyboard navigation. Run a separate weekly or manual synthetic ingestion and logical restore exercise. Its summary records the commit and timings. This is not a production disaster recovery test or a browser latency benchmark.
+
+The Chromium job now tries the installed libraries before requesting extra system packages. A Microsoft package index returned 403 during the unrelated browser dependency setup in CI run 49701351397.
+
 ## M4 piece 2: the assessment engine (`internal/assessment`)
 
 - **What it does**: `Assess(result, policy, context)` turns the rules' answer for one piece of evidence into a priority: High, Medium, Low or Unknown. It is a pure function: no I/O, clock, randomness or package state. There is no numeric score; tiers are only compared. README's "How priority is decided" explains it for users.
@@ -1779,6 +1797,10 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - each lookup names its ruleset.
 - **Standing direction** (owner, 2026-12-14): Claude may apply its own recommendations without waiting for the owner, whether or not the owner is present. Each is recorded here so the owner can review or reverse it. This does not cover approving or merging pull requests, which stay with the owner.
 
+## 2026-12-16 · Worker compatibility
+
+R6. Updated workers take a shared lock on the active assessment basis through batch commit and reject incompatible digests or policies. Startup permits initialization, the current basis and the reviewed 2026.12.1 to 2026.12.2 transition only. Stop all pre-guard worker binaries before switching, since those binaries cannot enforce the guard. Review allowed transitions with each future rules release. This does not implement signed activation or authorized rollback.
+
 ## M4 piece 3a: priorities in the database and the API
 
 - **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.
@@ -1813,6 +1835,13 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - mutation, `internal/assessment`: 44 killed, 1 survivor, 97.78%. A new test pins the year bounds on one row at a time, killing a mutant that policy v1's row order hid (at exactly 5 years the High row matches first). The survivor is piece 2's equivalent `Tier.above` mutant;
   - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
   - mutation, `internal/inventory`, whole package, on GitHub's runners (Mutation workflow run 49246572484, on this branch): 451 killed, 29 survivors, 7 timed out, 58 not covered; efficacy 93.96% (floor 80%). A local run could not judge it: with three DB-heavy test runs at once on this machine, every mutant exceeded gremlins' time budget.
+
+## Host scan guidance and findings filters
+
+The first unfiltered page for one host explains the latest scan and links
+to that host's findings. Partial and empty reports call out coverage.
+Operators can reset individual filters and bookmark the existing fragment
+without writing a second copy of searches to browser storage.
 
 ## Item 17: stuck and dropped scans (collector health)
 
@@ -1963,6 +1992,20 @@ Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-
 
 - Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
 - Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.
+
+## 2026-12-16 · Discovery and assessment corrections
+
+The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. Legacy zero still means no size. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.
+
+Projection distinguishes explicit signature and encryption uses within a source file. Repeated calls with the same purpose stay grouped. On upgrade the first complete scan may retire a previously unqualified call and create purpose-specific findings. Historical observations are unchanged.
+
+## Combined review of scheduling and enterprise fixes
+
+PR 67 includes the changes from PRs 68 through 74. Review migration 0009,
+fixed UTC slots, manual retries, and stale form protection together.
+Stop older worker binaries before starting the updated worker. Rescan
+source assets to collect purpose evidence. The weekly rehearsal and
+release environment protections require separate operational verification.
 
 ### Review follow-up for PR #67
 

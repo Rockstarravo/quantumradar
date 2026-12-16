@@ -12,7 +12,7 @@ import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
-import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom } from "./views/ScanView";
+import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
 import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
@@ -467,6 +467,10 @@ group("console", () => {
     expect(q.has("state")).toBe(false);
     expect(window.location.hash).toBe(`#/findings?sort=recent&state=&assetId=${summary.byAsset[0]!.key}&algorithm=EC&concern=weak_key`);
 
+    fireEvent.click(screen.getByRole("button", { name: "Reset algorithm · EC" }));
+    await waitFor(() => expect(findingsQuery()?.has("algorithm")).toBe(false));
+    expect(findingsQuery()?.get("concern")).toBe("weak_key");
+    expect(findingsQuery()?.get("sort")).toBe("recent");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=recent"));
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
@@ -671,8 +675,8 @@ group("console", () => {
     expect(d.queryByText(/^Move encryption to/)).toBeNull();
     expect(d.getByText("NIST deprecates it after 31 December 2030.")).toBeTruthy();
     expect(d.getByText("NIST disallows it after 31 December 2035.")).toBeTruthy();
-    expect(d.getByText("US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
-    expect(d.getByText("US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
+    expect(d.getByText("Designated US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
+    expect(d.getByText("Designated US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
     expect(d.getByText("Deadlines are shown for planning. They never change the priority.")).toBeTruthy();
     expect(d.getByText(/Nobody has said how long the host's data must stay secret, or what the key is used for/).textContent).toMatch(
       /describe this host in Fleet/,
@@ -1083,8 +1087,7 @@ group("fleet", () => {
       body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg-installed"], freshnessHours: 24 },
     });
 
-    // Someone else saved first: the refusal reloads the list, and the next
-    // save uses the new revision.
+    // A stale draft must not acquire another operator's revision.
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = json(409, { code: "scope_revision_stale", requestId: "req-5" });
     replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 7 }] }], nextCursor: null });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1092,7 +1095,11 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
     await waitFor(() => expect(screen.getByText(/etc → x509 · revision 7/)).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(writes().at(-1)?.body).toMatchObject({ revision: 8 }));
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(writes().at(-1)?.body).toMatchObject({ revision: 4 });
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft and reload scope" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(writes().at(-1)?.body).toMatchObject({ revision: 8, detectors: ["x509"] }));
 
     // A new scope gets its own ID, the default detectors and the chosen schedule; a bad field sends nothing.
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "new" } });
@@ -1490,6 +1497,16 @@ group("fleet", () => {
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-9/);
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
+    const newer = { ...asset, context: { ...described.context, exposure: "isolated", revision: 4 } };
+    replies["/v1/assets"] = json(200, { items: [newer], nextCursor: null });
+    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    const discard = await form.findByRole("button", { name: "Discard draft and load saved values" });
+    expect(save.disabled).toBe(true);
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
+    fireEvent.click(discard);
+    expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("isolated");
+    expect(save.disabled).toBe(false);
   });
 
   it("explains a refused write", async () => {
@@ -2047,6 +2064,18 @@ group("live views", () => {
   const reads = (prefix: string) => requests.filter((r) => r.url.startsWith(prefix));
   const background = (r: { init: RequestInit | undefined }) => new Headers(r.init?.headers).get("QR-Background") === "1";
 
+  it("guides a host operator without mistaking incomplete coverage for a clean scan", () => {
+    expect(scanGuidance(undefined)).toContain("first scan");
+    expect(scanGuidance(scan())).toContain("Receiving");
+    expect(scanGuidance(scan({ state: "expired" }))).toContain("timed out");
+    expect(scanGuidance(sealed({ outcome: "failed" }))).toContain("Collection failed");
+    expect(scanGuidance(sealed({ projection: "failed" }))).toContain("could not be updated");
+    expect(scanGuidance(sealed({ projection: "pending" }))).toContain("earlier data");
+    expect(scanGuidance(sealed())).toContain("partial");
+    expect(scanGuidance(sealed({ outcome: "complete", observations: 0 }))).toContain("scope");
+    expect(scanGuidance(sealed({ outcome: "complete", observations: 1 }))).toContain("review priorities");
+  });
+
   it("says where a scan is, in words", () => {
     expect(scanChips(scan())).toEqual([{ text: "Running", tone: "running" }]);
     expect(scanChips(scan({ state: "expired" }))).toEqual([{ text: "Timed out", tone: "bad" }]);
@@ -2154,12 +2183,14 @@ group("live views", () => {
     expect(q().get("assetId")).toBe(host);
     expect(q().has("state")).toBe(false);
     expect(screen.getByText("web-01", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View host findings" }).getAttribute("href")).toBe(`#/findings?assetId=${host}`);
     expect(screen.getByRole("link", { name: "Show all hosts" }).getAttribute("href")).toBe("#/scan");
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "expired" } });
     expect(window.location.hash).toBe(`#/scan?assetId=${host}&state=expired`);
     // The browser announces the new address on its own schedule.
     await vi.waitFor(() => expect(q().get("state")).toBe("expired"));
     await tick(0);
+    expect(screen.queryByRole("link", { name: "View host findings" })).toBeNull();
     expect(screen.getByText("No scans match. Show all scans to see the rest.")).toBeTruthy();
   });
 

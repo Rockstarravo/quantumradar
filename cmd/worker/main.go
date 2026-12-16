@@ -84,7 +84,11 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	store := inventory.New(pool, nil, nil)
 	// New rules or a new policy rank every finding again.
-	if changed, err := store.RefreshAssessmentBasis(ctx, rules); err != nil {
+	if changed, err := store.StartAssessment(ctx, rules); err != nil {
+		if errors.Is(err, inventory.ErrInactiveBasis) {
+			fmt.Fprintln(stderr, "error: worker rules or policy are inactive, deploy the active worker version")
+			return 1
+		}
 		fmt.Fprintln(stderr, "error: cannot record the assessment rules in the database")
 		return 1
 	} else if changed {
@@ -141,7 +145,9 @@ func step(ctx context.Context, store *inventory.Store, rules *knowledge.Ruleset,
 		return true
 	}
 	ranked, err := store.AssessPending(ctx, rules, assessBatch)
-	if err != nil && ctx.Err() == nil {
+	if errors.Is(err, inventory.ErrInactiveBasis) {
+		logger.Error("ranking paused until worker version matches active rules and policy")
+	} else if err != nil && ctx.Err() == nil {
 		logger.Error("ranking findings failed; will retry")
 	}
 	return ranked > 0

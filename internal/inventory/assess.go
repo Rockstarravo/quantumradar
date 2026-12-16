@@ -87,6 +87,9 @@ func sameContext(a, b HostContext) bool {
 	return sameYears && a.Sensitivity == b.Sensitivity && a.Exposure == b.Exposure && a.Criticality == b.Criticality
 }
 
+// ErrInactiveBasis prevents an incompatible worker from writing stale decisions.
+var ErrInactiveBasis = errors.New("worker rules or policy differ from the active assessment basis")
+
 // basisVersion names what ranking rests on besides the rules: the policy
 // and the table that converts a collector's purpose for the rules.
 func basisVersion() string {
@@ -123,6 +126,25 @@ func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Rul
 	return changed, err
 }
 
+// checkBasis holds a shared lock through commit. Activation takes the
+// exclusive lock first, before either operation locks any findings.
+func checkBasis(ctx context.Context, tx pgx.Tx, rules *knowledge.Ruleset) error {
+	if _, err := tx.Exec(ctx, `LOCK TABLE assessment_basis IN SHARE MODE`); err != nil {
+		return err
+	}
+	var matches bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+		SELECT 1 FROM assessment_basis WHERE ruleset_digest <> $1 OR policy_version <> $2
+	)`, rules.Digest(), basisVersion()).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return ErrInactiveBasis
+	}
+	return nil
+}
+
 // pending is one finding waiting to be ranked, with the facts to rank it by.
 type pending struct {
 	assetID, scopeID string
@@ -145,6 +167,9 @@ func (s *Store) AssessPending(ctx context.Context, rules *knowledge.Ruleset, lim
 	now := s.now()
 	ranked := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkBasis(ctx, tx, rules); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint,
 				h.context_sensitivity, h.context_confidentiality_years, h.context_exposure, h.context_criticality, h.context_revision,
 				a.kind,

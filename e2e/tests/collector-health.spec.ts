@@ -107,6 +107,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
   const root = join(work, "root");
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(root);
+  writeFileSync(join(root, "nginx.conf"), "ssl_protocols TLSv1;\n");
   writeFileSync(join(work, "policy.json"), JSON.stringify({ selectors: { [handle]: { root, exclude: [] } } }));
   const relay = new Relay(19443 + Math.floor(Math.random() * 500));
 
@@ -238,6 +239,19 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await warning.getByRole("link", { name: "Open Collectors" }).click();
     await expect(page.getByLabel("Show")).toHaveValue("dropping");
     await expect(page.getByRole("row").filter({ hasText: handle })).toBeVisible();
+
+    // This is the collector's real input, not an API-seeded finding. A
+    // regression in detection, projection or ranking must fail the journey.
+    await expect(async () => {
+      await page.goto(`/#/findings?assetId=${asset}&algorithm=TLSv1`);
+      await page.reload();
+      await expect(page.locator("td .priority")).toHaveText("High", { timeout: 2_000 });
+    }).toPass({ timeout: 45_000, intervals: [2_000] });
+    await page.getByRole("button", { name: /^Details: / }).click();
+    const decision = page.getByRole("dialog");
+    await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
+    await expect(decision.getByText("Move to TLSv1.3 or TLSv1.2.")).toBeVisible();
+    await closeDrawer();
 
     // Home counts it among the collectors that need attention.
     await page.goto("/#/home");
