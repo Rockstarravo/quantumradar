@@ -13,6 +13,10 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Signed releases and reassessment | [Knowledge base](KNOWLEDGE_BASE.md) |
 | Deployment, acceptance and dependencies | [Operations and roadmap](OPERATIONS_AND_ROADMAP.md) |
 
+## 2026-12-16 · Release and browser safeguards
+
+C2–C6 first pass. Check tagged commit ancestry and successful main push CI and CodeQL before an environment gate for signing and image writes. Configure release reviewers and protected tags in repository settings. Use a narrow Chromium viewport for keyboard navigation. Run a separate weekly or manual synthetic ingestion and logical restore exercise. Its summary records the commit and timings. This is not a production disaster recovery test or a browser latency benchmark.
+
 ## Owner decisions
 
 | Decision | M0 recommendation | Dependency |

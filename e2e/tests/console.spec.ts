@@ -14,6 +14,7 @@ const pages = [
 ];
 
 test("the demo collector's findings arrive and open in a drawer", async ({ page }) => {
+  test.setTimeout(270_000);
   // The demo collector's first scan may still be on its way.
   await expect(async () => {
     await page.goto("/#/findings");
@@ -34,6 +35,8 @@ test("the demo collector's findings arrive and open in a drawer", async ({ page 
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name })).toBeFocused();
   await expect(drawer.getByRole("heading", { name: "Priority" })).toBeVisible();
+  const tier = await page.locator("td .priority").first().innerText();
+  await expect(drawer.locator(".priority").first()).toHaveText(tier);
   await expect(drawer.getByText(/^Ranked by rule /)).toBeVisible();
   await expectAccessible(page, ".drawer");
 
@@ -112,4 +115,19 @@ test("signing in from a deep link returns to the same page", async ({ browser })
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await context.close();
+});
+
+test("a narrow screen keeps finding filters reachable and restores focus", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/findings");
+  const details = page.getByRole("button", { name: /^Details: / }).first();
+  await expect(details).toBeVisible();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await details.focus();
+  await page.keyboard.press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
 });
