@@ -1119,12 +1119,14 @@ group("fleet", () => {
     expect(writes().length).toBe(none);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Programs using crypto libraries/ }));
     fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "6" } });
+    expect(screen.getByText(/Inventory becomes stale after 8 hours/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "168" } });
     // Every mocked ID answers, so the test learns which one the form chose.
     for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
     fireEvent.click(screen.getByRole("button", { name: "Add scope" }));
     await waitFor(() => expect(writes().length).toBe(none + 1));
     expect(writes().at(-1)?.url).toMatch(new RegExp(`^/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000\\d$`));
-    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], scanHours: 6, freshnessHours: 8 });
+    expect(writes().at(-1)?.body).toEqual({ revision: 1, selectorHandles: ["opt"], detectors: ["elf-needed"], scanHours: 168, freshnessHours: 210 });
 
     // Assignments: collectors are chosen from the enrolled, active ones that are not assigned yet.
     const other = "eeeeeeee-0000-4000-8000-000000000001";

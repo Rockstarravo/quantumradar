@@ -30,6 +30,7 @@ export function Schedule({
           <option value={6}>Every 6 hours</option>
           <option value={12}>Every 12 hours</option>
           <option value={24}>Every 24 hours</option>
+          <option value={168}>Every week</option>
         </select>
       </label>
       {scanHours === 24 && (
