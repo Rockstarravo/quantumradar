@@ -166,6 +166,7 @@ function ScanNow({ assetId, scopeId }: { assetId: string; scopeId: string }) {
 }
 
 function ScopeList({ asset }: { asset: Asset }) {
+  const canQueue = asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0;
   if (asset.scopes.length === 0) return <span className="muted">none</span>;
   return (
     <ul className="plain">
@@ -174,9 +175,7 @@ function ScopeList({ asset }: { asset: Asset }) {
           {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} ·{" "}
           {s.dailyUTC ? `daily at ${s.dailyUTC} UTC` : s.scanHours ? `every ${s.scanHours} h` : "legacy schedule"} ·{" "}
           {s.freshnessHours ? `stale after ${s.freshnessHours} h` : "no freshness limit"}
-          {asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0 && (
-            <ScanNow assetId={asset.id} scopeId={s.scopeId} />
-          )}
+          {canQueue && <ScanNow assetId={asset.id} scopeId={s.scopeId} />}
         </li>
       ))}
       {asset.scopesTruncated && <li className="muted">and more not shown</li>}
@@ -474,9 +473,8 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     const scopeId = current ? current.scopeId : newID;
     const revision = current ? current.revision + 1 : 1;
     const timing = host ? scheduleFields(schedule) : { freshnessHours: freshness };
-    const ok = await run(async () =>
-      saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, ...timing })),
-    );
+    const input = { revision, selectorHandles: h, detectors: d, ...timing };
+    const ok = await run(async () => saved(await api.reviseScope(asset.id, scopeId, input)));
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
     if (ok && !current) {

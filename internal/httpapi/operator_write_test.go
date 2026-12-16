@@ -189,7 +189,19 @@ func TestOperatorAssetAndScopeWrites(t *testing.T) {
 		http.StatusBadRequest, "invalid_request")
 	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, `{"revision":2,"selectorHandles":[],"detectors":[],"freshnessHours":8761}`),
 		http.StatusBadRequest, "invalid_request")
+	daily := `{"revision":2,"selectorHandles":["root"],"detectors":["x509"],"freshnessHours":30,"scanHours":24,"dailyUTC":"00:00"}`
+	invalid := strings.Replace(daily, "00:00", "24:00", 1)
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, invalid), http.StatusBadRequest, "invalid_request")
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, daily), http.StatusOK, scopeID, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, daily), http.StatusOK, scopeID, true)
+	changed := strings.Replace(daily, "00:00", "23:59", 1)
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, changed), http.StatusConflict, "scope_revision_conflict")
 	manual := scopePath + "/scan"
+	badID := strings.Replace(manual, scopeID, "not-a-uuid", 1)
+	expectError(t, e.do(t, "operator", http.MethodPost, badID, "", ""), http.StatusBadRequest, "invalid_request")
+	missing := strings.Replace(manual, scopeID, "aaaaaaaa-0000-4000-8000-00000000ffff", 1)
+	expectError(t, e.do(t, "operator", http.MethodPost, missing, "", ""), http.StatusNotFound, "asset_not_found")
+	expectError(t, e.do(t, "analyst", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "viewer", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.json(t, "operator", http.MethodPost, manual, "{}"), http.StatusBadRequest, "unexpected_body")
 	expectAck(t, e.do(t, "operator", http.MethodPost, manual, "", ""), http.StatusAccepted, scopeID, false)

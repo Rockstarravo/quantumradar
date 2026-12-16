@@ -1963,3 +1963,9 @@ Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-
 
 - Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
 - Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.
+
+### Review follow-up for PR #67
+
+- Keep check-ins separate from full scans. The managed collector drains queued uploads, fetches plans and reports health. Local policy skips future plans. A longer check-in interval delays manual requests and health updates.
+- Added coverage for invalid IDs and schedules, missing scopes, permissions, revision replay and conflict, repeated requests, incomplete results and missed 12-hour slots. Simplified Fleet submission and rendering.
+- Initial CI passed Go, console tests and quickstart. The title, formatting and changed-line coverage needed fixes. Local Go, PostgreSQL and Prettier were unavailable for the follow-up. Verify the new commit in CI before merging.

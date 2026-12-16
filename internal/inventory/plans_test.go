@@ -177,6 +177,11 @@ func TestScheduledAndManualPlans(t *testing.T) {
 	}
 	f.clock.advance(time.Hour)
 	must(t, f.store.RequestScan(ctx, admin, hostAsset, scopeID))
+	f.clock.advance(time.Minute)
+	must(t, f.store.RequestScan(ctx, admin, hostAsset, scopeID))
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{outcome: "partial"})
+	f.scan(t, collector, scanSpec{mode: "incremental"})
 	if due().After(f.clock.now()) {
 		t.Fatal("manual scan did not become due")
 	}
@@ -189,5 +194,29 @@ func TestScheduledAndManualPlans(t *testing.T) {
 	must(t, err)
 	if got := due().UTC(); got.Hour() != 4 || got.Minute() != 30 || !got.After(f.clock.now()) {
 		t.Fatalf("unexpected daily UTC slot %s", got)
+	}
+}
+
+func TestMissedSlotsCatchUpOnce(t *testing.T) {
+	f := setup(t)
+	collector, _ := f.enroll(t, hostAsset)
+	_, err := f.pool.Exec(context.Background(), `UPDATE expected_scope SET scan_hours = 12, freshness_hours = 15
+		WHERE asset_id = $1 AND scope_id = $2`, hostAsset, scopeID)
+	must(t, err)
+	due := func() time.Time {
+		at, err := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore)
+		must(t, err)
+		return at
+	}
+	start := due()
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{})
+	f.clock.advance(37 * time.Hour)
+	if got := due(); !got.Equal(start.Add(12 * time.Hour)) {
+		t.Fatalf("missed slot changed before catch-up: %s", got)
+	}
+	f.scan(t, collector, scanSpec{})
+	if got := due(); !got.Equal(start.Add(48 * time.Hour)) {
+		t.Fatalf("expected the next anchored slot after catch-up, got %s", got)
 	}
 }
