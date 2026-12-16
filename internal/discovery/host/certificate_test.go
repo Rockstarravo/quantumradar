@@ -171,3 +171,31 @@ func TestCertificateLabeledFixtures(t *testing.T) {
 	}
 	t.Logf("recognized %d/30 positive fixtures, rejected %d/30 negative fixtures", positives, negatives)
 }
+
+func TestSubjectKeyAndIssuerSignatureAreIndependent(t *testing.T) {
+	subject, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(5), SignatureAlgorithm: x509.SHA256WithRSA}
+	parent := &x509.Certificate{Subject: pkix.Name{CommonName: "synthetic-private-issuer"}}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &subject.PublicKey, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := InspectCertificates(bytes.NewReader(der))
+	if err != nil || len(facts) != 1 {
+		t.Fatalf("certificate: %v, %v", facts, err)
+	}
+	f := facts[0]
+	if f.Algorithm != "ECDSA" || f.IssuerSignature != "SHA256-RSA" || !ValidIssuerSignature(f.IssuerSignature) {
+		t.Fatalf("mixed roles: %+v", f)
+	}
+	if issuerSignature(x509.UnknownSignatureAlgorithm) != "" || !ValidIssuerSignature("") || ValidIssuerSignature("synthetic-private-issuer") {
+		t.Fatal("unknown signature metadata escaped the allowlist")
+	}
+}

@@ -1,19 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, isDisplayName, isToken, tidyName } from "../api";
 import { Field } from "../Field";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
 import { CopyButton } from "../CopyButton";
 import { Enrollment } from "./Enrollment";
+import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 
 const stepTitles = ["Name the host", "What to look for", "Where to look", "Review", "Install the collector"];
-
-export const freshnessChoices = [
-  { hours: 6, label: "Every 6 hours" },
-  { hours: 12, label: "Every 12 hours" },
-  { hours: 24, label: "Every day" },
-  { hours: 168, label: "Every week" },
-];
 
 // AddHost walks an operator through a new host: its name, what to look
 // for, which folders to read, then enrollment. It registers the host and
@@ -26,7 +20,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const [title, setTitle] = useState("");
   const [group, setGroup] = useState("default");
   const [detectors, setDetectors] = useState(() => new Set(hostDetectors.filter((d) => d.byDefault).map((d) => d.id)));
-  const [freshness, setFreshness] = useState(24);
+  const [schedule, setSchedule] = useState(defaultSchedule);
   const [folders, setFolders] = useState<Folder[]>([{ handle: "etc", root: "/etc" }]);
   const [tried, setTried] = useState(false);
   // Once the host is registered, its name and group are fixed: the same
@@ -34,7 +28,6 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const [registered, setRegistered] = useState(false);
   const [outcome, run] = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
-  const scanId = useId();
   const first = useRef(true);
   useEffect(() => {
     // Move focus to each new step's heading, but not on first open.
@@ -83,7 +76,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
         revision: 1,
         selectorHandles: folders.map((f) => f.handle),
         detectors: hostDetectors.filter((d) => detectors.has(d.id)).map((d) => d.id),
-        freshnessHours: freshness,
+        ...scheduleFields(schedule),
       });
       onChanged();
       setStep(4);
@@ -161,19 +154,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
               </label>
             ))}
           </fieldset>
-          <div className="field">
-            <label htmlFor={scanId}>Scan</label>
-            <select id={scanId} value={freshness} onChange={(e) => setFreshness(Number(e.target.value))} aria-describedby={`${scanId}-hint`}>
-              {freshnessChoices.map((c) => (
-                <option key={c.hours} value={c.hours}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <small id={`${scanId}-hint`} className="muted">
-              A host not scanned this often shows as stale.
-            </small>
-          </div>
+          <Schedule value={schedule} onChange={setSchedule} />
           <StepButtons tried={tried} problem={problems[1]!} onBack={back} />
         </form>
       )}
@@ -206,7 +187,9 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
                 .join(", ")}
             </dd>
             <dt>Scans</dt>
-            <dd>{freshnessChoices.find((c) => c.hours === freshness)?.label.toLowerCase()}</dd>
+            <dd>
+              {schedule.dailyUTC ? `Daily at ${schedule.dailyUTC} UTC` : `Every ${schedule.scanHours} h`} · stale after {schedule.freshnessHours} h
+            </dd>
             <dt>Folders</dt>
             <dd>{folders.map((f) => `${f.handle} (${f.root})`).join(", ")}</dd>
           </dl>

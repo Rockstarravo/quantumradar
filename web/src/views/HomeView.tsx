@@ -64,8 +64,8 @@ export function steps(p: Progress): Step[] {
     },
     {
       key: "scan",
-      title: "Run the first scan",
-      detail: "The collector scans on its timer and reports back; this can take up to 15 minutes.",
+      title: "Check the first scan",
+      detail: "The first scan is automatic. The collector checks for due scans every 15 minutes by default.",
       href: "#/collectors",
       action: "Check the collectors",
       done: scan,

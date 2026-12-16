@@ -22,11 +22,12 @@ var (
 // CertificateMetadata contains only allowlisted facts. Certificate presence
 // does not establish deployment, trust or runtime use.
 type CertificateMetadata struct {
-	Algorithm string    `json:"algorithm"`
-	KeyBits   *int      `json:"keyBits"`
-	Curve     *string   `json:"curve"`
-	NotBefore time.Time `json:"notBefore"`
-	NotAfter  time.Time `json:"notAfter"`
+	IssuerSignature string    `json:"issuerSignature,omitempty"`
+	Algorithm       string    `json:"algorithm"`
+	KeyBits         *int      `json:"keyBits"`
+	Curve           *string   `json:"curve"`
+	NotBefore       time.Time `json:"notBefore"`
+	NotAfter        time.Time `json:"notAfter"`
 }
 
 // InspectCertificates parses a bounded certificate-only input. It returns no
@@ -90,9 +91,10 @@ func InspectCertificates(input io.Reader) ([]CertificateMetadata, error) {
 
 func certificateMetadata(cert *x509.Certificate) CertificateMetadata {
 	facts := CertificateMetadata{
-		Algorithm: cert.PublicKeyAlgorithm.String(),
-		NotBefore: cert.NotBefore.UTC(),
-		NotAfter:  cert.NotAfter.UTC(),
+		Algorithm:       cert.PublicKeyAlgorithm.String(),
+		IssuerSignature: issuerSignature(cert.SignatureAlgorithm),
+		NotBefore:       cert.NotBefore.UTC(),
+		NotAfter:        cert.NotAfter.UTC(),
 	}
 	switch key := cert.PublicKey.(type) {
 	case *rsa.PublicKey:
@@ -103,4 +105,26 @@ func certificateMetadata(cert *x509.Certificate) CertificateMetadata {
 		facts.KeyBits, facts.Curve = &bits, &curve
 	}
 	return facts
+}
+
+// Only enum names from crypto/x509 may cross the parser boundary. An
+// unrecognized signature stays absent, as it was in older reports.
+func issuerSignature(algorithm x509.SignatureAlgorithm) string {
+	if algorithm <= x509.UnknownSignatureAlgorithm || algorithm > x509.PureEd25519 {
+		return ""
+	}
+	return algorithm.String()
+}
+
+// ValidIssuerSignature rejects arbitrary strings from a parser subprocess.
+func ValidIssuerSignature(name string) bool {
+	if name == "" {
+		return true
+	}
+	for algorithm := x509.UnknownSignatureAlgorithm + 1; algorithm <= x509.PureEd25519; algorithm++ {
+		if name == issuerSignature(algorithm) {
+			return true
+		}
+	}
+	return false
 }

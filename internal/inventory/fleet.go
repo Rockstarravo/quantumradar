@@ -472,6 +472,8 @@ type AssetScope struct {
 	SelectorHandles []string `json:"selectorHandles"`
 	Detectors       []string `json:"detectors"`
 	FreshnessHours  int      `json:"freshnessHours"`
+	ScanHours       int      `json:"scanHours,omitempty"`
+	DailyUTC        string   `json:"dailyUTC,omitempty"`
 	Origin          string   `json:"origin"`
 }
 
@@ -561,7 +563,7 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 // assetScopes adds each asset's active scopes, reading one more than the
 // bound to tell whether any were left out.
 func (s *Store) assetScopes(ctx context.Context, tx pgx.Tx, ids []string, byID map[string]*Asset) error {
-	rows, err := tx.Query(ctx, `SELECT asset_id::text, scope_id::text, revision, selector_handles, detectors, freshness_hours, origin
+	rows, err := tx.Query(ctx, `SELECT asset_id::text, scope_id::text, revision, selector_handles, detectors, freshness_hours, scan_hours, daily_utc, origin
 		FROM (SELECT *, row_number() OVER (PARTITION BY asset_id ORDER BY scope_id) AS n
 		      FROM expected_scope WHERE active AND asset_id = ANY($1::uuid[])) s
 		WHERE n <= $2 ORDER BY asset_id, scope_id`, ids, MaxAssetChildren+1)
@@ -572,7 +574,7 @@ func (s *Store) assetScopes(ctx context.Context, tx pgx.Tx, ids []string, byID m
 	for rows.Next() {
 		var assetID string
 		var sc AssetScope
-		if err := rows.Scan(&assetID, &sc.ScopeID, &sc.Revision, &sc.SelectorHandles, &sc.Detectors, &sc.FreshnessHours, &sc.Origin); err != nil {
+		if err := rows.Scan(&assetID, &sc.ScopeID, &sc.Revision, &sc.SelectorHandles, &sc.Detectors, &sc.FreshnessHours, &sc.ScanHours, &sc.DailyUTC, &sc.Origin); err != nil {
 			return err
 		}
 		a := byID[assetID]

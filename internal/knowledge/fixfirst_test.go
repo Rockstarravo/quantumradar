@@ -1,6 +1,7 @@
 package knowledge_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -171,6 +172,20 @@ func TestTLSVersionAloneNamesWhatIsMissing(t *testing.T) {
 		got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr(v)})
 		if got.Exposure != na || !slices.Equal(got.MissingFacts, []string{"key_exchange", "authentication"}) {
 			t.Errorf("%s: %s missing %v", v, got.Exposure, got.MissingFacts)
+		}
+	}
+}
+
+func TestOpenSSHAESNamesMatchWireAliases(t *testing.T) {
+	r := baseline(t)
+	for _, cipher := range []string{"aes128-gcm", "aes256-gcm"} {
+		for _, bits := range []*int64{nil, ptr64(128), ptr64(256), ptr64(255)} {
+			e := knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr(cipher + ":openssh.com"), KeyBits: bits}
+			want := r.Lookup(e)
+			e.Algorithm = ptr(cipher + "@openssh.com")
+			if got := r.Lookup(e); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s with %v: got %+v, want %+v", cipher, bits, got, want)
+			}
 		}
 	}
 }

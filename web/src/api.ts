@@ -234,6 +234,8 @@ export interface AssetScope {
   selectorHandles: string[];
   detectors: string[];
   freshnessHours: number;
+  scanHours?: number;
+  dailyUTC?: string;
   origin: string;
 }
 
@@ -254,6 +256,8 @@ export interface ScopeInput {
   selectorHandles: string[];
   detectors: string[];
   freshnessHours: number;
+  scanHours?: number;
+  dailyUTC?: string;
 }
 
 export type CollectorState = "active" | "suspended" | "revoked";
@@ -438,6 +442,7 @@ export const api = {
   collectorSummary: () => getJSON<CollectorSummary>("/v1/collectors/summary"),
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
+  requestScan: (assetId: string, scopeId: string) => send<Ack>("POST", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}/scan`),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
   describeHost: (assetId: string, c: HostContext) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/context`, c),
   issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
