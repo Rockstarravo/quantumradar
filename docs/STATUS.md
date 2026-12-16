@@ -1884,3 +1884,5 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
 ## 2026-12-16 · Discovery and assessment corrections
 
 The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. Legacy zero still means no size. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.
+
+Projection distinguishes explicit signature and encryption uses within a source file. Repeated calls with the same purpose stay grouped. On upgrade the first complete scan may retire a previously unqualified call and create purpose-specific findings. Historical observations are unchanged.

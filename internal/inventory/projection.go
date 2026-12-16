@@ -173,7 +173,9 @@ func (s *Store) project(ctx context.Context, lease *jobs.Lease) error {
 					WHEN a.kind IN ('config', 'source') THEN coalesce(o.algorithm, o.library)
 				END AS identity) x
 				CROSS JOIN LATERAL (SELECT
-					sha256(convert_to(jsonb_build_array('qr-finding-v1', o.detector, a.kind, a.stable_locator, o.evidence_type, x.identity)::text, 'UTF8')) AS fp,
+					sha256(convert_to(jsonb_build_array('qr-finding-v1', o.detector, a.kind, a.stable_locator,
+						CASE WHEN a.kind = 'source' AND o.purpose IN ('encryption', 'signature')
+							THEN o.evidence_type || ':' || o.purpose ELSE o.evidence_type END, x.identity)::text, 'UTF8')) AS fp,
 					sha256(convert_to(jsonb_build_array(o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version)::text, 'UTF8')) AS fd) h
 				WHERE o.scan_id = $1
 				ORDER BY h.fp, o.sequence DESC, o.item_ordinal DESC
