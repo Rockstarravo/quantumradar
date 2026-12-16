@@ -21,6 +21,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/identity/identitytest"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -51,6 +52,7 @@ func (c *skewClock) advance(d time.Duration) {
 type env struct {
 	clock     *skewClock
 	store     *inventory.Store
+	pool      *pgxpool.Pool
 	pki       *identitytest.PKI
 	enroll    *httptest.Server
 	collector *httptest.Server
@@ -91,7 +93,7 @@ func newEnvWithLimits(t *testing.T, limitsFor func(now func() time.Time) httpapi
 	if err := store.PutScope(ctx, admin, assetID, scopeID, inventory.ScopeInput{Revision: 1, SelectorHandles: []string{"root"}, Detectors: []string{"x509"}, FreshnessHours: 24, Origin: "manual"}); err != nil {
 		t.Fatal(err)
 	}
-	return &env{clock: clock, store: store, pki: pki, enroll: enroll, collector: collector}
+	return &env{clock: clock, store: store, pool: pool, pki: pki, enroll: enroll, collector: collector}
 }
 
 func (e *env) client(certs ...tls.Certificate) *http.Client {

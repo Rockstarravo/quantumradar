@@ -18,8 +18,7 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./helpers";
+import { api, expect, expectAccessible, test } from "./helpers";
 import { stateDir } from "../state";
 
 const run = promisify(execFile);
@@ -67,29 +66,6 @@ class Relay {
   get url() {
     return `https://localhost:${this.port}`;
   }
-}
-
-// api calls the console's API from the signed-in page, as the console
-// itself does: same origin, session cookie and CSRF token.
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  const result = await page.evaluate(
-    async ({ method, path, body }) => {
-      const csrf = document.cookie
-        .split(";")
-        .map((c) => c.trim().split("="))
-        .find(([name]) => name === "__Host-qr_csrf")?.[1];
-      const resp = await fetch(path, {
-        method,
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrf ?? "" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      return { status: resp.status, text: await resp.text() };
-    },
-    { method, path, body },
-  );
-  if (result.status >= 300) throw new Error(`${method} ${path}: ${result.status} ${result.text}`);
-  return JSON.parse(result.text) as T;
 }
 
 test.describe.configure({ mode: "serial" });

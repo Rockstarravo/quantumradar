@@ -3,7 +3,8 @@ name: 6 · End to end
 # Starts the whole quickstart with `docker compose up`, then drives the
 # console in desktop Chromium, light and dark, through the real Keycloak: the
 # first administrator's sign-in, the demo findings, the Add a host wizard,
-# a deep-link sign-in, a collector walked through its health states, and axe's WCAG 2.2 AA checks on every page, failing
+# a deep-link sign-in, a collector walked through its health states, the
+# reviewed golden answers (internal/golden) from a scanned fixture commit, and axe's WCAG 2.2 AA checks on every page, failing
 # on any CSP violation. Then installs the collector on the runner with
 # deploy/collector/install.sh under real systemd, checks that its first
 # run reaches the server, then checks, upgrades and removes it. The server
@@ -61,7 +62,11 @@ jobs:
           if ! node -e 'require("@playwright/test").chromium.launch().then(browser => browser.close())'; then
             npx playwright install-deps chromium
           fi
-      - name: Console in the browser (sign-in, findings, wizard, collector health, axe, CSP)
+      # The golden test scans a fixture commit with the offline scanner
+      # image, as an operator would, with no network.
+      - name: Build the offline scanner image
+        run: docker compose --profile source build scanner
+      - name: Console in the browser (sign-in, findings, wizard, collector health, golden answers, axe, CSP)
         working-directory: e2e
         # Results, which can hold an enrollment authorization, stay in
         # RUNNER_TEMP and are never uploaded. The collector-health test runs
@@ -75,6 +80,7 @@ jobs:
           docker rm "$cid"
           QR_E2E_CA="$RUNNER_TEMP/ca.pem" QR_E2E_ADMIN_PASSWORD_FILE="$RUNNER_TEMP/admin" QR_E2E_STATE="$RUNNER_TEMP/e2e" \
             QR_E2E_COLLECTOR="$RUNNER_TEMP/collector" QR_E2E_SHOTS="$RUNNER_TEMP/collector-states" \
+            QR_E2E_SCANNER_IMAGE=quantumradar-scanner:local \
             npx playwright test
           rm -rf "$RUNNER_TEMP/admin" "$RUNNER_TEMP/e2e"
       - name: Screenshots of each collector state

@@ -17,3 +17,7 @@
 /internal/identity/       @Rockstarravo
 /internal/discovery/sandbox/ @Rockstarravo
 /deploy/collector/        @Rockstarravo
+
+# Reviewed expected answers: a change to an expected value needs the
+# owner's review (fix-first F8).
+/internal/golden/         @Rockstarravo
