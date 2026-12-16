@@ -2097,12 +2097,14 @@ group("live views", () => {
     expect(q().get("assetId")).toBe(host);
     expect(q().has("state")).toBe(false);
     expect(screen.getByText("web-01", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View host findings" }).getAttribute("href")).toBe(`#/findings?assetId=${host}`);
     expect(screen.getByRole("link", { name: "Show all hosts" }).getAttribute("href")).toBe("#/scan");
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "expired" } });
     expect(window.location.hash).toBe(`#/scan?assetId=${host}&state=expired`);
     // The browser announces the new address on its own schedule.
     await vi.waitFor(() => expect(q().get("state")).toBe("expired"));
     await tick(0);
+    expect(screen.queryByRole("link", { name: "View host findings" })).toBeNull();
     expect(screen.getByText("No scans match. Show all scans to see the rest.")).toBeTruthy();
   });
 

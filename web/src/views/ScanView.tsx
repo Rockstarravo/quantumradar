@@ -141,6 +141,7 @@ function ScanList({ query }: { query: string }) {
       )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
+        !(assetId && !state && pager.page === 1 && load.value.items.length === 0) &&
         (load.value.items.length === 0 && pager.page === 1 ? (
           <p className="muted">
             {state || assetId
