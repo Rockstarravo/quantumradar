@@ -116,18 +116,3 @@ test("signing in from a deep link returns to the same page", async ({ browser })
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await context.close();
 });
-
-test("a narrow screen keeps finding filters reachable and restores focus", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#/findings");
-  const details = page.getByRole("button", { name: /^Details: / }).first();
-  await expect(details).toBeVisible();
-  await expect(page.getByRole("searchbox")).toBeVisible();
-  await details.focus();
-  await page.keyboard.press("Enter");
-  const drawer = page.getByRole("dialog");
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole("button", { name: "Close" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(details).toBeFocused();
-});

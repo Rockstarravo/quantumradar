@@ -49,7 +49,7 @@ func ValidSchedule(hours, freshness int, daily string) bool {
 	switch hours {
 	case 0:
 		return daily == ""
-	case 1, 6, 12, 24:
+	case 1, 6, 12, 24, 168:
 		if freshness != hours+(hours+3)/4 {
 			return false
 		}

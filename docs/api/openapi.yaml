@@ -2030,7 +2030,7 @@ components:
           maxItems: 100
         scanHours:
           type: integer
-          enum: [0, 1, 6, 12, 24]
+          enum: [0, 1, 6, 12, 24, 168]
           description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
         dailyUTC:
           type: string
@@ -2382,7 +2382,7 @@ components:
             pattern: ^[A-Za-z0-9_.:-]+$
         scanHours:
           type: integer
-          enum: [0, 1, 6, 12, 24]
+          enum: [0, 1, 6, 12, 24, 168]
           description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
         dailyUTC:
           type: string

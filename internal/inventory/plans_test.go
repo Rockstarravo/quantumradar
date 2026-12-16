@@ -220,3 +220,20 @@ func TestMissedSlotsCatchUpOnce(t *testing.T) {
 		t.Fatalf("expected the next anchored slot after catch-up, got %s", got)
 	}
 }
+
+func TestWeeklyHostPlan(t *testing.T) {
+	f := setup(t)
+	collector, _ := f.enroll(t, hostAsset)
+	_, err := f.pool.Exec(context.Background(), `UPDATE expected_scope SET scan_hours = 168, freshness_hours = 210
+		WHERE asset_id = $1 AND scope_id = $2`, hostAsset, scopeID)
+	must(t, err)
+	start, err := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore)
+	must(t, err)
+	f.clock.advance(time.Minute)
+	f.scan(t, collector, scanSpec{})
+	next, err := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore)
+	must(t, err)
+	if want := start.Add(7 * 24 * time.Hour); !next.Equal(want) {
+		t.Fatalf("weekly scan due %s, want %s", next, want)
+	}
+}

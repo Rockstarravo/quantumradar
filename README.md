@@ -28,7 +28,7 @@ To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantum
 
 ### Scan schedules
 
-In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12 and 24 hours give freshness limits of 2, 8, 15 and 30 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. Partial and failed scans do not postpone a due scan.
+In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12, 24 and 168 hours (weekly) give freshness limits of 2, 8, 15, 30 and 210 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. Partial and failed scans do not postpone a due scan.
 
 **Scan now** queues a request for an assigned collector. The collector checks for due work on its existing timer (15 minutes by default). Offline hosts wait until they reconnect. Requests coalesce until a complete full scan is sealed. An extra scan preserves fixed slots. Existing legacy scopes retain their rolling schedule until you select a frequency. Keep the check-in interval shorter than the scan interval.
 
