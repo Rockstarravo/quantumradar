@@ -1881,6 +1881,24 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
 - **Tests**: console unit tests for the list, cards, filter, sort, drawer (including unknown codes, resistant wording and filtered advice), the Fleet form (revision, bounds, refusal) and every wording helper. The browser test against the real worker now waits for a ranked finding and checks the drawer's Priority section.
 - **Results**: console 86 tests pass; coverage 97.9% statements, 91.79% branches; typecheck, oxlint, Prettier and the production build pass.
 
+## Fix-first PR 1: CI (F1 fuzz on main, F2 daily vulnerability watch)
+
+Owner's list of 2026-12-14; grouping into four PRs per the owner's coding principle of 2026-12-15.
+
+- **F1. Fuzz failure on main after #60** (CI push run on 8bf8d47, job "2 · Test · Fuzz"):
+  - `FuzzDecoders` found a scan start with `"revision":0` that `DecodeScanStart` accepts. The fuzz check required revision ≥ 1.
+  - **Old behavior**: the published contract says a scan start's revision is 0 to 100000000 (OpenAPI `ScanStart.revision`, `minimum: 0`). Scope writes accept 0 too, and the database allows it (`revision >= 0`). The decoder followed the contract; the fuzz check did not.
+  - **Fix**: the check now uses the contract's bounds (0 to 100000000). The decoder is unchanged. The crashing input is kept as the regression seed `testdata/fuzz/FuzzDecoders/scan-start-revision-0`; it fails on the old check and passes on the new one.
+  - **For the owner**: whether revision 0 should exist at all is a contract question. Forbidding it would change the wire contract for scopes, plans and scan starts together, so it is not done here.
+- **F2. Daily vulnerability watch red since Dec 12**:
+  - Cause: only the "Dependency vulnerabilities and licenses" job, in its tools scan (`scripts/ci/osv.sh --tools`). Old pinned dependencies of the build tools had 45 advisories; what ships was clean.
+  - **Fix, by upgrade**: gitleaks's module (brotli, klauspost/compress, rardecode, xz, x/crypto, x/sys, x/text, with mholt/archives 0.1.5 for the new rardecode API), x/net in `tools`, otel, x/crypto and x/net in `tools/osv`, x/net in `tools/goreleaser`. Each tool still builds; gitleaks still scans this repository with no leaks.
+  - **Fix, by recorded exception** (no installable fix exists): each entry in an `osv-scanner.toml` beside its lock file, with the reason, and expiring on 2027-03-16 so the scan fails again then and the entry is reviewed.
+    - `github.com/blakesmith/ar` (GO-2026-6905, GO-2026-7043): no fixed version. The defect is in `Reader.Read`; GoReleaser reaches the module only through nfpm, which writes .deb files, and `.goreleaser.yaml` builds none.
+    - Semgrep's `mcp` (5 advisories) and `wcmatch` (1): semgrep 1.189.0, the newest, pins `mcp==1.29.0` and `wcmatch~=8.3`. The mcp advisories are in its HTTP transports and OAuth, which `semgrep --test` and `semgrep scan` do not start. The wcmatch one is slow matching of crafted file names; only this repository's own paths are matched, under a job time limit.
+  - The workflow itself is unchanged.
+- **Tests run**: the regression seed fails before and passes after; `go test -race -shuffle=on -count=3 ./internal/contracts`; every fuzz target for 10 s, and `FuzzDecoders` for 30 s; `go mod tidy -diff` for every tool module; gofmt, go vet, golangci-lint. OSV-Scanner against the OSV offline database (api.osv.dev is not reachable from this environment): tools scan 45 advisories and exit 1 before, "No issues found" and exit 0 after; shipped scan clean.
+
 ## Fix-first PR 2: purpose, key sizes and TLS wording (F3 to F6)
 
 Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-15. Each defect was reproduced on main (36351c1) before the fix.

@@ -1,0 +1,19 @@
+# OSV-Scanner reads this file for tools/goreleaser/go.mod. GoReleaser is a
+# build tool here, never shipped.
+#
+# github.com/blakesmith/ar has no fixed version. Both advisories are one
+# defect: Reader.Next accepts a negative member size and Reader.Read then
+# panics (Go report GO-2026-6905 names Reader.Read). GoReleaser reaches this
+# module only through nfpm, which writes .deb packages; it does not read ar
+# archives, and .goreleaser.yaml has no nfpms section, so no .deb is built.
+# Each entry expires: on that date the scan fails again and the exception is
+# looked at afresh. Recorded in docs/STATUS.md (PR 1, F2).
+[[IgnoredVulns]]
+id = "GO-2026-6905"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "No fix exists. Reader.Read is not reached: nfpm only writes .deb files and .goreleaser.yaml builds none."
+
+[[IgnoredVulns]]
+id = "GO-2026-7043"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "Same defect as GO-2026-6905 (alias GHSA-8r27-mm5g-38ww). No fix exists; the vulnerable reader is not reached."
