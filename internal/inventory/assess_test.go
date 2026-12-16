@@ -517,7 +517,7 @@ func TestCorruptStoredAssessmentIsAnError(t *testing.T) {
 	}
 }
 
-func TestStaleWorkerCannotClearOrReactivate(t *testing.T) {
+func TestStaleBatchPausesAndRestartReassesses(t *testing.T) {
 	f := queryFixture(t)
 	ctx := context.Background()
 	rules := baseline(t)
@@ -527,19 +527,17 @@ func TestStaleWorkerCannotClearOrReactivate(t *testing.T) {
 	if changed, err := f.store.StartAssessment(ctx, rules); err != nil || changed {
 		t.Fatalf("restart: %v, %v", changed, err)
 	}
+	f.rankAll(t)
 	_, err := f.pool.Exec(ctx, `UPDATE assessment_basis SET ruleset_digest = 'sha256:' || repeat('a', 64)`)
 	must(t, err)
 	if n, err := f.store.AssessPending(ctx, rules, 3); n != 0 || !errors.Is(err, inventory.ErrInactiveBasis) {
 		t.Fatalf("stale batch: %d, %v", n, err)
 	}
-	if changed, err := f.store.StartAssessment(ctx, rules); changed || !errors.Is(err, inventory.ErrInactiveBasis) {
-		t.Fatalf("stale restart: %v, %v", changed, err)
+	if changed, err := f.store.StartAssessment(ctx, rules); !changed || err != nil {
+		t.Fatalf("digest change: %v, %v", changed, err)
 	}
 	if n := f.marked(t, ""); n != 12 {
-		t.Fatalf("stale worker left %d pending", n)
-	}
-	if _, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil {
-		t.Fatal(err)
+		t.Fatalf("restart left %d pending", n)
 	}
 	if n := f.rankAll(t); n != 12 {
 		t.Fatalf("active worker ranked %d", n)

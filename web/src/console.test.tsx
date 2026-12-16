@@ -1079,6 +1079,7 @@ group("fleet", () => {
     expect((screen.getByRole("checkbox", { name: /^Certificates/ }) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Installed crypto packages/ }));
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
+    replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 4 }] }], nextCursor: null });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({
@@ -1086,6 +1087,10 @@ group("fleet", () => {
       url: `/v1/assets/${assetA}/scopes/${scopeS}`,
       body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg-installed"], freshnessHours: 24 },
     });
+
+    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 4/)).toBeTruthy());
+    expect(screen.queryByText(/The scope changed/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(false);
 
     // A stale draft must not acquire another operator's revision.
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = json(409, { code: "scope_revision_stale", requestId: "req-5" });
@@ -1096,7 +1101,7 @@ group("fleet", () => {
     await waitFor(() => expect(screen.getByText(/etc → x509 · revision 7/)).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(writes().at(-1)?.body).toMatchObject({ revision: 4 });
+    expect(writes().at(-1)?.body).toMatchObject({ revision: 5 });
     fireEvent.click(screen.getByRole("button", { name: "Discard draft and reload scope" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(writes().at(-1)?.body).toMatchObject({ revision: 8, detectors: ["x509"] }));
