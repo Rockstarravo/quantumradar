@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -513,5 +514,34 @@ func TestCorruptStoredAssessmentIsAnError(t *testing.T) {
 	}
 	if _, err := f.pool.Exec(ctx, `UPDATE finding_assessment SET assessment = '[]'`); err == nil {
 		t.Fatal("the database accepted an assessment that is not an object")
+	}
+}
+
+func TestStaleWorkerCannotClearOrReactivate(t *testing.T) {
+	f := queryFixture(t)
+	ctx := context.Background()
+	rules := baseline(t)
+	if changed, err := f.store.StartAssessment(ctx, rules); err != nil || !changed {
+		t.Fatalf("bootstrap: %v, %v", changed, err)
+	}
+	if changed, err := f.store.StartAssessment(ctx, rules); err != nil || changed {
+		t.Fatalf("restart: %v, %v", changed, err)
+	}
+	_, err := f.pool.Exec(ctx, `UPDATE assessment_basis SET ruleset_digest = 'sha256:' || repeat('a', 64)`)
+	must(t, err)
+	if n, err := f.store.AssessPending(ctx, rules, 3); n != 0 || !errors.Is(err, inventory.ErrInactiveBasis) {
+		t.Fatalf("stale batch: %d, %v", n, err)
+	}
+	if changed, err := f.store.StartAssessment(ctx, rules); changed || !errors.Is(err, inventory.ErrInactiveBasis) {
+		t.Fatalf("stale restart: %v, %v", changed, err)
+	}
+	if n := f.marked(t, ""); n != 12 {
+		t.Fatalf("stale worker left %d pending", n)
+	}
+	if _, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.rankAll(t); n != 12 {
+		t.Fatalf("active worker ranked %d", n)
 	}
 }

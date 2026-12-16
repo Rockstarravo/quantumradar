@@ -87,10 +87,23 @@ func sameContext(a, b HostContext) bool {
 	return sameYears && a.Sensitivity == b.Sensitivity && a.Exposure == b.Exposure && a.Criticality == b.Criticality
 }
 
+// ErrInactiveBasis prevents an incompatible worker from writing stale decisions.
+var ErrInactiveBasis = errors.New("worker rules or policy differ from the active assessment basis")
+
+// StartAssessment initializes an empty installation or joins the active
+// generation. A bundled upgrade can supersede only a reviewed predecessor.
+func (s *Store) StartAssessment(ctx context.Context, rules *knowledge.Ruleset) (bool, error) {
+	return s.refreshBasis(ctx, rules, true)
+}
+
 // RefreshAssessmentBasis records the rules and policy findings are ranked
 // by. When they differ from the stored ones, every finding is marked for
 // ranking again. It reports whether they differed.
 func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Ruleset) (changed bool, err error) {
+	return s.refreshBasis(ctx, rules, false)
+}
+
+func (s *Store) refreshBasis(ctx context.Context, rules *knowledge.Ruleset, startup bool) (changed bool, err error) {
 	digest, version := rules.Digest(), rankingPolicy.Version()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// One worker at a time decides; the others then see the new basis.
@@ -105,6 +118,9 @@ func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Rul
 		if err == nil && storedDigest == digest && storedVersion == version {
 			return nil
 		}
+		if startup && err == nil && !bundledUpgrade(storedDigest, storedVersion, digest, version) {
+			return ErrInactiveBasis
+		}
 		changed = true
 		if _, err := tx.Exec(ctx, `UPDATE finding SET needs_assessment = true WHERE NOT needs_assessment`); err != nil {
 			return err
@@ -115,6 +131,33 @@ func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Rul
 		return err
 	})
 	return changed, err
+}
+
+// Explicit transitions keep an older binary from treating a restart as
+// authorization to roll back. Update this pair with each bundled release.
+func bundledUpgrade(from, oldPolicy, to, newPolicy string) bool {
+	const previous = "sha256:e120752a412b8aea53c1d35fde9f5071fbd8cbb4824e291c9856ded3081615a9"
+	const current = "sha256:803f25ff53e1dc7c0669b5e47ec00005790a3d552dc351e46fbc49254b5e2587"
+	return from == previous && to == current && oldPolicy == "1" && newPolicy == "1"
+}
+
+// checkBasis holds a shared lock through commit. Activation takes the
+// exclusive lock first, before either operation locks any findings.
+func checkBasis(ctx context.Context, tx pgx.Tx, rules *knowledge.Ruleset) error {
+	if _, err := tx.Exec(ctx, `LOCK TABLE assessment_basis IN SHARE MODE`); err != nil {
+		return err
+	}
+	var matches bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+		SELECT 1 FROM assessment_basis WHERE ruleset_digest <> $1 OR policy_version <> $2
+	)`, rules.Digest(), rankingPolicy.Version()).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return ErrInactiveBasis
+	}
+	return nil
 }
 
 // pending is one finding waiting to be ranked, with the facts to rank it by.
@@ -139,6 +182,9 @@ func (s *Store) AssessPending(ctx context.Context, rules *knowledge.Ruleset, lim
 	now := s.now()
 	ranked := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkBasis(ctx, tx, rules); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint,
 				h.context_sensitivity, h.context_confidentiality_years, h.context_exposure, h.context_criticality, h.context_revision,
 				a.kind,

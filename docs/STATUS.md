@@ -1779,6 +1779,10 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - each lookup names its ruleset.
 - **Standing direction** (owner, 2026-12-14): Claude may apply its own recommendations without waiting for the owner, whether or not the owner is present. Each is recorded here so the owner can review or reverse it. This does not cover approving or merging pull requests, which stay with the owner.
 
+## 2026-12-16 · Worker compatibility
+
+R6. Updated workers take a shared lock on the active assessment basis through batch commit and reject incompatible digests or policies. Startup permits initialization, the current basis and the reviewed 2026.12.1 to 2026.12.2 transition only. Stop all pre-guard worker binaries before switching, since those binaries cannot enforce the guard. Review allowed transitions with each future rules release. This does not implement signed activation or authorized rollback.
+
 ## M4 piece 3a: priorities in the database and the API
 
 - **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.
