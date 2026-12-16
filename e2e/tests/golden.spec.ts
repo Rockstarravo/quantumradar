@@ -230,24 +230,26 @@ test("the reviewed golden answers survive the scanner, collector, worker, API an
     }
     expect(failures).toEqual([]);
 
-    // The drawer shows the same rule, priority and key size. Cases whose
-    // algorithm another fixture case shares (RSA's three uses) are
-    // checked through the API above only.
-    const byAlgorithm = new Map<string, Case[]>();
-    for (const c of cases) byAlgorithm.set(c.evidence.algorithm!, [...(byAlgorithm.get(c.evidence.algorithm!) ?? []), c]);
-    for (const [algorithm, [c, ...others]] of byAlgorithm) {
-      if (others.length > 0) continue;
-      await page.goto(`/#/findings?assetId=${asset}&algorithm=${encodeURIComponent(algorithm)}`);
-      await page.reload();
-      await expect(page.locator("td .priority")).toHaveText(c!.expect.tier.replace(/^./, (l) => l.toUpperCase()));
-      await page.getByRole("button", { name: /^Details: / }).click();
+    // The drawer shows the same rule, priority and key size for every
+    // fixture case. The row is the one for the case's algorithm at its
+    // line: a Go file's import of the same package is a separate finding.
+    for (const c of cases) {
+      // A full load, so no request of the previous page is cut off.
+      await page.goto("about:blank");
+      await page.goto(`/#/findings?assetId=${asset}&algorithm=${encodeURIComponent(c.evidence.algorithm!)}`);
+      const row = page
+        .getByRole("row")
+        .filter({ has: page.locator('td[data-label="Details"]', { hasText: new RegExp(`· line ${c.fixture!.line}$`) }) });
+      await expect(row, c.id).toHaveCount(1);
+      await expect(row.locator(".priority"), c.id).toHaveText(c.expect.tier.replace(/^./, (l) => l.toUpperCase()));
+      await row.getByRole("button", { name: /^Details: / }).click();
       const drawer = page.getByRole("dialog");
-      await expect(drawer.getByText(new RegExp(`^Ranked by rule ${c!.expect.ruleId} in rules `))).toBeVisible();
-      if (c!.expect.keyBits !== null) {
-        const size = `${c!.expect.keyBits} bits${c!.expect.keyBitsFromName ? ", as the algorithm's name states" : ""}`;
-        await expect(drawer.getByText(size, { exact: true })).toBeVisible();
+      await expect(drawer.getByText(new RegExp(`^Ranked by rule ${c.expect.ruleId} in rules `)), c.id).toBeVisible();
+      if (c.expect.keyBits !== null) {
+        const size = `${c.expect.keyBits} bits${c.expect.keyBitsFromName ? ", as the algorithm's name states" : ""}`;
+        await expect(drawer.getByText(size, { exact: true }), c.id).toBeVisible();
       } else {
-        await expect(drawer.getByText("Key size assessed")).toHaveCount(0);
+        await expect(drawer.getByText("Key size assessed"), c.id).toHaveCount(0);
       }
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
