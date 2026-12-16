@@ -63,11 +63,16 @@ export interface Assessment {
   citations: string[];
   recommendations: Recommendation[];
   deadlines: Deadline[];
+  // keyBits is the key size assessed; keyBitsFromName when the
+  // algorithm's name stated it (aes128-ctr).
+  keyBits?: number;
+  keyBitsFromName: boolean;
   context: HostContext;
   ruleId: string;
   rulesetVersion: string;
   rulesetDigest: string;
   policyVersion: string;
+  purposeTableVersion: string;
   contextRevision: number;
 }
 

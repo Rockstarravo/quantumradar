@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 1,
-  "releaseVersion": "2026.12.1",
-  "releasedAt": "2026-12-13T18:00:00Z",
+  "schemaVersion": 2,
+  "releaseVersion": "2026.12.2",
+  "releasedAt": "2026-12-16T00:00:00Z",
   "aliases": [
     {
       "kind": "algorithm",
@@ -101,42 +101,50 @@
     {
       "kind": "algorithm",
       "name": "AES-128",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 128
     },
     {
       "kind": "algorithm",
       "name": "AES-192",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 192
     },
     {
       "kind": "algorithm",
       "name": "AES-256",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 256
     },
     {
       "kind": "algorithm",
       "name": "aes128-ctr",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 128
     },
     {
       "kind": "algorithm",
       "name": "aes192-ctr",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 192
     },
     {
       "kind": "algorithm",
       "name": "aes256-ctr",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 256
     },
     {
       "kind": "algorithm",
       "name": "aes128-gcm:openssh.com",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 128
     },
     {
       "kind": "algorithm",
       "name": "aes256-gcm:openssh.com",
-      "canonical": "AES"
+      "canonical": "AES",
+      "keyBits": 256
     },
     {
       "kind": "algorithm",
@@ -332,6 +340,16 @@
       "kind": "library",
       "name": "ssl",
       "canonical": "Python-ssl"
+    }
+  ],
+  "keySizes": [
+    {
+      "algorithm": "AES",
+      "bits": [
+        128,
+        192,
+        256
+      ]
     }
   ],
   "rules": [
@@ -1479,10 +1497,10 @@
       ]
     },
     {
-      "id": "aes-below-256",
+      "id": "aes-128-192",
       "algorithm": "AES",
       "keyBits": {
-        "atLeast": 1,
+        "atLeast": 128,
         "below": 256
       },
       "exposure": "resistant",
@@ -1510,7 +1528,7 @@
       ]
     },
     {
-      "id": "aes",
+      "id": "aes-256",
       "algorithm": "AES",
       "exposure": "resistant",
       "classical": "acceptable",
@@ -1525,6 +1543,31 @@
       "citations": [
         "https://csrc.nist.gov/pubs/ir/8547/final",
         "https://csrc.nist.gov/pubs/fips/197/final"
+      ],
+      "keyBits": {
+        "atLeast": 256,
+        "below": 257
+      }
+    },
+    {
+      "id": "aes-size-unknown",
+      "algorithm": "AES",
+      "exposure": "resistant",
+      "classical": "acceptable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "symmetric_no_transition"
+      ],
+      "citations": [
+        "https://csrc.nist.gov/pubs/ir/8547/final",
+        "https://csrc.nist.gov/pubs/fips/197/final"
+      ],
+      "missingFacts": [
+        "keyBits"
       ]
     },
     {
@@ -1901,6 +1944,10 @@
             "TLSv1.2"
           ]
         }
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
       ]
     },
     {
@@ -1927,6 +1974,10 @@
             "TLSv1.2"
           ]
         }
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
       ]
     },
     {
@@ -1944,6 +1995,10 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
       ]
     },
     {
@@ -1961,6 +2016,10 @@
       ],
       "citations": [
         "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
       ]
     },
     {

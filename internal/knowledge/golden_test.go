@@ -34,7 +34,7 @@ const (
 var goldenAlgorithms = map[string]golden{
 	"0":                                  {"x509-unknown-key", unk, cunk},
 	"3DES":                               {"3des", na, dep},
-	"AES":                                {"aes", res, ok},
+	"AES":                                {"aes-size-unknown", res, ok},
 	"ChaCha20-Poly1305":                  {"chacha20-poly1305", res, ok},
 	"DSA":                                {"dsa-size-unknown", vuln, dep},
 	"EC":                                 {"ec-size-unknown", vuln, cunk},
@@ -52,11 +52,11 @@ var goldenAlgorithms = map[string]golden{
 	"TLSv1.1":                            {"tlsv1-1", na, dep},
 	"TLSv1.2":                            {"tlsv1-2", na, ok},
 	"TLSv1.3":                            {"tlsv1-3", na, ok},
-	"aes128-ctr":                         {"aes", res, ok},
-	"aes128-gcm:openssh.com":             {"aes", res, ok},
-	"aes192-ctr":                         {"aes", res, ok},
-	"aes256-ctr":                         {"aes", res, ok},
-	"aes256-gcm:openssh.com":             {"aes", res, ok},
+	"aes128-ctr":                         {"aes-128-192", res, ok},
+	"aes128-gcm:openssh.com":             {"aes-128-192", res, ok},
+	"aes192-ctr":                         {"aes-128-192", res, ok},
+	"aes256-ctr":                         {"aes-256", res, ok},
+	"aes256-gcm:openssh.com":             {"aes-256", res, ok},
 	"chacha20-poly1305:openssh.com":      {"chacha20-poly1305", res, ok},
 	"curve25519-sha256":                  {"x25519", vuln, ok},
 	"diffie-hellman-group14-sha256":      {"dh-modp-2048", vuln, ok},
@@ -142,10 +142,14 @@ func TestKeySizeBands(t *testing.T) {
 		{"ECDSA", 224, "ecdsa-224-and-up", vuln, ok},
 		{"EC", 223, "ec-below-224", vuln, dep},
 		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
-		{"AES", 128, "aes-below-256", res, ok},
-		{"AES", 255, "aes-below-256", res, ok},
-		{"AES", 256, "aes", res, ok},
-		{"AES", 0, "aes", res, ok},
+		// AES has only 128, 192 and 256 bits (FIPS 197); any other size is
+		// refused as unknown, never rated (owner's review, F5).
+		{"AES", 128, "aes-128-192", res, ok},
+		{"AES", 192, "aes-128-192", res, ok},
+		{"AES", 255, "", unk, cunk},
+		{"AES", 256, "aes-256", res, ok},
+		{"AES", 64, "", unk, cunk},
+		{"AES", 0, "", unk, cunk},
 	}
 	for _, c := range cases {
 		got := r.Lookup(knowledge.Evidence{ArtifactKind: "certificate", Algorithm: &c.algorithm, KeyBits: &c.bits})

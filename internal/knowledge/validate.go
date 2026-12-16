@@ -67,10 +67,55 @@ func (r *Ruleset) index(doc document) error {
 			return strings.Compare(a.ID, b.ID)
 		})
 	}
+	if err := r.indexKeySizes(doc.KeySizes); err != nil {
+		return err
+	}
 	if err := r.indexAliases(doc.Aliases); err != nil {
 		return err
 	}
 	return r.checkRecommendations()
+}
+
+// maxKeySizeLists bounds the keySizes list; each names at most 8 sizes.
+const (
+	maxKeySizeLists = 64
+	maxKeySizesEach = 8
+)
+
+// indexKeySizes checks each algorithm's list of sizes: a canonical
+// algorithm some rule covers, listed once, with 1 to 8 increasing sizes.
+func (r *Ruleset) indexKeySizes(lists []KeySizes) error {
+	r.keySizes = map[string][]int64{}
+	if len(lists) > maxKeySizeLists {
+		return invalid("keySizes: at most %d entries", maxKeySizeLists)
+	}
+	for i, k := range lists {
+		_, covered := r.bySubject[subjectKey(KindAlgorithm, k.Algorithm)]
+		switch {
+		case !covered:
+			return invalid("keySizes %d: names an algorithm no rule uses", i)
+		case r.keySizes[k.Algorithm] != nil:
+			return invalid("keySizes %d: the algorithm is listed twice", i)
+		case len(k.Bits) == 0 || len(k.Bits) > maxKeySizesEach:
+			return invalid("keySizes %d: 1 to %d sizes", i, maxKeySizesEach)
+		}
+		sizes := make([]int64, 0, len(k.Bits))
+		for j, b := range k.Bits {
+			if b < 1 || b > maxKeyBits || (j > 0 && b <= k.Bits[j-1]) {
+				return invalid("keySizes %d: sizes are 1 to 65536 bits, increasing", i)
+			}
+			sizes = append(sizes, int64(b))
+		}
+		r.keySizes[k.Algorithm] = sizes
+	}
+	return nil
+}
+
+// sizeAllowed reports whether bits is a size of the canonical algorithm;
+// an algorithm with no list takes any size.
+func (r *Ruleset) sizeAllowed(canonical string, bits int64) bool {
+	sizes, listed := r.keySizes[canonical]
+	return !listed || slices.Contains(sizes, bits)
 }
 
 func (r *Ruleset) indexAliases(aliases []Alias) error {
@@ -98,11 +143,18 @@ func (r *Ruleset) indexAliases(aliases []Alias) error {
 			return invalid("alias %d: points at another alias; chains and cycles are not allowed", i)
 		case subjects[fold(a.Canonical)] != a.Canonical:
 			return invalid("alias %d: points at a name no rule uses", i)
+		case a.KeyBits != nil && (a.Kind != KindAlgorithm || *a.KeyBits < 1 || *a.KeyBits > maxKeyBits ||
+			!r.sizeAllowed(a.Canonical, int64(*a.KeyBits))):
+			return invalid("alias %d: a key size is for an algorithm, and one of its sizes", i)
 		}
 		seen[subjectKey(a.Kind, fold(a.Name))] = true
 	}
+	r.aliasBits = map[string]int64{}
 	for _, a := range aliases {
 		r.canonical[a.Kind][fold(a.Name)] = a.Canonical
+		if a.KeyBits != nil {
+			r.aliasBits[fold(a.Name)] = int64(*a.KeyBits)
+		}
 	}
 	return nil
 }

@@ -31,13 +31,20 @@ type Assessment struct {
 	// shown, never used to rank: the same facts give the same priority on
 	// any day.
 	Deadlines []Deadline `json:"deadlines"`
+	// KeyBits is the key size assessed: the evidence's own, or the one its
+	// algorithm's name states (KeyBitsFromName). Absent when unknown or
+	// refused.
+	KeyBits         *int64 `json:"keyBits,omitempty"`
+	KeyBitsFromName bool   `json:"keyBitsFromName"`
 	// Context is the host context used, with defaults filled in.
-	Context         HostContext `json:"context"`
-	RuleID          string      `json:"ruleId"`
-	RulesetVersion  string      `json:"rulesetVersion"`
-	RulesetDigest   string      `json:"rulesetDigest"`
-	PolicyVersion   string      `json:"policyVersion"`
-	ContextRevision int64       `json:"contextRevision"`
+	Context        HostContext `json:"context"`
+	RuleID         string      `json:"ruleId"`
+	RulesetVersion string      `json:"rulesetVersion"`
+	RulesetDigest  string      `json:"rulesetDigest"`
+	PolicyVersion  string      `json:"policyVersion"`
+	// PurposeTableVersion names the conversion of the evidence's purpose.
+	PurposeTableVersion string `json:"purposeTableVersion"`
+	ContextRevision     int64  `json:"contextRevision"`
 }
 
 // Assess ranks the rules' answer for one piece of evidence on a host with
@@ -74,12 +81,18 @@ func Assess(res knowledge.Result, policy Policy, ctx HostContext) (Assessment, e
 		AssumedFacts:    assumedFacts(rested, host, res.PurposesAssumed),
 		Citations:       orEmpty(res.Citations),
 		Recommendations: copyRecommendations(res.Recommendations),
-		Deadlines:       deadlinesFor(res, purposes),
+		Deadlines:       deadlinesFor(res),
 		Context:         host.ctx,
 		RuleID:          res.RuleID,
 		RulesetVersion:  res.RulesetVersion, RulesetDigest: res.RulesetDigest,
-		PolicyVersion:   policy.version,
-		ContextRevision: ctx.Revision,
+		PolicyVersion:       policy.version,
+		PurposeTableVersion: res.PurposeTableVersion,
+		KeyBitsFromName:     res.KeyBitsFromName,
+		ContextRevision:     ctx.Revision,
+	}
+	if res.KeyBits != nil {
+		bits := *res.KeyBits
+		a.KeyBits = &bits
 	}
 	a.Assumed = len(a.AssumedFacts) > 0
 	return a, nil

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 
 func TestRulesPrintsReleaseAndDigest(t *testing.T) {
 	code, out, errOut := runCmd("rules")
-	want := regexp.MustCompile(`^release  \d{4}\.\d{1,2}\.\d+ \(schema 1\), released \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n` +
+	want := regexp.MustCompile(`^release  \d{4}\.\d{1,2}\.\d+ \(schema ` + strconv.Itoa(knowledge.SchemaVersion) + `\), released \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n` +
 		`digest   sha256:[0-9a-f]{64}\ncontents \d+ rules, \d+ aliases\n$`)
 	if code != 0 || errOut != "" || !want.MatchString(out) {
 		t.Fatalf("%d %q %q", code, out, errOut)

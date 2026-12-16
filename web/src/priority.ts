@@ -23,6 +23,21 @@ export function priorityLabel(p: string): string {
   return priorities[p] ?? p;
 }
 
+// A protocol version alone is Low, but it says nothing of the keys the
+// protocol uses: its tooltip stays neutral.
+const versionOnlyHelp = "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.";
+
+// priorityHelpFor is the tooltip for one assessment's priority.
+export function priorityHelpFor(a: Assessment): string {
+  if (a.reasonCodes.includes("version_recorded_needs_verification")) return versionOnlyHelp;
+  return priorityHelp[a.priority] ?? a.priority;
+}
+
+// keySizeText says the key size assessed, and where it came from.
+export function keySizeText(bits: number, fromName: boolean): string {
+  return `${bits} bits${fromName ? ", as the algorithm's name states" : ""}`;
+}
+
 // What each priority asks of the reader, for tooltips and cards.
 export const priorityHelp: Record<string, string> = {
   high: "Move first: weak today, or open to a quantum computer where it matters most.",
@@ -82,6 +97,11 @@ const reasons: Record<string, string> = {
   quantum_vulnerable_other_use: "Vulnerable to a quantum computer, for a use that is not known.",
   not_quantum_vulnerable: "Not vulnerable to a quantum computer under current NIST standards.",
   not_enough_to_rank: "Not enough is known to rank it.",
+  version_recorded_needs_verification: "Version recorded. Key exchange and authentication still need verification.",
+  key_size_conflict: "The key size given differs from the size the algorithm's name states, so it is not rated.",
+  unsupported_key_size: "The key size is not one this algorithm has, so it is not rated.",
+  unrecognized_purpose: "The use reported is not one the rules know, so it is not rated.",
+  no_advice_for_purpose: "The rules hold no advice for this use; what the key is really used for is needed.",
   shor_factoring: "Shor's algorithm on a quantum computer breaks RSA.",
   shor_discrete_log: "Shor's algorithm on a quantum computer breaks discrete-logarithm and elliptic-curve keys.",
   transition_by_2035: "NIST plans to retire it by 2035 (IR 8547).",
@@ -126,6 +146,8 @@ const facts: Record<string, string> = {
   algorithm: "the algorithm",
   keyBits: "the key size",
   protocol_version: "the protocol version",
+  key_exchange: "the key exchange",
+  authentication: "the authentication",
 };
 
 export function factLabel(f: string): string {
@@ -166,11 +188,17 @@ export function relevantRecommendations(a: Assessment): Recommendation[] {
   return a.recommendations.filter((r) => any || !r.purpose || a.purposes.includes(r.purpose));
 }
 
+// ML-KEM establishes a key; it never encrypts the data itself.
+const kemNote = "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256.";
+
 export function recommendationText(r: Recommendation): string {
   const algs = r.algorithms.join(" or ") + (r.keyBits ? ` with keys of ${r.keyBits} bits or more` : "");
   const use = r.purpose ? ` for ${purposeLabel(r.purpose)}` : "";
   switch (r.code) {
     case "replace_with":
+      if (r.algorithms.includes("ML-KEM") && (r.purpose === "encryption" || r.purpose === "key_transport")) {
+        return `Move ${purposeLabel(r.purpose)} to key establishment with ${algs}. ${kemNote}`;
+      }
       return `Move${use} to ${algs}.`;
     case "prefer_for_long_term_secrecy":
       return `For data that must stay secret for years, prefer ${algs}${use}.`;

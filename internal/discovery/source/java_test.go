@@ -26,8 +26,8 @@ class Example {
 	want := []Evidence{
 		{Kind: "import", Library: "JCE", Line: 1, Test: true},
 		{Kind: "import", Library: "JCA", Line: 2, Test: true},
-		{Kind: "static_call", Algorithm: "AES", Line: 5, Test: true},
-		{Kind: "static_call", Algorithm: "RSA", Line: 9, Test: true},
+		{Kind: "static_call", Algorithm: "AES", Purpose: "encryption", Line: 5, Test: true},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "signature", Line: 9, Test: true},
 	}
 	if err != nil || !reflect.DeepEqual(facts, want) {
 		t.Fatalf("unexpected Java evidence: %+v, %v", facts, err)
@@ -61,5 +61,33 @@ func TestJavaLabeledSyntaxFixtures(t *testing.T) {
 	}
 	if len(expected) != 0 {
 		t.Fatalf("missing %d positive fixture calls", len(expected))
+	}
+}
+
+// F3: the Java parser reports the purpose each API shows: Cipher
+// encrypts, Signature signs, MessageDigest hashes, KeyPairGenerator shows
+// none. A reply with any other purpose, or an import with one, is refused.
+func TestJavaReplyPurposes(t *testing.T) {
+	data := []byte("a\nb\nc\nd\n")
+	facts, err := decodeJavaEvidence("A.java", data, []byte(
+		"import\tJCA\t-\t1\nstatic_call\tRSA\tencryption\t2\nstatic_call\tRSA\tsignature\t3\nstatic_call\tRSA\t-\t4\nstatic_call\tSHA-1\tdigest\t4\n"))
+	want := []Evidence{
+		{Kind: "import", Library: "JCA", Line: 1},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "encryption", Line: 2},
+		{Kind: "static_call", Algorithm: "RSA", Purpose: "signature", Line: 3},
+		{Kind: "static_call", Algorithm: "RSA", Line: 4},
+		{Kind: "static_call", Algorithm: "SHA-1", Purpose: "digest", Line: 4},
+	}
+	if err != nil || !reflect.DeepEqual(facts, want) {
+		t.Fatalf("got %+v, %v", facts, err)
+	}
+	for _, reply := range []string{
+		"static_call\tRSA\tkey_agreement\t1\n",
+		"import\tJCA\tsignature\t1\n",
+		"static_call\tRSA\t1\n",
+	} {
+		if facts, err := decodeJavaEvidence("A.java", data, []byte(reply)); facts != nil || err != ErrJavaSource {
+			t.Errorf("%q: %+v, %v", reply, facts, err)
+		}
 	}
 }

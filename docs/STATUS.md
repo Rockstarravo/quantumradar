@@ -1898,3 +1898,63 @@ Owner's list of 2026-12-14; grouping into four PRs per the owner's coding princi
     - Semgrep's `mcp` (5 advisories) and `wcmatch` (1): semgrep 1.189.0, the newest, pins `mcp==1.29.0` and `wcmatch~=8.3`. The mcp advisories are in its HTTP transports and OAuth, which `semgrep --test` and `semgrep scan` do not start. The wcmatch one is slow matching of crafted file names; only this repository's own paths are matched, under a job time limit.
   - The workflow itself is unchanged.
 - **Tests run**: the regression seed fails before and passes after; `go test -race -shuffle=on -count=3 ./internal/contracts`; every fuzz target for 10 s, and `FuzzDecoders` for 30 s; `go mod tidy -diff` for every tool module; gofmt, go vet, golangci-lint. OSV-Scanner against the OSV offline database (api.osv.dev is not reachable from this environment): tools scan 45 advisories and exit 1 before, "No issues found" and exit 0 after; shipped scan clean.
+
+## Fix-first PR 2: purpose, key sizes and TLS wording (F3 to F6)
+
+Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-15. Each defect was reproduced on main (36351c1) before the fix.
+
+- **F3. The purpose a call shows reaches the advice** (review R1):
+  - **Old**: the Go detector reported `rsa.EncryptOAEP` and `rsa.SignPSS` as bare "RSA" calls. Both were ranked as "purpose unknown" and shown all four kinds of advice.
+  - **New**: the Go, Java and Python detectors report the purpose each call shows:
+    - RSA-OAEP, `Cipher`, `AESGCM`: encryption;
+    - PSS, PKCS #1 v1.5, `Signature`, ECDSA and Ed25519 sign or verify: signature;
+    - `hashlib`, `MessageDigest`, `md5`/`sha1`: digest;
+    - key generation, `KeyPairGenerator` and every import: none, so purpose stays unknown.
+  - The purpose is stored on the observation, used at ranking and at reranking, and shown in the console.
+  - With an internal host and the key size unknown:
+    - EncryptOAEP is High at 10 and 5 years of secrecy, Medium at 4;
+    - SignPSS is Medium;
+    - each gets only its own advice;
+    - an import alone stays "purpose unknown" (Medium, all advice, purpose named as missing).
+  - The console describes ML-KEM as key establishment: "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256."
+- **F4. One versioned purpose table at the wire boundary** (R2):
+  - `knowledge.PurposeTableVersion` "1" converts the wire's purposes to the rules' purposes:
+    - `digest` becomes hashing;
+    - `key_establishment` is key transport for RSA (SP 800-56B) and key agreement otherwise;
+    - the rest map to themselves.
+  - Old collectors send the same words, so they keep working. A word outside the table is Unknown with `unrecognized_purpose`.
+  - The table's version is recorded on each assessment. It is part of the ranking basis, so a table change re-ranks every finding.
+  - **Old**: RSA with purpose `key_establishment` or `other` got an empty advice panel.
+  - **New**: every algorithm, wire purpose and key size gets advice, or a stated reason. A vulnerable or weak use with no advice for its purpose says `no_advice_for_purpose` and names the purpose as missing.
+- **F5. AES keeps its key size** (R3):
+  - Rules release 2026.12.2, schema 2:
+    - an alias may state its key size (aes128-ctr is 128);
+    - `keySizes` lists AES's only sizes, 128, 192 and 256 (FIPS 197).
+  - One shared path in `Lookup` serves host configuration, repository configuration and reranking from stored facts.
+  - **Old**:
+    - aes128-ctr lost its size (rule `aes`, no advice);
+    - AES-255 and AES-64 were rated acceptable;
+    - aes128-ctr with 256 bits passed silently.
+  - **New**:
+    - aes128-ctr is 128 bits, "as the algorithm's name states", with the long-term-secrecy advice;
+    - 64 and 255 are Unknown, `unsupported_key_size`;
+    - a name and a size that disagree are Unknown, `key_size_conflict`;
+    - an AES of unknown size names the key size as missing.
+  - The golden test that accepted AES-255 now expects Unknown.
+- **F6. A TLS version alone is not called safe** (R4):
+  - **Old**: TLSv1.2 and TLSv1.3 were Low with "Not vulnerable to a quantum computer". Every vulnerable, still-acceptable use showed the US federal 2030 and 2031 dates.
+  - **New**:
+    - Low, with the reason "Version recorded. Key exchange and authentication still need verification." and a neutral tooltip;
+    - the key exchange and the authentication are named as missing.
+    - The federal dates are no longer given: they bind only designated US federal systems, and no host can be designated yet.
+    - NIST's 2030 and 2035 dates remain. Deadlines still never change the tier.
+- **Decisions** (applied under the standing direction; for the owner to review):
+  1. **Detector versions stay at 1.** The removal gate works per detector version. Bumping would leave every old, purpose-less finding unremovable. At version 1, the next complete full scan retires them, and the new findings, keyed by purpose, replace them.
+  2. **`key_bits` stored with an assessment stays the evidence's own size**, not the one from the name. Reranking after evidence retention then sees the same facts, including a conflict. Side effect: a size known only from the name sorts as "size unknown" within its tier.
+  3. **Policy stays version 1.** Tiers are unchanged; only the reason for a protocol version alone is new. The rules digest changed, so every finding is ranked again.
+- **Flagged for the owner (leans toward an assumption)**:
+  - Java `Cipher` is reported as encryption, although a `Cipher` in wrap mode transports a key. Both are in the same key-exchange group of Policy v1, so the tier is the same; only the advice wording differs.
+  - Adding a "designated US federal system" fact to the host description would bring the federal dates back where they apply. That is a new host field, so it is not done here.
+- **Tests**:
+  - new: rules (purpose table, the advice-or-reason sweep, AES sizes, TLS missing facts); engine (the F3 acceptance at 10, 5 and 4 years, size from the name, TLS, no federal dates); detectors (Go, Java and Python purposes, wire mapping); PostgreSQL (ingest, worker, read model and reranking with no rescan); console (ML-KEM wording, neutral Low, key size row, new reasons).
+  - A probe on main printed each old behavior above; the same probe on this branch prints the new.

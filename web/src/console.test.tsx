@@ -667,8 +667,8 @@ group("console", () => {
     expect(d.getByText("NIST plans to retire it by 2035 (IR 8547).")).toBeTruthy();
     // Advice for the uses this finding has, not for every use of RSA.
     expect(d.getByText("Move for signatures to ML-DSA or SLH-DSA.")).toBeTruthy();
-    expect(d.getByText("Move for key transport to ML-KEM.")).toBeTruthy();
-    expect(d.queryByText("Move for encryption to ML-KEM.")).toBeNull();
+    expect(d.getByText(/^Move key transport to key establishment with ML-KEM\. ML-KEM sets up a shared key/)).toBeTruthy();
+    expect(d.queryByText(/^Move encryption to/)).toBeNull();
     expect(d.getByText("NIST deprecates it after 31 December 2030.")).toBeTruthy();
     expect(d.getByText("NIST disallows it after 31 December 2035.")).toBeTruthy();
     expect(d.getByText("US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
@@ -715,6 +715,62 @@ group("console", () => {
     expect(d.getByText(/host description revision 4\.$/)).toBeTruthy();
     expect(d.queryByText("Assumed")).toBeNull();
     expect(d.queryByText("Used for")).toBeNull();
+  });
+
+  // F6 and F5: a TLS version alone is Low with a neutral tooltip and says
+  // what still needs verifying; a key size the name states is shown as such.
+  it("never calls a TLS version alone safe, and shows a key size from the name", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    const tls = {
+      ...rsaAssessment,
+      priority: "low",
+      exposure: "not_applicable",
+      purposes: ["other"],
+      assumed: false,
+      assumedFacts: [],
+      reasonCodes: ["version_recorded_needs_verification", "protocol_version_informational"],
+      missingFacts: ["key_exchange", "authentication"],
+      recommendations: [],
+      deadlines: [],
+      ruleId: "tlsv1-3",
+    };
+    const aes = {
+      ...tls,
+      exposure: "resistant",
+      purposes: ["encryption"],
+      reasonCodes: ["not_quantum_vulnerable", "symmetric_no_transition"],
+      missingFacts: [],
+      recommendations: [{ code: "prefer_for_long_term_secrecy", algorithms: ["AES"], keyBits: 256 }],
+      keyBits: 128,
+      keyBitsFromName: true,
+      ruleId: "aes-128-192",
+    };
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(1, { assessment: tls, rankingPending: false }),
+        finding(2, { assessment: aes, rankingPending: false, fingerprint: "2".repeat(64) }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    const neutral = "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.";
+    expect(within(rows[1]!).getByText("Low").getAttribute("title")).toBe(neutral);
+    expect(within(rows[2]!).getByText("Low").getAttribute("title")).toBe("Not open to a quantum computer under current NIST standards.");
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    let d = within(screen.getByRole("dialog"));
+    expect(d.getByText("Version recorded. Key exchange and authentication still need verification.")).toBeTruthy();
+    expect(d.getByText("the key exchange")).toBeTruthy();
+    expect(d.getByText("the authentication")).toBeTruthy();
+    expect(d.queryByText("Not vulnerable to a quantum computer under current NIST standards.")).toBeNull();
+    expect(d.queryByText("Key size assessed")).toBeNull();
+    fireEvent.click(d.getByRole("button", { name: "Close" }));
+    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    d = within(screen.getByRole("dialog"));
+    expect(d.getByText("128 bits, as the algorithm's name states")).toBeTruthy();
   });
 
   it("says when a finding has not been ranked yet", async () => {

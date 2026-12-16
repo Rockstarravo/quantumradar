@@ -22,7 +22,7 @@ func toMLDSA() []any {
 // one field and expect exactly that refusal.
 func fixture() map[string]any {
 	return map[string]any{
-		"schemaVersion":  1,
+		"schemaVersion":  2,
 		"releaseVersion": "2026.12.0",
 		"releasedAt":     "2026-12-13T00:00:00Z",
 		"aliases": []any{
@@ -83,7 +83,7 @@ func TestFixtureLoads(t *testing.T) {
 
 func TestLoadRefuses(t *testing.T) {
 	cases := map[string]func(map[string]any){
-		"schema version":           func(d map[string]any) { d["schemaVersion"] = 2 },
+		"schema version":           func(d map[string]any) { d["schemaVersion"] = 1 },
 		"release version":          func(d map[string]any) { d["releaseVersion"] = "latest" },
 		"long release version":     func(d map[string]any) { d["releaseVersion"] = "2026.12." + strings.Repeat("1", 40) },
 		"release time not UTC":     func(d map[string]any) { d["releasedAt"] = "2026-12-13T00:00:00+01:00" },
@@ -105,6 +105,38 @@ func TestLoadRefuses(t *testing.T) {
 				list[i] = map[string]any{"kind": "algorithm", "name": fmt.Sprintf("x%d", i), "canonical": "RSA"}
 			}
 			d["aliases"] = list
+		},
+		"key sizes for an algorithm no rule uses": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "AES", "bits": []any{128}}}
+		},
+		"key sizes listed twice": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{2048}}, map[string]any{"algorithm": "RSA", "bits": []any{4096}}}
+		},
+		"no key sizes": func(d map[string]any) { d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{}}} },
+		"key sizes decreasing": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{4096, 2048}}}
+		},
+		"key size zero": func(d map[string]any) { d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{0}}} },
+		"key size too large": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{70000}}}
+		},
+		"too many key sizes": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{1, 2, 3, 4, 5, 6, 7, 8, 9}}}
+		},
+		"too many key size lists": func(d map[string]any) {
+			list := make([]any, 65)
+			for i := range list {
+				list[i] = map[string]any{"algorithm": "RSA", "bits": []any{2048}}
+			}
+			d["keySizes"] = list
+		},
+		"alias key size zero": func(d map[string]any) { d["aliases"].([]any)[0].(map[string]any)["keyBits"] = 0 },
+		"alias key size not a size of the algorithm": func(d map[string]any) {
+			d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{2048, 4096}}}
+			d["aliases"].([]any)[0].(map[string]any)["keyBits"] = 3072
+		},
+		"library alias with a key size": func(d map[string]any) {
+			d["aliases"] = []any{map[string]any{"kind": "library", "name": "libssl", "canonical": "OpenSSL", "keyBits": 128}}
 		},
 		"bad id":                  func(d map[string]any) { ruleAt(d, 0)["id"] = "RSA Small" },
 		"duplicate id":            func(d map[string]any) { ruleAt(d, 1)["id"] = "rsa-small" },
@@ -189,13 +221,13 @@ func alias(kind, name, canonical string) map[string]any {
 func TestLoadRefusesUnstrictJSON(t *testing.T) {
 	good := encode(t, fixture())
 	cases := map[string][]byte{
-		"duplicate key": bytes.Replace(good, []byte(`{"aliases"`), []byte(`{"schemaVersion":1,"aliases"`), 1),
+		"duplicate key": bytes.Replace(good, []byte(`{"aliases"`), []byte(`{"schemaVersion":2,"aliases"`), 1),
 		"trailing data": append(slices.Clone(good), []byte(`{}`)...),
 		"not an object": []byte(`[]`),
 		"empty":         nil,
 		"too deep":      []byte(strings.Repeat("[", 40) + strings.Repeat("]", 40)),
 		"too large":     append(slices.Clone(good), bytes.Repeat([]byte(" "), MaxBytes)...),
-		"wrong type":    bytes.Replace(good, []byte(`"schemaVersion":1`), []byte(`"schemaVersion":"1"`), 1),
+		"wrong type":    bytes.Replace(good, []byte(`"schemaVersion":2`), []byte(`"schemaVersion":"2"`), 1),
 		"invalid UTF-8": bytes.Replace(good, []byte("rsaEncryption"), []byte("rsa\xffEncryption"), 1),
 		"null rules":    bytes.Replace(good, []byte(`"rules":[`), []byte(`"rules":null,"x":[`), 1),
 	}
@@ -354,5 +386,26 @@ func TestBandUpperBoundIsExclusive(t *testing.T) {
 		if got := r.Lookup(Evidence{Algorithm: &rsa, KeyBits: &bits}); got.RuleID != want {
 			t.Errorf("%d bits: %q", bits, got.RuleID)
 		}
+	}
+}
+
+// An alias that states its key size gives it, and listed sizes are the
+// only ones rated.
+func TestAliasKeySizesAndListedSizes(t *testing.T) {
+	d := fixture()
+	d["keySizes"] = []any{map[string]any{"algorithm": "RSA", "bits": []any{2048, 4096}}}
+	d["aliases"] = []any{map[string]any{"kind": "algorithm", "name": "rsa4096", "canonical": "RSA", "keyBits": 4096}}
+	r, err := Load(encode(t, d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "rsa4096"
+	got := r.Lookup(Evidence{Algorithm: &name})
+	if got.RuleID != "rsa-large" || got.KeyBits == nil || *got.KeyBits != 4096 || !got.KeyBitsFromName {
+		t.Fatalf("%+v", got)
+	}
+	rsa, odd := "RSA", int64(3072)
+	if got := r.Lookup(Evidence{Algorithm: &rsa, KeyBits: &odd}); got.RuleID != "" || got.ReasonCodes[0] != ReasonUnsupportedKeySize {
+		t.Fatalf("%+v", got)
 	}
 }

@@ -40,7 +40,12 @@ const (
 	ReasonVulnerableShortLived = "quantum_vulnerable_short_lived_secret"
 	ReasonVulnerableOtherUse   = "quantum_vulnerable_other_use"
 	ReasonNotVulnerable        = "not_quantum_vulnerable"
-	ReasonNotEnoughToRank      = "not_enough_to_rank"
+	// ReasonVersionOnly: a quantum computer does not change the rating of
+	// what was seen (a protocol version), but what it protects, the key
+	// exchange and the authentication, still needs verifying. It is never
+	// called safe.
+	ReasonVersionOnly     = "version_recorded_needs_verification"
+	ReasonNotEnoughToRank = "not_enough_to_rank"
 )
 
 // Purpose groups. Key exchange covers every purpose whose secrecy recorded
@@ -114,8 +119,10 @@ func PolicyV1() Policy {
 		// 7. Not vulnerable to a quantum computer.
 		{exposure: []knowledge.Exposure{knowledge.ExposureResistant},
 			tier: TierLow, reason: ReasonNotVulnerable},
+		// A protocol version alone: Low, and said plainly that the keys it
+		// uses still need verifying.
 		{exposure: []knowledge.Exposure{knowledge.ExposureNotApplicable}, classical: []knowledge.Classical{knowledge.ClassicalAcceptable},
-			tier: TierLow, reason: ReasonNotVulnerable},
+			tier: TierLow, reason: ReasonVersionOnly},
 		// 8. Anything else cannot be ranked. It is shown, never counted as safe.
 		{tier: TierUnknown, reason: ReasonNotEnoughToRank},
 	}}

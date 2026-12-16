@@ -176,8 +176,8 @@ func TestPolicyRows(t *testing.T) {
 			assessment.HostContext{}, assessment.TierMedium, assessment.ReasonVulnerableOtherUse, nil},
 		{"7 resistant, classical unknown", res{Exposure: knowledge.ExposureResistant, Classical: knowledge.ClassicalUnknown, Purposes: []string{"encryption"}},
 			assessment.HostContext{}, assessment.TierLow, assessment.ReasonNotVulnerable, nil},
-		{"7 not applicable and acceptable", res{Exposure: knowledge.ExposureNotApplicable, Classical: acc, Purposes: []string{"hashing"}},
-			assessment.HostContext{}, assessment.TierLow, assessment.ReasonNotVulnerable, nil},
+		{"7 not applicable and acceptable", res{Exposure: knowledge.ExposureNotApplicable, Classical: acc, Purposes: []string{"protocol"}},
+			assessment.HostContext{}, assessment.TierLow, assessment.ReasonVersionOnly, nil},
 		{"8 not applicable, classical unknown", res{Exposure: knowledge.ExposureNotApplicable, Classical: knowledge.ClassicalUnknown, Purposes: []string{"hashing"}},
 			assessment.HostContext{}, assessment.TierUnknown, assessment.ReasonNotEnoughToRank, nil},
 		{"8 unknown", res{Exposure: knowledge.ExposureUnknown, Classical: knowledge.ClassicalUnknown, Purposes: []string{"unknown"}, MissingFacts: []string{"usage"}},
@@ -329,17 +329,15 @@ func TestJSONHasNoNulls(t *testing.T) {
 func TestDeadlines(t *testing.T) {
 	type d = assessment.Deadline
 	nist := []d{{Code: "nist_deprecated_after", Date: "2030-12-31"}, {Code: "nist_disallowed_after", Date: "2035-12-31"}}
-	kx := d{Code: "us_federal_move_by", Purpose: "key_exchange", Date: "2030-12-31"}
-	sig := d{Code: "us_federal_move_by", Purpose: "signature", Date: "2031-12-31"}
 	for _, tc := range []struct {
 		name string
 		e    knowledge.Evidence
 		want []d
 	}{
-		{"RSA-2048 certificate signs and carries keys", evidence("certificate", "RSA", 2048, ""), append(slices.Clone(nist), kx, sig)},
-		{"X25519 exchanges keys", evidence("source", "X25519", 0, ""), append(slices.Clone(nist), kx)},
-		{"Ed25519 signs", evidence("source", "Ed25519", 0, ""), append(slices.Clone(nist), sig)},
-		{"RSA in source, purpose unknown", evidence("source", "RSA", 3072, ""), append(slices.Clone(nist), kx, sig)},
+		{"RSA-2048 certificate signs and carries keys", evidence("certificate", "RSA", 2048, ""), nist},
+		{"X25519 exchanges keys", evidence("source", "X25519", 0, ""), nist},
+		{"Ed25519 signs", evidence("source", "Ed25519", 0, ""), nist},
+		{"RSA in source, purpose unknown", evidence("source", "RSA", 3072, ""), nist},
 		{"RSA-1024 is already weak", evidence("certificate", "RSA", 1024, ""), []d{}},
 		{"RSA of unknown size is not known to be acceptable", evidence("certificate", "RSA", 0, ""), []d{}},
 		{"AES is not vulnerable", evidence("source", "AES", 128, ""), []d{}},
