@@ -13,10 +13,6 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Signed releases and reassessment | [Knowledge base](KNOWLEDGE_BASE.md) |
 | Deployment, acceptance and dependencies | [Operations and roadmap](OPERATIONS_AND_ROADMAP.md) |
 
-## 2026-12-16 · Release and browser safeguards
-
-C2–C6 first pass. Check tagged commit ancestry and successful main push CI and CodeQL before an environment gate for signing and image writes. Configure release reviewers and protected tags in repository settings. Use a narrow Chromium viewport for keyboard navigation. Run a separate weekly or manual synthetic ingestion and logical restore exercise. Its summary records the commit and timings. This is not a production disaster recovery test or a browser latency benchmark.
-
 ## Owner decisions
 
 | Decision | M0 recommendation | Dependency |
@@ -1724,6 +1720,12 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - Root cause: Fleet reopened the wizard from an effect whenever the link was `#/fleet/add`. Testing Library turns act off while it waits for an element, so on a slow runner the Cancel click could land before that effect ran; the effect then ran and reopened the wizard. A person clicking Cancel straight away could hit the same.
   - Fix: the wizard opens while rendering, only when the link changes to `#/fleet/add`, so nothing runs late.
   - A new test renders outside act and clicks Cancel the moment the wizard appears: it fails on the old code every time, and passes now. The existing test also checks that following the link again reopens the wizard.
+
+## 2026-12-16 · Release and browser safeguards
+
+C2–C6 first pass. Check tagged commit ancestry and successful main push CI and CodeQL before an environment gate for signing and image writes. Configure release reviewers and protected tags in repository settings. Use a narrow Chromium viewport for keyboard navigation. Run a separate weekly or manual synthetic ingestion and logical restore exercise. Its summary records the commit and timings. This is not a production disaster recovery test or a browser latency benchmark.
+
+The Chromium job now tries the installed libraries before requesting extra system packages. A Microsoft package index returned 403 during the unrelated browser dependency setup in CI run 49701351397.
 
 ## M4 piece 2: the assessment engine (`internal/assessment`)
 
