@@ -143,7 +143,9 @@ func TestKeySizeBands(t *testing.T) {
 		{"EC", 223, "ec-below-224", vuln, dep},
 		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
 		{"AES", 128, "aes-below-256", res, ok},
-		{"AES", 255, "aes-below-256", res, ok},
+		{"AES", 64, "", unk, cunk},
+		{"AES", 192, "aes-below-256", res, ok},
+		{"AES", 255, "", unk, cunk},
 		{"AES", 256, "aes", res, ok},
 		{"AES", 0, "aes", res, ok},
 	}
