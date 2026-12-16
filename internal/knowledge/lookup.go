@@ -75,6 +75,17 @@ func (r *Ruleset) lookup(e Evidence) Result {
 		}
 		return unknown(ReasonUnrecognizedLibrary, "usage")
 	}
+	if kind == KindAlgorithm && canonical == "AES" {
+		size, valid := aesBits(fold(name), e.KeyBits)
+		if !valid {
+			return unknown("invalid_aes_key_size", "keyBits")
+		}
+		e.KeyBits = size
+	}
+	if value(e.Purpose) == "digest" {
+		hashing := "hashing"
+		e.Purpose = &hashing
+	}
 	for _, rule := range r.bySubject[subjectKey(kind, canonical)] {
 		if matches(rule, e) {
 			return answer(rule, kind, canonical, e)
@@ -124,6 +135,14 @@ func answer(rule Rule, kind, canonical string, e Evidence) Result {
 		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
 	}
 	res.Recommendations = recommendationsFor(rule.Recommendations, res.Purposes)
+	// Older callers describe RSA transport with the broader wire purpose.
+	// Keep the reported purpose and adapt only the copied recommendation.
+	if canonical == "RSA" && value(e.Purpose) == "key_establishment" && len(res.Recommendations) == 0 {
+		res.Recommendations = recommendationsFor(rule.Recommendations, []string{"key_transport"})
+		for i := range res.Recommendations {
+			res.Recommendations[i].Purpose = "key_establishment"
+		}
+	}
 	return res
 }
 
@@ -167,4 +186,26 @@ func unknown(reason, missing string) Result {
 	return Result{Exposure: ExposureUnknown, Classical: ClassicalUnknown,
 		Purposes: []string{"unknown"}, PurposesAssumed: true,
 		ReasonCodes: []string{reason}, MissingFacts: []string{missing}}
+}
+
+// aesBits handles both newly collected and retained configuration names.
+// A legacy zero conveys no size. Never overwrite contradictory evidence.
+func aesBits(alias string, bits *int64) (*int64, bool) {
+	var implied int64
+	switch alias {
+	case "aes-128", "aes128-ctr", "aes128-gcm:openssh.com":
+		implied = 128
+	case "aes-192", "aes192-ctr":
+		implied = 192
+	case "aes-256", "aes256-ctr", "aes256-gcm:openssh.com":
+		implied = 256
+	}
+	if bits == nil || *bits == 0 {
+		if implied == 0 {
+			return nil, true
+		}
+		return &implied, true
+	}
+	valid := *bits == 128 || *bits == 192 || *bits == 256
+	return bits, valid && (implied == 0 || implied == *bits)
 }

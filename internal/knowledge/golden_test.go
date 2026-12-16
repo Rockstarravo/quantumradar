@@ -52,9 +52,9 @@ var goldenAlgorithms = map[string]golden{
 	"TLSv1.1":                            {"tlsv1-1", na, dep},
 	"TLSv1.2":                            {"tlsv1-2", na, ok},
 	"TLSv1.3":                            {"tlsv1-3", na, ok},
-	"aes128-ctr":                         {"aes", res, ok},
-	"aes128-gcm:openssh.com":             {"aes", res, ok},
-	"aes192-ctr":                         {"aes", res, ok},
+	"aes128-ctr":                         {"aes-below-256", res, ok},
+	"aes128-gcm:openssh.com":             {"aes-below-256", res, ok},
+	"aes192-ctr":                         {"aes-below-256", res, ok},
 	"aes256-ctr":                         {"aes", res, ok},
 	"aes256-gcm:openssh.com":             {"aes", res, ok},
 	"chacha20-poly1305:openssh.com":      {"chacha20-poly1305", res, ok},
@@ -281,5 +281,29 @@ func TestLookupNamesItsRuleset(t *testing.T) {
 		if got.RulesetVersion != r.ReleaseVersion() || got.RulesetDigest != r.Digest() || got.RulesetVersion == "" {
 			t.Errorf("%+v", got)
 		}
+	}
+}
+
+func TestBoundedAESAndWirePurposes(t *testing.T) {
+	r := baseline(t)
+	for _, n := range []int64{64, 255, 256, 512} {
+		got := r.Lookup(knowledge.Evidence{Algorithm: ptr("aes128-ctr"), KeyBits: &n})
+		if got.Exposure != unk || !slices.Contains(got.ReasonCodes, "invalid_aes_key_size") {
+			t.Fatalf("aes128-ctr with %d bits: %+v", n, got)
+		}
+	}
+	for _, name := range []string{"AES-128", "AES-192", "aes128-gcm:openssh.com", "aes192-ctr"} {
+		got := r.Lookup(knowledge.Evidence{Algorithm: &name})
+		if len(got.Recommendations) != 1 || got.Recommendations[0].Code != "prefer_for_long_term_secrecy" {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+	got := r.Lookup(knowledge.Evidence{Algorithm: ptr("RSA"), Purpose: ptr("key_establishment")})
+	if len(got.Recommendations) != 1 || !slices.Equal(got.Recommendations[0].Algorithms, []string{"ML-KEM"}) {
+		t.Fatalf("RSA establishment: %+v", got)
+	}
+	got = r.Lookup(knowledge.Evidence{Algorithm: ptr("SHA-256"), Purpose: ptr("digest")})
+	if !slices.Equal(got.Purposes, []string{"hashing"}) || got.PurposesAssumed {
+		t.Fatalf("digest: %+v", got)
 	}
 }

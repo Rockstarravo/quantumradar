@@ -1880,3 +1880,7 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   5. **A host value the console does not offer stays selectable** in the form, so saving never changes it silently.
 - **Tests**: console unit tests for the list, cards, filter, sort, drawer (including unknown codes, resistant wording and filtered advice), the Fleet form (revision, bounds, refusal) and every wording helper. The browser test against the real worker now waits for a ranked finding and checks the drawer's Priority section.
 - **Results**: console 86 tests pass; coverage 97.9% statements, 91.79% branches; typecheck, oxlint, Prettier and the production build pass.
+
+## 2026-12-16 · Discovery and assessment corrections
+
+The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. Legacy zero still means no size. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.

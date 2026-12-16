@@ -15,6 +15,7 @@ var ErrGoSource = errors.New("could not parse Go source candidate")
 type Evidence struct {
 	Kind      string `json:"kind"`
 	Algorithm string `json:"algorithm,omitempty"`
+	Purpose   string `json:"purpose,omitempty"`
 	Library   string `json:"library,omitempty"`
 	Setting   string `json:"setting,omitempty"`
 	Value     string `json:"value,omitempty"`
@@ -51,9 +52,9 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 	}
 	test := strings.HasSuffix(name, "_test.go")
 	var evidence []Evidence
-	add := func(kind, algorithm string, pos token.Pos) {
+	add := func(kind, algorithm, purpose string, pos token.Pos) {
 		evidence = append(evidence, Evidence{
-			Kind: kind, Algorithm: algorithm, Line: files.PositionFor(pos, false).Line, Test: test,
+			Kind: kind, Algorithm: algorithm, Purpose: purpose, Line: files.PositionFor(pos, false).Line, Test: test,
 		})
 	}
 	imports := make(map[string]goCryptoAPI)
@@ -66,7 +67,7 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 		if !known {
 			continue
 		}
-		add("import", api.algorithm, item.Pos())
+		add("import", api.algorithm, "", item.Pos())
 		alias := path.Base(pkg)
 		if item.Name != nil {
 			alias = item.Name.Name
@@ -89,9 +90,22 @@ func InspectGoSource(name string, data []byte) ([]Evidence, error) {
 			return true
 		}
 		if api, exists := imports[alias.Name]; exists && api.calls[selector.Sel.Name] {
-			add("static_call", api.algorithm, call.Pos())
+			add("static_call", api.algorithm, goCallPurpose(selector.Sel.Name), call.Pos())
 		}
 		return true
 	})
 	return evidence, nil
+}
+
+// Only called for recognized package selectors. Generating a key alone
+// does not tell us what the caller will do with it.
+func goCallPurpose(name string) string {
+	switch name {
+	case "EncryptOAEP", "DecryptOAEP":
+		return "encryption"
+	case "Sign", "SignASN1", "SignPKCS1v15", "SignPSS", "Verify", "VerifyASN1", "VerifyPSS":
+		return "signature"
+	default:
+		return ""
+	}
 }

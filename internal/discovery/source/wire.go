@@ -125,6 +125,7 @@ func wireObservation(o Observation, at string) (contracts.Observation, bool) {
 		w.ArtifactKind, w.EvidenceType, w.Confidence = "source", "static_import", "medium"
 		w.Algorithm, w.Library = str(o.Algorithm), str(o.Library)
 	case "static_call":
+		w.Purpose = str(o.Purpose)
 		w.ArtifactKind, w.EvidenceType, w.Confidence = "source", "static_call", "high"
 		w.Algorithm, w.Library = str(o.Algorithm), str(o.Library)
 	case "manifest":
