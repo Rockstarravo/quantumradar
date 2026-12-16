@@ -1580,6 +1580,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Dependabot alerts watch GitHub's advisories on `main` as well.
   - The first version tag will be the first real release run.
 
+## 2026-12-16 · Decision and migration checks
+
+C1 and C5. Use a synthetic nginx configuration in the real managed collector test. Check the exact priority, rule and advice through the browser. Verify the existing assessment basis survives an upgrade from schema 7 and a repeated migration. These tests are part of the ordinary CI stages.
+
 ## M4 piece 0: the testing standard and its gates
 
 - **Go coverage gate** (`tools/covergate`, run by `scripts/ci/coverage-gate.sh`):
