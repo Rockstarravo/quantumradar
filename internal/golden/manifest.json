@@ -600,7 +600,8 @@
         "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -623,7 +624,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -638,7 +640,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -661,7 +664,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -678,7 +682,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -700,7 +705,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -719,7 +725,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -742,7 +749,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -967,7 +975,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1006,7 +1015,8 @@
             "code": "replace_with",
             "purpose": "key_establishment",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1027,7 +1037,8 @@
         "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1050,7 +1061,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1065,7 +1077,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -1088,7 +1101,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1105,7 +1119,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1127,7 +1142,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1146,7 +1162,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1173,7 +1190,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1189,7 +1207,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v1 (2026-12-13)",
-        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed"
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "undescribed",
       "evidence": {
@@ -1212,7 +1231,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1229,7 +1249,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1252,7 +1273,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1390,7 +1412,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1417,7 +1440,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
@@ -1432,7 +1456,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v1 (2026-12-13)"
+        "Owner's Policy v1 (2026-12-13)",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -1455,7 +1480,8 @@
           {
             "code": "replace_with",
             "algorithms": [
-              "ML-KEM"
+              "ML-KEM",
+              "ML-KEM-768+X25519"
             ]
           }
         ],
