@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"assetId\":\"11111111-1111-4111-8111-111111111111\",\"scopeId\":\"22222222-2222-4222-8222-222222222222\",\"revision\":0,\"contractVersion\":1,\"mode\":\"full\",\"source\":\"host\",\"commit\":null,\"startedAt\":\"0000-01-01T00:00:00Z\"}")
