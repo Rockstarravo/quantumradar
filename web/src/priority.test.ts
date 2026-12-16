@@ -25,7 +25,7 @@ describe("priority words", () => {
     }
     expect(priorityLabel("pending")).toBe("Not ranked yet");
     expect(classicalLabel("broken")).toBe("Broken today");
-    expect(exposureLabel("not_applicable")).toBe("A quantum computer does not change its strength");
+    expect(exposureLabel("not_applicable")).toBe("Quantum exposure does not apply to this observation");
   });
 
   it("writes deadlines as calendar dates, whatever the time zone", () => {
@@ -33,7 +33,7 @@ describe("priority words", () => {
     expect(longDate("2031-01-01")).toBe("1 January 2031");
     expect(longDate("2030-13-01")).toBe("1 13 2030");
     expect(longDate("31/12/2030")).toBe("31/12/2030");
-    expect(deadlineText("us_federal_move_by", undefined, "2030-12-31")).toBe("US federal systems must move it by 31 December 2030.");
+    expect(deadlineText("us_federal_move_by", undefined, "2030-12-31")).toBe("Designated US federal systems must move it by 31 December 2030.");
     expect(deadlineText("later", undefined, "2040-02-03")).toBe("later: 3 February 2040");
   });
 

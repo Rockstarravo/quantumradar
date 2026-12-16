@@ -473,6 +473,49 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Asset'
+  /v1/assets/{assetId}/scopes/{scopeId}/scan:
+    post:
+      operationId: requestScopeScan
+      summary: Queue a full scan for the next assigned collector poll
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      - name: scopeId
+        in: path
+        required: true
+        schema: *id001
   /v1/assets/{assetId}/scopes/{scopeId}:
     put:
       operationId: configureScope
@@ -1985,6 +2028,14 @@ components:
           type: array
           items: *id002
           maxItems: 100
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0
@@ -2329,6 +2380,14 @@ components:
             type: string
             maxLength: 96
             pattern: ^[A-Za-z0-9_.:-]+$
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0

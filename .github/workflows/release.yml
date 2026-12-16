@@ -31,7 +31,45 @@ env:
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
+  eligibility:
+    name: Verify candidate before signing or pushing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require successful main push workflows on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate=$(git rev-parse 'HEAD^{commit}')
+          git merge-base --is-ancestor "$candidate" refs/remotes/origin/main
+          for workflow in ci.yml codeql.yml; do
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+              -f event=push -f branch=main -f head_sha="$candidate" -f per_page=1 |
+              jq -e --arg sha "$candidate" --arg repo "$GITHUB_REPOSITORY" '
+                .workflow_runs[0] |
+                .head_sha == $sha and .head_branch == "main" and .head_repository.full_name == $repo and
+                .event == "push" and .status == "completed" and .conclusion == "success"'
+            echo "Verified $workflow on $candidate" >> "$GITHUB_STEP_SUMMARY"
+          done
+  approval:
+    name: Authorize release
+    needs: eligibility
+    environment: release
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "Approved candidate $GITHUB_SHA"
   binaries:
+    needs: approval
     name: Binaries, checksums, signature and attestations
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -87,6 +125,7 @@ jobs:
           retention-days: 7
 
   images:
+    needs: approval
     name: Image ${{ matrix.component }} (${{ matrix.arch }})
     strategy:
       matrix:

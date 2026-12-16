@@ -7,7 +7,8 @@ import { Drawer } from "../Drawer";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
-import { AddHost, freshnessChoices } from "./AddHost";
+import { AddHost } from "./AddHost";
+import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 import { Enrollment } from "./Enrollment";
 import { AttentionCount, NextStep } from "./HomeView";
 import { Confirm } from "../Confirm";
@@ -147,13 +148,34 @@ const kindText: Record<string, string> = { host: "Host", repository: "Repository
 // The schema allows only these two; Coverage counts "expected" assets too.
 const assetStatusText: Record<string, string> = { expected: "Expected", retired: "Retired" };
 
+function ScanNow({ assetId, scopeId }: { assetId: string; scopeId: string }) {
+  const [outcome, run] = useAction();
+  const request = () =>
+    run(async () => {
+      await api.requestScan(assetId, scopeId);
+      return "Scan queued for the next collector check-in. The default check-in interval is 15 minutes.";
+    });
+  return (
+    <div>
+      <button type="button" disabled={outcome.busy} onClick={request}>
+        Scan now
+      </button>
+      <OutcomeLine outcome={outcome} />
+    </div>
+  );
+}
+
 function ScopeList({ asset }: { asset: Asset }) {
+  const canQueue = asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0;
   if (asset.scopes.length === 0) return <span className="muted">none</span>;
   return (
     <ul className="plain">
       {asset.scopes.map((s) => (
         <li key={s.scopeId}>
-          {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} · every {s.freshnessHours} h
+          {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} ·{" "}
+          {s.dailyUTC ? `daily at ${s.dailyUTC} UTC` : s.scanHours ? `every ${s.scanHours} h` : "legacy schedule"} ·{" "}
+          {s.freshnessHours ? `stale after ${s.freshnessHours} h` : "no freshness limit"}
+          {canQueue && <ScanNow assetId={asset.id} scopeId={s.scopeId} />}
         </li>
       ))}
       {asset.scopesTruncated && <li className="muted">and more not shown</li>}
@@ -284,22 +306,24 @@ function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: ()
 // operator saved in between, the server refuses and the list reloads.
 function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
   const c = asset.context;
+  const [revision, setRevision] = useState(c.revision);
+  const changed = c.revision > revision;
   const [sensitivity, setSensitivity] = useState(c.sensitivity);
   const [exposure, setExposure] = useState(c.exposure);
   const [criticality, setCriticality] = useState(c.criticality);
   const [years, setYears] = useState(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
   const [tried, setTried] = useState(false);
-  const [outcome, run] = useAction();
+  const [outcome, run, clear] = useAction();
   const y = years.trim();
   const badYears = y !== "" && !(/^\d{1,3}$/.test(y) && Number(y) <= 200);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (badYears) return;
-    await run(async () =>
+    if (badYears || changed) return;
+    const accepted = await run(async () =>
       saved(
         await api.describeHost(asset.id, {
-          revision: c.revision + 1,
+          revision: revision + 1,
           sensitivity,
           confidentialityYears: y === "" ? null : Number(y),
           exposure,
@@ -307,6 +331,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
         }),
       ),
     );
+    if (accepted) setRevision(revision + 1);
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
   };
@@ -314,9 +339,28 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
     <section aria-labelledby="host-form-title">
       <h3 id="host-form-title">Describe for ranking</h3>
       <p className="muted">
-        Findings are ranked by what you say here. Anything left as not known uses the default: the internet can reach the host, and its data must stay
-        secret for 2 years. Findings that rest on a default are marked assumed.
+        When reachability or confidentiality is unknown, ranking assumes internet exposure and two years of secrecy. Affected findings show “assumed”.
       </p>
+      {changed && (
+        <div role="status">
+          <p>Another operator saved revision {c.revision}. Your draft is still below. Compare it with the saved values before editing again.</p>
+          <p>Saved values: {contextSummary(c)}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setRevision(c.revision);
+              setSensitivity(c.sensitivity);
+              setExposure(c.exposure);
+              setCriticality(c.criticality);
+              setYears(c.confidentialityYears === null ? "" : String(c.confidentialityYears));
+              setTried(false);
+              clear();
+            }}
+          >
+            Discard draft and load saved values
+          </button>
+        </div>
+      )}
       <form className="grid" onSubmit={submit} noValidate>
         <Choice
           label="Reachable from"
@@ -340,17 +384,17 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
           set={setSensitivity}
           choices={scaleChoices}
           text={scaleLabel}
-          hint="How sensitive is the data it handles?"
+          hint="Recorded for reference. Sensitivity does not affect priority under policy 1."
         />
         <Field
           label="Years the data must stay secret"
           value={years}
           onChange={setYears}
           invalid={tried && badYears}
-          hint="A whole number from 0 to 200. Leave empty if not known. 5 or more ranks its key exchange High."
+          hint="A whole number from 0 to 200. Leave empty if not known. At 5 years, vulnerable key exchange ranks High."
         />
         <div>
-          <button type="submit" disabled={outcome.busy}>
+          <button type="submit" disabled={outcome.busy || changed}>
             Save description
           </button>
         </div>
@@ -361,6 +405,7 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
         </p>
       )}
       <OutcomeLine outcome={outcome} />
+      {outcome.message && <a href={`#/findings?assetId=${asset.id}`}>Check updated priorities for this host</a>}
     </section>
   );
 }
@@ -410,23 +455,28 @@ const newScope = "new";
 function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
   const host = asset.kind === "host";
   const [target, setTarget] = useState(newScope);
+  const [baseRevision, setBaseRevision] = useState(0);
   const [newID, setNewID] = useState(() => crypto.randomUUID());
   const [handles, setHandles] = useState("");
   const [chosen, setChosen] = useState<string[]>(() => (host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []));
   const [typed, setTyped] = useState("");
+  const [schedule, setSchedule] = useState(defaultSchedule);
   const [freshness, setFreshness] = useState(24);
   const [tried, setTried] = useState(false);
   const [outcome, run, reset] = useAction();
   const current = asset.scopes.find((x) => x.scopeId === target);
 
+  const stale = target !== newScope && current?.revision !== baseRevision;
   const choose = (scopeId: string) => {
     setTarget(scopeId);
     setTried(false);
     reset();
     const s = asset.scopes.find((x) => x.scopeId === scopeId);
+    setBaseRevision(s?.revision ?? 0);
     setHandles(s ? s.selectorHandles.join(", ") : "");
     setChosen(s ? s.detectors : host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []);
     setTyped(s ? s.detectors.join(", ") : "");
+    setSchedule(s ? { scanHours: s.scanHours ?? 0, dailyUTC: s.dailyUTC ?? "", freshnessHours: s.freshnessHours } : defaultSchedule);
     setFreshness(s ? s.freshnessHours : 24);
   };
 
@@ -439,20 +489,19 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   // Detectors this console does not describe stay listed, so a revision
   // never drops them silently.
   const extra = chosen.filter((id) => !hostDetectors.some((x) => x.id === id));
-  const choices = freshnessChoices.some((c) => c.hours === freshness)
-    ? freshnessChoices
-    : [...freshnessChoices, { hours: freshness, label: `Every ${freshness} hours` }];
+  const choices = [...new Set([6, 12, 24, 168, freshness])];
   const toggle = (id: string, on: boolean) => setChosen((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (bad.handles || bad.detectors) return;
+    if (stale || bad.handles || bad.detectors) return;
     const scopeId = current ? current.scopeId : newID;
     const revision = current ? current.revision + 1 : 1;
-    const ok = await run(async () =>
-      saved(await api.reviseScope(asset.id, scopeId, { revision, selectorHandles: h, detectors: d, freshnessHours: freshness })),
-    );
+    const timing = host ? scheduleFields(schedule) : { freshnessHours: freshness };
+    const input = { revision, selectorHandles: h, detectors: d, ...timing };
+    const ok = await run(async () => saved(await api.reviseScope(asset.id, scopeId, input)));
+    if (ok && current) setBaseRevision(revision);
     // A refusal may mean another operator saved first: reload to show it.
     onChanged();
     if (ok && !current) {
@@ -506,18 +555,30 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
       ) : (
         <Field label="Detectors" value={typed} onChange={setTyped} invalid={tried && bad.detectors} hint="Separated by commas." />
       )}
-      <label>
-        <span>Scan</span>
-        <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
-          {choices.map((c) => (
-            <option key={c.hours} value={c.hours}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {host ? (
+        <Schedule value={schedule} onChange={setSchedule} legacy={current?.scanHours ? undefined : current?.freshnessHours} />
+      ) : (
+        <label>
+          <span>Stale after</span>
+          <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
+            {choices.map((hours) => (
+              <option key={hours} value={hours}>
+                {hours} hours
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div>
-        <button type="submit" disabled={outcome.busy}>
+        {stale && (
+          <p>
+            The scope changed. Review the latest settings before editing again.{" "}
+            <button type="button" onClick={() => choose(current ? target : newScope)}>
+              Discard draft and reload scope
+            </button>
+          </p>
+        )}
+        <button type="submit" disabled={outcome.busy || stale}>
           {current ? "Save changes" : "Add scope"}
         </button>
       </div>

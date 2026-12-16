@@ -55,7 +55,12 @@ jobs:
         working-directory: e2e
         run: |
           npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
+          # Hosted images generally have the Chromium libraries already.
+          # Avoid a system-wide package index refresh when they do.
+          npx playwright install chromium
+          if ! node -e 'require("@playwright/test").chromium.launch().then(browser => browser.close())'; then
+            npx playwright install-deps chromium
+          fi
       - name: Console in the browser (sign-in, findings, wizard, collector health, axe, CSP)
         working-directory: e2e
         # Results, which can hold an enrollment authorization, stay in

@@ -125,3 +125,27 @@ func TestSchemaVersionsReadsWithoutMigrating(t *testing.T) {
 		t.Fatalf("latest: %d %v", current, err)
 	}
 }
+
+func TestUpgradeKeepsAssessmentBasis(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.Empty(t)
+	if _, err := postgres.MigrateTo(ctx, pool, 7); err != nil {
+		t.Fatal(err)
+	}
+	const digest = "sha256:e120752a412b8aea53c1d35fde9f5071fbd8cbb4824e291c9856ded3081615a9"
+	if _, err := pool.Exec(ctx, `INSERT INTO assessment_basis (ruleset_digest, policy_version) VALUES ($1, '1')`, digest); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if v, err := postgres.Migrate(ctx, pool); err != nil || v < 9 {
+			t.Fatalf("upgrade: %d, %v", v, err)
+		}
+		var got, policy string
+		if err := pool.QueryRow(ctx, `SELECT ruleset_digest, policy_version FROM assessment_basis`).Scan(&got, &policy); err != nil {
+			t.Fatal(err)
+		}
+		if got != digest || policy != "1" {
+			t.Fatalf("lost assessment basis: %s, %s", got, policy)
+		}
+	}
+}

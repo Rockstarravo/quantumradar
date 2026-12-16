@@ -1,6 +1,9 @@
 package knowledge
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Evidence is what an assessment looks up: one observation's facts.
 // Algorithm, library and purpose are as the wire carries them; a nil or
@@ -112,7 +115,13 @@ func (r *Ruleset) lookup(e Evidence) Result {
 	if name == "" {
 		return unknown(ReasonNoSubject, "algorithm")
 	}
-	canonical, ok := r.canonical[kind][fold(name)]
+	key := fold(name)
+	canonical, ok := r.canonical[kind][key]
+	// OpenSSH spells the collector's AES wire aliases with @ instead of :.
+	if !ok && kind == KindAlgorithm && (key == "aes128-gcm@openssh.com" || key == "aes256-gcm@openssh.com") {
+		name = strings.Replace(key, "@", ":", 1)
+		canonical, ok = r.canonical[kind][name]
+	}
 	if !ok {
 		if kind == KindAlgorithm {
 			return unknown(ReasonUnrecognizedAlgorithm, "algorithm")
