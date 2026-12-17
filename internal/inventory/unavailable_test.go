@@ -99,7 +99,7 @@ func TestLostDatabaseIsNeverReportedAsAnAnswer(t *testing.T) {
 		"BeginLogin":   func() error { return f.store.BeginLogin(ctx, hash, "verifier") },
 		"ConsumeLogin": func() error { _, err := f.store.ConsumeLogin(ctx, hash); return err },
 		"CreateSession": func() error {
-			_, err := f.store.CreateSession(ctx, admin, hash, hash, "subject", "administrator")
+			_, err := f.store.CreateSession(ctx, admin, hash, hash, "subject", "administrator", "")
 			return err
 		},
 		"LookupSession": func() error { _, err := f.store.LookupSession(ctx, hash, true); return err },

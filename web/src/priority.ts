@@ -33,6 +33,36 @@ export function priorityHelpFor(a: Assessment): string {
   return priorityHelp[a.priority] ?? a.priority;
 }
 
+// The ranking policy's own reasons, one per assessment, listed first.
+const policyReasons = new Set([
+  "weak_today",
+  "recorded_traffic_decryptable_later",
+  "forgeable_on_critical_internet_host",
+  "quantum_vulnerable_signature",
+  "quantum_vulnerable_short_lived_secret",
+  "quantum_vulnerable_other_use",
+  "not_quantum_vulnerable",
+  "version_recorded_needs_verification",
+  "not_enough_to_rank",
+]);
+
+// What a source does to an algorithm it rates weak today.
+const weakVerbs: Record<string, string> = { deprecated: "deprecates it", disallowed: "disallows it", broken: "rates it broken" };
+
+// priorityReason says why this assessment has its priority, from the
+// ranking policy's reason for it, so it never offers two reasons where one
+// applies. authority names the source that set the headline rating, if any.
+// Without a policy reason it falls back to what the priority means.
+export function priorityReason(a: Assessment, authority: string): string {
+  const code = a.reasonCodes.find((r) => policyReasons.has(r));
+  if (!code) return priorityHelp[a.priority] ?? a.priority;
+  if (code === "version_recorded_needs_verification") return versionOnlyHelp;
+  const label = priorityLabel(a.priority);
+  const verb = weakVerbs[a.classical];
+  if (code === "weak_today" && verb) return `${label}: ${authority || "a source"} ${verb} today.`;
+  return `${label}: ${reasonText(code)}`;
+}
+
 // keySizeText says the key size assessed, and where it came from.
 export function keySizeText(bits: number, fromName: boolean): string {
   return `${bits} bits${fromName ? ", as the algorithm's name states" : ""}`;

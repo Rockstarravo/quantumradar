@@ -62,7 +62,7 @@ type InstallSettings struct {
 type SessionService interface {
 	BeginLogin(ctx context.Context, stateHash []byte, codeVerifier string) error
 	ConsumeLogin(ctx context.Context, stateHash []byte) (string, error)
-	CreateSession(ctx context.Context, p inventory.Principal, tokenHash, csrfHash []byte, subject, role string) (time.Time, error)
+	CreateSession(ctx context.Context, p inventory.Principal, tokenHash, csrfHash []byte, subject, role, name string) (time.Time, error)
 	LookupSession(ctx context.Context, tokenHash []byte, touch bool) (inventory.Session, error)
 	EndSession(ctx context.Context, p inventory.Principal, tokenHash []byte) (bool, error)
 }
@@ -180,7 +180,7 @@ func (a *operatorAPI) callback(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	session, csrf := oidc.NewSecret(), oidc.NewSecret()
-	if _, err := a.sessions.CreateSession(ctx, principal(p), hashSecret(session), hashSecret(csrf), p.Subject, p.Role.String()); err != nil {
+	if _, err := a.sessions.CreateSession(ctx, principal(p), hashSecret(session), hashSecret(csrf), p.Subject, p.Role.String(), p.Name); err != nil {
 		a.fail(w, r, id, err)
 		return
 	}
@@ -288,7 +288,7 @@ func (a *operatorAPI) sessionPrincipal(w http.ResponseWriter, r *http.Request, i
 		writeError(w, http.StatusForbidden, "csrf_failed", id)
 		return oidc.Principal{}, false
 	}
-	return oidc.Principal{Subject: s.Subject, Role: role}, true
+	return oidc.Principal{Subject: s.Subject, Name: s.Name, Role: role}, true
 }
 
 // validOrigin accepts an https origin: scheme and host only.

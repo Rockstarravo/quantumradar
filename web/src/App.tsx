@@ -109,7 +109,7 @@ export function App() {
           ))}
         </nav>
         <span className="who">
-          {me.subject} · {me.role}
+          {me.name || me.subject} · {me.role}
         </span>
         <button type="button" onClick={signOut}>
           Sign out

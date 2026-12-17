@@ -146,6 +146,39 @@ func TestVerifyAcceptsKeycloakAccessTokens(t *testing.T) {
 	}
 }
 
+// The name shown for a person comes from the standard profile claims the
+// access token already carries: name, then email, then
+// preferred_username. A missing, odd or overlong value is left out, and the
+// console then shows the subject.
+func TestVerifyReadsTheDisplayName(t *testing.T) {
+	p := newIDP(t, pub("rsa", rsaKey, jose.RS256))
+	var c clock
+	v := newVerifier(t, p, &c)
+	long := strings.Repeat("x", 129)
+	for _, tc := range []struct {
+		extra claims
+		want  string
+	}{
+		{claims{"name": "Ada Lovelace", "email": "ada@example.test", "preferred_username": "ada"}, "Ada Lovelace"},
+		{claims{"email": "ada@example.test", "preferred_username": "ada"}, "ada@example.test"},
+		{claims{"preferred_username": "ada"}, "ada"},
+		{claims{"name": "  ", "preferred_username": " ada "}, "ada"},
+		{claims{"name": "Ada\nLovelace", "email": 42, "preferred_username": "ada"}, "ada"},
+		{claims{"name": long}, ""},
+		{claims{"name": "Ada\u202eLovelace"}, ""},
+		{claims{}, ""},
+	} {
+		cl := good()
+		for k, val := range tc.extra {
+			cl[k] = val
+		}
+		got, err := v.Verify(context.Background(), sign(t, jose.RS256, rsaKey, "rsa", cl))
+		if err != nil || got.Name != tc.want || got.Subject != "user-1" {
+			t.Errorf("%v: %+v %v, want name %q", tc.extra, got, err, tc.want)
+		}
+	}
+}
+
 func TestVerifyRejects(t *testing.T) {
 	p := newIDP(t, pub("rsa", rsaKey, jose.RS256), pub("ec", ecKey, jose.ES256))
 	var c clock
