@@ -48,7 +48,7 @@ func TestCompareOrder(t *testing.T) {
 // key size.
 func TestSortKeyFromAssessment(t *testing.T) {
 	r := knowledge.Result{Exposure: knowledge.ExposureVulnerable, Classical: knowledge.ClassicalAcceptable, Purposes: []string{"signature", "key_transport"}}
-	a, err := assessment.Assess(r, assessment.PolicyV1(), assessment.HostContext{Criticality: assessment.CriticalityHigh})
+	a, err := assessment.Assess(r, assessment.PolicyV2(), assessment.HostContext{Criticality: assessment.CriticalityHigh})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestSortKeyFromAssessment(t *testing.T) {
 		t.Errorf("%+v", k)
 	}
 	r.Purposes = []string{"signature"}
-	a, _ = assessment.Assess(r, assessment.PolicyV1(), assessment.HostContext{})
+	a, _ = assessment.Assess(r, assessment.PolicyV2(), assessment.HostContext{})
 	if k := a.SortKey(nil, "", ""); k.KeyExchange || k.KeyBits != nil {
 		t.Errorf("%+v", k)
 	}

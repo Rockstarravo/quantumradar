@@ -1,7 +1,235 @@
 {
-  "schemaVersion": 2,
-  "releaseVersion": "2026.12.2",
-  "releasedAt": "2026-12-16T00:00:00Z",
+  "schemaVersion": 3,
+  "releaseVersion": "2026.12.3",
+  "releasedAt": "2026-12-17T00:00:00Z",
+  "sources": [
+    {
+      "id": "nist-ir-8547",
+      "authority": "NIST",
+      "title": "Transition to Post-Quantum Cryptography Standards",
+      "url": "https://csrc.nist.gov/pubs/ir/8547/final",
+      "status": "final",
+      "category": "IR",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-sp-800-131a-r2",
+      "authority": "NIST",
+      "title": "Transitioning the Use of Cryptographic Algorithms and Key Lengths",
+      "url": "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+      "status": "final",
+      "category": "SP",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-sp-800-131a-r3-ipd",
+      "authority": "NIST",
+      "title": "Transitioning the Use of Cryptographic Algorithms and Key Lengths (initial public draft of Rev. 3)",
+      "url": "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
+      "status": "draft",
+      "category": "SP",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-sp-800-52-r2",
+      "authority": "NIST",
+      "title": "Guidelines for the Selection, Configuration, and Use of Transport Layer Security (TLS) Implementations",
+      "url": "https://csrc.nist.gov/pubs/sp/800/52/r2/final",
+      "status": "final",
+      "category": "SP",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-46-3",
+      "authority": "NIST",
+      "title": "Data Encryption Standard (DES)",
+      "url": "https://csrc.nist.gov/pubs/fips/46-3/final",
+      "status": "withdrawn",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-186-5",
+      "authority": "NIST",
+      "title": "Digital Signature Standard (DSS)",
+      "url": "https://csrc.nist.gov/pubs/fips/186-5/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-197",
+      "authority": "NIST",
+      "title": "Advanced Encryption Standard (AES)",
+      "url": "https://csrc.nist.gov/pubs/fips/197/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-180-4",
+      "authority": "NIST",
+      "title": "Secure Hash Standard (SHS)",
+      "url": "https://csrc.nist.gov/pubs/fips/180-4/upd1/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-202",
+      "authority": "NIST",
+      "title": "SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions",
+      "url": "https://csrc.nist.gov/pubs/fips/202/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-203",
+      "authority": "NIST",
+      "title": "Module-Lattice-Based Key-Encapsulation Mechanism Standard",
+      "url": "https://csrc.nist.gov/pubs/fips/203/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-204",
+      "authority": "NIST",
+      "title": "Module-Lattice-Based Digital Signature Standard",
+      "url": "https://csrc.nist.gov/pubs/fips/204/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-fips-205",
+      "authority": "NIST",
+      "title": "Stateless Hash-Based Digital Signature Standard",
+      "url": "https://csrc.nist.gov/pubs/fips/205/final",
+      "status": "final",
+      "category": "FIPS",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-sp-800-208",
+      "authority": "NIST",
+      "title": "Recommendation for Stateful Hash-Based Signature Schemes",
+      "url": "https://csrc.nist.gov/pubs/sp/800/208/final",
+      "status": "final",
+      "category": "SP",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "nist-sp-800-227",
+      "authority": "NIST",
+      "title": "Recommendations for Key-Encapsulation Mechanisms",
+      "url": "https://csrc.nist.gov/pubs/sp/800/227/final",
+      "status": "final",
+      "category": "SP",
+      "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "rfc-7465",
+      "authority": "IETF",
+      "title": "Prohibiting RC4 Cipher Suites",
+      "url": "https://www.rfc-editor.org/rfc/rfc7465.html",
+      "status": "final",
+      "category": "Standards Track",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-8758",
+      "authority": "IETF",
+      "title": "Deprecating RC4 in Secure Shell (SSH)",
+      "url": "https://www.rfc-editor.org/rfc/rfc8758.html",
+      "status": "final",
+      "category": "BCP",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-6151",
+      "authority": "IETF",
+      "title": "Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms",
+      "url": "https://www.rfc-editor.org/rfc/rfc6151.html",
+      "status": "final",
+      "category": "Informational",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-9155",
+      "authority": "IETF",
+      "title": "Deprecating MD5 and SHA-1 Signature Hashes in TLS 1.2 and DTLS 1.2",
+      "url": "https://www.rfc-editor.org/rfc/rfc9155.html",
+      "status": "final",
+      "category": "Standards Track",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-8996",
+      "authority": "IETF",
+      "title": "Deprecating TLS 1.0 and TLS 1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc8996.html",
+      "status": "final",
+      "category": "BCP",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-9325",
+      "authority": "IETF",
+      "title": "Recommendations for Secure Use of Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)",
+      "url": "https://www.rfc-editor.org/rfc/rfc9325.html",
+      "status": "final",
+      "category": "BCP",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-8439",
+      "authority": "IETF",
+      "title": "ChaCha20 and Poly1305 for IETF Protocols",
+      "url": "https://www.rfc-editor.org/rfc/rfc8439.html",
+      "status": "final",
+      "category": "IRTF",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-9142",
+      "authority": "IETF",
+      "title": "Key Exchange (KEX) Method Updates and Recommendations for Secure Shell (SSH)",
+      "url": "https://www.rfc-editor.org/rfc/rfc9142.html",
+      "status": "final",
+      "category": "Standards Track",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-10042",
+      "authority": "IETF",
+      "title": "PQ/T Hybrid Key Exchange with ML-KEM in SSH",
+      "url": "https://www.rfc-editor.org/rfc/rfc10042.html",
+      "status": "final",
+      "category": "Informational",
+      "checkedOn": "2026-12-15"
+    },
+    {
+      "id": "rfc-9941",
+      "authority": "IETF",
+      "title": "Secure Shell (SSH) Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512: sntrup761x25519-sha512",
+      "url": "https://www.rfc-editor.org/rfc/rfc9941.html",
+      "status": "final",
+      "category": "Informational",
+      "checkedOn": "2026-12-15"
+    }
+  ],
+  "keySizes": [
+    {
+      "algorithm": "AES",
+      "bits": [
+        128,
+        192,
+        256
+      ]
+    }
+  ],
   "aliases": [
     {
       "kind": "algorithm",
@@ -340,16 +568,69 @@
       "kind": "library",
       "name": "ssl",
       "canonical": "Python-ssl"
-    }
-  ],
-  "keySizes": [
+    },
     {
-      "algorithm": "AES",
-      "bits": [
-        128,
-        192,
-        256
-      ]
+      "kind": "algorithm",
+      "name": "arcfour",
+      "canonical": "RC4"
+    },
+    {
+      "kind": "algorithm",
+      "name": "arcfour128",
+      "canonical": "RC4"
+    },
+    {
+      "kind": "algorithm",
+      "name": "arcfour256",
+      "canonical": "RC4"
+    },
+    {
+      "kind": "algorithm",
+      "name": "mlkem768nistp256-sha256",
+      "canonical": "ML-KEM-768+P256"
+    },
+    {
+      "kind": "algorithm",
+      "name": "mlkem1024nistp384-sha384",
+      "canonical": "ML-KEM-1024+P384"
+    },
+    {
+      "kind": "algorithm",
+      "name": "3des-cbc",
+      "canonical": "3DES"
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes128-cbc",
+      "canonical": "AES",
+      "keyBits": 128
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes192-cbc",
+      "canonical": "AES",
+      "keyBits": 192
+    },
+    {
+      "kind": "algorithm",
+      "name": "aes256-cbc",
+      "canonical": "AES",
+      "keyBits": 256
+    },
+    {
+      "kind": "algorithm",
+      "name": "SSLv2.0",
+      "canonical": "SSLv2"
+    },
+    {
+      "kind": "algorithm",
+      "name": "SSLv3.0",
+      "canonical": "SSLv3"
+    },
+    {
+      "kind": "algorithm",
+      "name": "hmac-md5-96",
+      "canonical": "HMAC-MD5"
     }
   ],
   "rules": [
@@ -360,7 +641,6 @@
         "below": 2048
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature",
@@ -380,10 +660,6 @@
         "weak_key_size",
         "shor_factoring",
         "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
       ],
       "recommendations": [
         {
@@ -414,6 +690,29 @@
           "purpose": "encryption",
           "algorithms": [
             "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 3",
+            "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 6, Table 5",
+              "quote": "SP 800-56B Key Agreement and Key Transport schemes | len(n) < 2048 | Disallowed"
+            }
           ]
         }
       ]
@@ -425,7 +724,6 @@
         "atLeast": 2048
       },
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature",
@@ -443,10 +741,8 @@
       },
       "reasonCodes": [
         "shor_factoring",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -479,13 +775,34 @@
             "ML-KEM"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "rsa-size-unknown",
       "algorithm": "RSA",
       "exposure": "vulnerable",
-      "classical": "unknown",
       "defaultPurposes": {
         "certificate": [
           "signature",
@@ -507,9 +824,6 @@
       ],
       "missingFacts": [
         "keyBits"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
       ],
       "recommendations": [
         {
@@ -540,6 +854,25 @@
           "purpose": "encryption",
           "algorithms": [
             "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
           ]
         }
       ]
@@ -551,7 +884,6 @@
         "below": 2048
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -569,17 +901,35 @@
         "transition_by_2035",
         "dsa_signing_withdrawn"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
           "algorithms": [
             "ML-DSA",
             "SLH-DSA"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 3",
+            "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
+          },
+          "support": [
+            {
+              "source": "nist-fips-186-5",
+              "section": "Sec. 4",
+              "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
+            }
           ]
         }
       ]
@@ -591,7 +941,6 @@
         "atLeast": 2048
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -606,11 +955,8 @@
       "reasonCodes": [
         "shor_discrete_log",
         "transition_by_2035",
-        "dsa_signing_withdrawn"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
+        "dsa_signing_withdrawn",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -620,13 +966,28 @@
             "SLH-DSA"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-fips-186-5",
+            "section": "Sec. 4",
+            "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
+          }
+        }
       ]
     },
     {
       "id": "dsa-size-unknown",
       "algorithm": "DSA",
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -643,10 +1004,6 @@
         "transition_by_2035",
         "dsa_signing_withdrawn"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -654,6 +1011,22 @@
             "ML-DSA",
             "SLH-DSA"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-fips-186-5",
+            "section": "Sec. 4",
+            "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
+          }
         }
       ]
     },
@@ -664,7 +1037,6 @@
         "below": 2048
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -675,10 +1047,6 @@
         "shor_discrete_log",
         "transition_by_2035"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -686,6 +1054,22 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 5",
+            "quote": "The use of finite field schemes that support a security strength less than 112 bits is disallowed"
+          }
         }
       ]
     },
@@ -696,7 +1080,6 @@
         "atLeast": 2048
       },
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -704,10 +1087,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -717,13 +1098,34 @@
             "ML-KEM-768+X25519"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "dh-size-unknown",
       "algorithm": "DH",
       "exposure": "vulnerable",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -736,8 +1138,119 @@
       "missingFacts": [
         "keyBits"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dh-modp-2048",
+      "algorithm": "DH-MODP-2048",
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ssh-dh-group1-sha1",
+      "algorithm": "diffie-hellman-group1-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 5",
+            "quote": "The use of finite field schemes that support a security strength less than 112 bits is disallowed"
+          }
+        },
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "diffie-hellman-group1-sha1 | SHOULD NOT"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size",
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "recommendations": [
         {
@@ -750,10 +1263,80 @@
       ]
     },
     {
-      "id": "dh-modp-2048",
-      "algorithm": "DH-MODP-2048",
+      "id": "ssh-dh-group14-sha1",
+      "algorithm": "diffie-hellman-group14-sha1",
       "exposure": "vulnerable",
-      "classical": "acceptable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "diffie-hellman-group14-sha1 | MAY"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ssh-dh-gex-sha1",
+      "algorithm": "diffie-hellman-group-exchange-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "diffie-hellman-group-exchange-sha1 | SHOULD NOT"
+          }
+        }
+      ],
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -763,8 +1346,259 @@
         "shor_discrete_log",
         "transition_by_2035"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "missingFacts": [
+        "keyBits"
+      ]
+    },
+    {
+      "id": "ssh-dh-gex-sha256",
+      "algorithm": "diffie-hellman-group-exchange-sha256",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "diffie-hellman-group-exchange-sha256 | MAY"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "missingFacts": [
+        "keyBits"
+      ]
+    },
+    {
+      "id": "ssh-rsa1024-sha1",
+      "algorithm": "rsa1024-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 6, Table 5",
+            "quote": "SP 800-56B Key Agreement and Key Transport schemes | len(n) < 2048 | Disallowed"
+          }
+        },
+        {
+          "authority": "IETF",
+          "classical": "disallowed",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "rsa1024-sha1 | MUST NOT"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "weak_key_size",
+        "shor_factoring",
+        "transition_by_2035"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ssh-rsa2048-sha256",
+      "algorithm": "rsa2048-sha256",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "rsa2048-sha256 | MAY"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ssh-gss-gex-sha1",
+      "algorithm": "gss-gex-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "gss-gex-sha1-* | SHOULD NOT"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "missingFacts": [
+        "keyBits"
+      ]
+    },
+    {
+      "id": "ssh-gss-group1-sha1",
+      "algorithm": "gss-group1-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "gss-group1-sha1-* | SHOULD NOT"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ssh-gss-group14-sha1",
+      "algorithm": "gss-group14-sha1",
+      "exposure": "vulnerable",
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-9142",
+            "section": "Sec. 4, Table 12",
+            "quote": "gss-group14-sha1-* | SHOULD NOT"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035"
       ],
       "recommendations": [
         {
@@ -783,7 +1617,6 @@
         "below": 224
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -800,10 +1633,6 @@
         "shor_discrete_log",
         "transition_by_2035"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -811,6 +1640,22 @@
             "ML-DSA",
             "SLH-DSA"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 3",
+            "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
+          }
         }
       ]
     },
@@ -821,7 +1666,6 @@
         "atLeast": 224
       },
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -835,10 +1679,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -848,13 +1690,34 @@
             "SLH-DSA"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "ecdsa-size-unknown",
       "algorithm": "ECDSA",
       "exposure": "vulnerable",
-      "classical": "unknown",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -873,15 +1736,31 @@
       "missingFacts": [
         "keyBits"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
           "algorithms": [
             "ML-DSA",
             "SLH-DSA"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
           ]
         }
       ]
@@ -893,7 +1772,6 @@
         "below": 224
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -910,10 +1788,6 @@
         "shor_discrete_log",
         "transition_by_2035"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -939,6 +1813,22 @@
             "ML-KEM-768+X25519"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 3",
+            "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
+          }
+        }
       ]
     },
     {
@@ -948,7 +1838,6 @@
         "atLeast": 224
       },
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -962,10 +1851,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -992,13 +1879,34 @@
             "ML-KEM-768+X25519"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "ec-size-unknown",
       "algorithm": "EC",
       "exposure": "vulnerable",
-      "classical": "unknown",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -1017,9 +1925,6 @@
       "missingFacts": [
         "keyBits"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -1043,6 +1948,25 @@
           "algorithms": [
             "ML-KEM",
             "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
           ]
         }
       ]
@@ -1054,7 +1978,6 @@
         "below": 224
       },
       "exposure": "vulnerable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1065,10 +1988,6 @@
         "shor_discrete_log",
         "transition_by_2035"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -1076,6 +1995,22 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 5",
+            "quote": "The use of elliptic curve schemes that support a security strength less than 112 bits is disallowed"
+          }
         }
       ]
     },
@@ -1086,7 +2021,6 @@
         "atLeast": 224
       },
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1094,10 +2028,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1107,13 +2039,34 @@
             "ML-KEM-768+X25519"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "ecdh-size-unknown",
       "algorithm": "ECDH",
       "exposure": "vulnerable",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1126,15 +2079,31 @@
       "missingFacts": [
         "keyBits"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
           "algorithms": [
             "ML-KEM",
             "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
           ]
         }
       ]
@@ -1143,7 +2112,6 @@
       "id": "ecdh-p256",
       "algorithm": "ECDH-P256",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1151,10 +2119,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1163,6 +2129,28 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1170,7 +2158,6 @@
       "id": "ecdh-p384",
       "algorithm": "ECDH-P384",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1178,10 +2165,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1190,6 +2175,28 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1197,7 +2204,6 @@
       "id": "ecdh-p521",
       "algorithm": "ECDH-P521",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1205,10 +2211,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1217,6 +2221,28 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1224,7 +2250,6 @@
       "id": "ed25519",
       "algorithm": "Ed25519",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -1238,11 +2263,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1251,6 +2273,28 @@
             "ML-DSA",
             "SLH-DSA"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "≥ 128 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1258,7 +2302,6 @@
       "id": "ed448",
       "algorithm": "Ed448",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -1272,11 +2315,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1285,6 +2325,28 @@
             "ML-DSA",
             "SLH-DSA"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "≥ 128 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1292,7 +2354,6 @@
       "id": "eddsa",
       "algorithm": "EdDSA",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "certificate": [
           "signature"
@@ -1306,11 +2367,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/186-5/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1320,13 +2378,34 @@
             "SLH-DSA"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "≥ 128 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, EdDSA",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "x25519",
       "algorithm": "X25519",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1334,10 +2413,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1346,6 +2423,28 @@
             "ML-KEM",
             "ML-KEM-768+X25519"
           ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
         }
       ]
     },
@@ -1353,7 +2452,6 @@
       "id": "x448",
       "algorithm": "X448",
       "exposure": "vulnerable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1361,10 +2459,8 @@
       },
       "reasonCodes": [
         "shor_discrete_log",
-        "transition_by_2035"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+        "transition_by_2035",
+        "deprecated_after_2030"
       ],
       "recommendations": [
         {
@@ -1374,13 +2470,34 @@
             "ML-KEM-768+X25519"
           ]
         }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        }
       ]
     },
     {
       "id": "ml-kem",
       "algorithm": "ML-KEM",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1389,15 +2506,34 @@
       "reasonCodes": [
         "nist_pqc_standard"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/fips/203/final"
+      "exposureBasis": {
+        "source": "nist-fips-203",
+        "section": "Abstract",
+        "quote": "At present, ML-KEM is believed to be secure, even against adversaries who possess a quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-fips-203",
+            "section": "Sec. 1.1",
+            "quote": "All three parameter sets of ML-KEM are approved to protect sensitive, non-classified communication systems of the U.S. Federal Government."
+          },
+          "support": [
+            {
+              "source": "nist-fips-203",
+              "section": "Abstract",
+              "quote": "This standard specifies three parameter sets for ML-KEM."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "ml-dsa",
       "algorithm": "ML-DSA",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "signature"
@@ -1406,15 +2542,34 @@
       "reasonCodes": [
         "nist_pqc_standard"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/fips/204/final"
+      "exposureBasis": {
+        "source": "nist-fips-204",
+        "section": "Sec. 1.1",
+        "quote": "ML-DSA is believed to be secure, even against adversaries in possession of a large-scale fault-tolerant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-fips-204",
+            "section": "Announcement, item 3",
+            "quote": "This standard specifies several parameter sets for ML-DSA that are approved for use."
+          },
+          "support": [
+            {
+              "source": "nist-fips-204",
+              "section": "Sec. 1.1",
+              "quote": "The digital signature scheme approved in this standard is the Module-Lattice-Based Digital Signature Algorithm (ML-DSA), which is based on the Module Learning With Errors problem [4]."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "slh-dsa",
       "algorithm": "SLH-DSA",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "signature"
@@ -1423,15 +2578,27 @@
       "reasonCodes": [
         "nist_pqc_standard"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/fips/205/final"
+      "exposureBasis": {
+        "source": "nist-fips-205",
+        "section": "Sec. 1.1",
+        "quote": "SLH-DSA is designed to provide resistance against attacks from a large-scale quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-fips-205",
+            "section": "Announcement, item 3",
+            "quote": "This standard specifies several parameter sets for SLH-DSA that are approved for use."
+          }
+        }
       ]
     },
     {
       "id": "lms",
       "algorithm": "LMS",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "signature"
@@ -1440,15 +2607,28 @@
       "reasonCodes": [
         "stateful_hash_signature"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/208/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These schemes are also resistant to attacks by quantum computers."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-208",
+            "section": "Sec. 4",
+            "quote": "This Special Publication approves the use of LMS and HSS with four different hash functions: SHA-256, SHA-256/192, SHAKE256/256, and SHAKE256/192 (see Section 2.3)."
+          },
+          "note": "SP 800-208 Sec. 1.1: \"Stateful HBS schemes are not suitable for general use because they require careful state management that is often difficult to assure, as summarized in Section 1.2 and described in detail in [8].\" The scanner cannot see how state is managed."
+        }
       ]
     },
     {
       "id": "xmss",
       "algorithm": "XMSS",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "signature"
@@ -1457,15 +2637,28 @@
       "reasonCodes": [
         "stateful_hash_signature"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/208/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These schemes are also resistant to attacks by quantum computers."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-208",
+            "section": "Sec. 5",
+            "quote": "This Special Publication approves the use of XMSS and XMSSMT with four different hash functions: SHA-256, SHA-256/192, SHAKE256/256, and SHAKE256/192 (see Section 2.3)."
+          },
+          "note": "SP 800-208 Sec. 1.1: \"Stateful HBS schemes are not suitable for general use because they require careful state management that is often difficult to assure, as summarized in Section 1.2 and described in detail in [8].\" The scanner cannot see how state is managed."
+        }
       ]
     },
     {
       "id": "ml-kem-768-x25519",
       "algorithm": "ML-KEM-768+X25519",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1474,16 +2667,166 @@
       "reasonCodes": [
         "hybrid_pq_key_exchange"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/fips/203/final",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "exposureBasis": {
+        "source": "nist-sp-800-227",
+        "section": "Sec. 4.6",
+        "quote": "A well-designed multi-algorithm scheme will be secure if at least one of the component schemes is secure."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-227",
+            "section": "Sec. 4.6",
+            "quote": "This section outlines approved approaches for multi-algorithm key establishment, which have two stages:"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-227",
+              "section": "Sec. 4.6.2",
+              "quote": "This publication approves the use of the key combiner (14) for any t > 1 if at least one shared secret (i.e., Sj for some j) is generated from the key-establishment methods in SP 800-56A [1] or SP 800-56B [2] or an approved KEM."
+            },
+            {
+              "source": "nist-ir-8547",
+              "section": "Sec. 3.2.1",
+              "quote": "NIST currently allows a generic composite key-establishment technique described in SP 800-56C."
+            },
+            {
+              "source": "nist-fips-203",
+              "section": "Sec. 1.1",
+              "quote": "All three parameter sets of ML-KEM are approved to protect sensitive, non-classified communication systems of the U.S. Federal Government."
+            }
+          ],
+          "note": "Hybrid: approved as multi-algorithm key establishment (SP 800-227 Sec. 4.6); ML-KEM part is FIPS 203. Key combiner not checked."
+        },
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-10042",
+            "section": "Sec. 1",
+            "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ml-kem-768-p256",
+      "algorithm": "ML-KEM-768+P256",
+      "exposure": "resistant",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "hybrid_pq_key_exchange"
+      ],
+      "exposureBasis": {
+        "source": "nist-sp-800-227",
+        "section": "Sec. 4.6",
+        "quote": "A well-designed multi-algorithm scheme will be secure if at least one of the component schemes is secure."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-227",
+            "section": "Sec. 4.6",
+            "quote": "This section outlines approved approaches for multi-algorithm key establishment, which have two stages:"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-227",
+              "section": "Sec. 4.6.2",
+              "quote": "This publication approves the use of the key combiner (14) for any t > 1 if at least one shared secret (i.e., Sj for some j) is generated from the key-establishment methods in SP 800-56A [1] or SP 800-56B [2] or an approved KEM."
+            },
+            {
+              "source": "nist-ir-8547",
+              "section": "Sec. 3.2.1",
+              "quote": "NIST currently allows a generic composite key-establishment technique described in SP 800-56C."
+            },
+            {
+              "source": "nist-fips-203",
+              "section": "Sec. 1.1",
+              "quote": "All three parameter sets of ML-KEM are approved to protect sensitive, non-classified communication systems of the U.S. Federal Government."
+            }
+          ],
+          "note": "Hybrid: approved as multi-algorithm key establishment (SP 800-227 Sec. 4.6); ML-KEM part is FIPS 203. Key combiner not checked."
+        },
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-10042",
+            "section": "Sec. 1",
+            "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ml-kem-1024-p384",
+      "algorithm": "ML-KEM-1024+P384",
+      "exposure": "resistant",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "hybrid_pq_key_exchange"
+      ],
+      "exposureBasis": {
+        "source": "nist-sp-800-227",
+        "section": "Sec. 4.6",
+        "quote": "A well-designed multi-algorithm scheme will be secure if at least one of the component schemes is secure."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-227",
+            "section": "Sec. 4.6",
+            "quote": "This section outlines approved approaches for multi-algorithm key establishment, which have two stages:"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-227",
+              "section": "Sec. 4.6.2",
+              "quote": "This publication approves the use of the key combiner (14) for any t > 1 if at least one shared secret (i.e., Sj for some j) is generated from the key-establishment methods in SP 800-56A [1] or SP 800-56B [2] or an approved KEM."
+            },
+            {
+              "source": "nist-ir-8547",
+              "section": "Sec. 3.2.1",
+              "quote": "NIST currently allows a generic composite key-establishment technique described in SP 800-56C."
+            },
+            {
+              "source": "nist-fips-203",
+              "section": "Sec. 1.1",
+              "quote": "All three parameter sets of ML-KEM are approved to protect sensitive, non-classified communication systems of the U.S. Federal Government."
+            }
+          ],
+          "note": "Hybrid: approved as multi-algorithm key establishment (SP 800-227 Sec. 4.6); ML-KEM part is FIPS 203. Key combiner not checked."
+        },
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-10042",
+            "section": "Sec. 1",
+            "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
+          }
+        }
       ]
     },
     {
       "id": "sntrup761-x25519",
       "algorithm": "sntrup761+X25519",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "key_establishment"
@@ -1492,8 +2835,22 @@
       "reasonCodes": [
         "hybrid_non_nist_pq"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "exposureBasis": {
+        "source": "rfc-9941",
+        "section": "Sec. 1",
+        "quote": "provides post-quantum small lattice-based key-encapsulation mechanisms"
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-9941",
+            "section": "Sec. 1",
+            "quote": "… in the intention that a hybrid would be secure if either algorithms is secure"
+          },
+          "note": "Hybrid, not a NIST standard."
+        }
       ]
     },
     {
@@ -1504,7 +2861,6 @@
         "below": 256
       },
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1513,17 +2869,32 @@
       "reasonCodes": [
         "symmetric_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/197/final"
-      ],
-      "recommendations": [
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
         {
-          "code": "prefer_for_long_term_secrecy",
-          "algorithms": [
-            "AES"
-          ],
-          "keyBits": 256
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 2, Table 1",
+            "quote": "AES-128 | Encryption and Decryption | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 2, Table 1",
+              "quote": "AES-192 | Encryption and Decryption | Acceptable"
+            },
+            {
+              "source": "nist-fips-197",
+              "section": "Announcement, item 3",
+              "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
+            }
+          ]
         }
       ]
     },
@@ -1531,7 +2902,6 @@
       "id": "aes-256",
       "algorithm": "AES",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1540,20 +2910,38 @@
       "reasonCodes": [
         "symmetric_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/197/final"
-      ],
       "keyBits": {
         "atLeast": 256,
         "below": 257
-      }
+      },
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 2, Table 1",
+            "quote": "AES-256 | Encryption and Decryption | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-fips-197",
+              "section": "Announcement, item 3",
+              "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "aes-size-unknown",
       "algorithm": "AES",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1562,19 +2950,47 @@
       "reasonCodes": [
         "symmetric_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/197/final"
-      ],
       "missingFacts": [
         "keyBits"
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 2, Table 1",
+            "quote": "AES-128 | Encryption and Decryption | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 2, Table 1",
+              "quote": "AES-192 | Encryption and Decryption | Acceptable"
+            },
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 2, Table 1",
+              "quote": "AES-256 | Encryption and Decryption | Acceptable"
+            },
+            {
+              "source": "nist-fips-197",
+              "section": "Announcement, item 3",
+              "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "chacha20-poly1305",
       "algorithm": "ChaCha20-Poly1305",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1582,17 +2998,29 @@
       },
       "reasonCodes": [
         "symmetric_no_transition",
-        "not_covered_by_nist"
+        "ietf_rfc_8439"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-8439",
+            "section": "Sec. 4",
+            "quote": "The ChaCha20 cipher is designed to provide 256-bit security."
+          }
+        }
       ]
     },
     {
       "id": "chacha20",
       "algorithm": "ChaCha20",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1600,17 +3028,29 @@
       },
       "reasonCodes": [
         "symmetric_no_transition",
-        "not_covered_by_nist"
+        "ietf_rfc_8439"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "acceptable",
+          "basis": {
+            "source": "rfc-8439",
+            "section": "Sec. 4",
+            "quote": "The ChaCha20 cipher is designed to provide 256-bit security."
+          }
+        }
       ]
     },
     {
       "id": "sha-256",
       "algorithm": "SHA-256",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1619,16 +3059,34 @@
       "reasonCodes": [
         "hash_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-2 family (SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "sha-384",
       "algorithm": "SHA-384",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1637,16 +3095,34 @@
       "reasonCodes": [
         "hash_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-2 family (SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "sha-512",
       "algorithm": "SHA-512",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1655,16 +3131,34 @@
       "reasonCodes": [
         "hash_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/180-4/upd1/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-2 family (SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "sha-3",
       "algorithm": "SHA-3",
       "exposure": "resistant",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1673,16 +3167,34 @@
       "reasonCodes": [
         "hash_no_transition"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/ir/8547/final",
-        "https://csrc.nist.gov/pubs/fips/202/final"
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 4.1.3",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-3 family (SHA3-224, SHA3-256, SHA3-384, and SHA3-512) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-202",
+              "section": "Abstract",
+              "quote": "This Standard specifies the Secure Hash Algorithm-3 (SHA-3) family of functions on binary data."
+            }
+          ]
+        }
       ]
     },
     {
       "id": "sha-224",
       "algorithm": "SHA-224",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1692,10 +3204,6 @@
         "security_strength_112",
         "disallowed_after_2030"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -1703,6 +3211,31 @@
             "SHA-256",
             "SHA-3"
           ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-2 family (SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ],
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-sp-800-131a-r3-ipd",
+            "section": "Sec. 5.1, Table 4",
+            "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Disallowed after 2030"
+          },
+          "note": "A NIST draft (SP 800-131A Rev. 3) deprecates these through 2030."
         }
       ]
     },
@@ -1710,7 +3243,6 @@
       "id": "sha-512-224",
       "algorithm": "SHA-512/224",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1720,10 +3252,6 @@
         "security_strength_112",
         "disallowed_after_2030"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -1731,6 +3259,31 @@
             "SHA-256",
             "SHA-3"
           ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-2 family (SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ],
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-sp-800-131a-r3-ipd",
+            "section": "Sec. 5.1, Table 4",
+            "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Disallowed after 2030"
+          },
+          "note": "A NIST draft (SP 800-131A Rev. 3) deprecates these through 2030."
         }
       ]
     },
@@ -1738,7 +3291,6 @@
       "id": "sha3-224",
       "algorithm": "SHA3-224",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1748,10 +3300,6 @@
         "security_strength_112",
         "disallowed_after_2030"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd",
-        "https://csrc.nist.gov/pubs/ir/8547/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
@@ -1759,6 +3307,31 @@
             "SHA-256",
             "SHA-3"
           ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-3 family (SHA3-224, SHA3-256, SHA3-384, and SHA3-512) | Acceptable for all hash function applications"
+          },
+          "support": [
+            {
+              "source": "nist-fips-202",
+              "section": "Abstract",
+              "quote": "This Standard specifies the Secure Hash Algorithm-3 (SHA-3) family of functions on binary data."
+            }
+          ],
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-sp-800-131a-r3-ipd",
+            "section": "Sec. 5.1, Table 4",
+            "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Disallowed after 2030"
+          },
+          "note": "A NIST draft (SP 800-131A Rev. 3) deprecates these through 2030."
         }
       ]
     },
@@ -1766,7 +3339,6 @@
       "id": "md5",
       "algorithm": "MD5",
       "exposure": "not_applicable",
-      "classical": "broken",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1774,10 +3346,65 @@
       },
       "reasonCodes": [
         "legacy_algorithm",
-        "collision_attacks"
+        "collision_attacks",
+        "not_covered_by_nist"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "broken",
+          "basis": {
+            "source": "rfc-6151",
+            "section": "Sec. 2",
+            "quote": "MD5 is no longer acceptable where collision resistance is required such as digital signatures."
+          },
+          "support": [
+            {
+              "source": "rfc-9155",
+              "section": "Sec. 2",
+              "quote": "Clients MUST NOT include MD5 and SHA-1 in this extension."
+            },
+            {
+              "source": "rfc-9155",
+              "section": "Sec. 4",
+              "quote": "Servers MUST NOT include MD5 and SHA-1 in ServerKeyExchange messages."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hmac-md5",
+      "algorithm": "HMAC-MD5",
+      "exposure": "not_applicable",
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "deprecated",
+          "basis": {
+            "source": "rfc-6151",
+            "section": "Sec. 2",
+            "quote": "… new protocol designs should not employ HMAC-MD5 …"
+          }
+        }
+      ],
+      "defaultPurposes": {
+        "otherwise": [
+          "authentication"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "not_covered_by_nist"
       ],
       "recommendations": [
         {
@@ -1790,10 +3417,9 @@
       ]
     },
     {
-      "id": "sha-1",
+      "id": "sha-1-signature-generation",
       "algorithm": "SHA-1",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "hashing"
@@ -1803,8 +3429,47 @@
         "legacy_algorithm",
         "collision_attacks"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Digital signature generation | Disallowed, except where specifically allowed by NIST protocol-specific guidance."
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ]
+        }
+      ],
+      "purpose": "signature_generation"
+    },
+    {
+      "id": "sha-1-signature-verification",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks"
       ],
       "recommendations": [
         {
@@ -1813,6 +3478,119 @@
             "SHA-256",
             "SHA-3"
           ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Digital signature verification | Legacy use"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ]
+        }
+      ],
+      "purpose": "signature_verification"
+    },
+    {
+      "id": "sha-1-signature",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks",
+        "direction_of_use_unknown"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Digital signature generation | Disallowed, except where specifically allowed by NIST protocol-specific guidance."
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 9, Table 8",
+              "quote": "SHA-1 | Digital signature verification | Legacy use"
+            }
+          ],
+          "missingFacts": [
+            "usage"
+          ]
+        }
+      ],
+      "purpose": "signature"
+    },
+    {
+      "id": "sha-1",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Non-digital-signature applications | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ],
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-sp-800-131a-r3-ipd",
+            "section": "Sec. 9.1.1, Table 7",
+            "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Legacy use after 2030"
+          },
+          "note": "A NIST draft (SP 800-131A Rev. 3) deprecates SHA-1 for these uses through 2030."
         }
       ]
     },
@@ -1820,7 +3598,6 @@
       "id": "des",
       "algorithm": "DES",
       "exposure": "not_applicable",
-      "classical": "broken",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1830,8 +3607,38 @@
         "legacy_algorithm",
         "key_too_short"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/fips/46-3/final"
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "broken",
+          "basis": {
+            "source": "nist-fips-46-3",
+            "section": "Publication status",
+            "quote": "Withdrawn"
+          }
+        }
+      ]
+    },
+    {
+      "id": "3des-decryption",
+      "algorithm": "3DES",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "legacy_use_decryption_only"
       ],
       "recommendations": [
         {
@@ -1840,13 +3647,31 @@
             "AES"
           ]
         }
-      ]
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 2, Table 1",
+            "quote": "Three-key TDEA | Decryption | Legacy use"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 2, Table 1",
+              "quote": "Two-key TDEA | Decryption | Legacy use"
+            }
+          ]
+        }
+      ],
+      "purpose": "decryption"
     },
     {
       "id": "3des",
       "algorithm": "3DES",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1856,14 +3681,29 @@
         "legacy_algorithm",
         "disallowed_for_encryption"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
-      ],
       "recommendations": [
         {
           "code": "replace_with",
           "algorithms": [
             "AES"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 2, Table 1",
+            "quote": "Three-key TDEA | Encryption | Deprecated through 2023, Disallowed after 2023"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 2, Table 1",
+              "quote": "Two-key TDEA | Encryption | Disallowed"
+            }
           ]
         }
       ]
@@ -1872,7 +3712,20 @@
       "id": "rc2",
       "algorithm": "RC2",
       "exposure": "not_applicable",
-      "classical": "broken",
+      "defaultPurposes": {
+        "otherwise": [
+          "encryption"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "no_source_rates_it"
+      ]
+    },
+    {
+      "id": "rc4",
+      "algorithm": "RC4",
+      "exposure": "not_applicable",
       "defaultPurposes": {
         "otherwise": [
           "encryption"
@@ -1881,9 +3734,6 @@
       "reasonCodes": [
         "legacy_algorithm",
         "not_covered_by_nist"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
       ],
       "recommendations": [
         {
@@ -1892,31 +3742,139 @@
             "AES"
           ]
         }
+      ],
+      "ratings": [
+        {
+          "authority": "IETF",
+          "classical": "broken",
+          "basis": {
+            "source": "rfc-8758",
+            "section": "Sec. 2",
+            "quote": "Arcfour (and RC4) has known weaknesses [RFC7465] [RFC8429] and MUST NOT be used."
+          },
+          "support": [
+            {
+              "source": "rfc-8758",
+              "section": "Sec. 1",
+              "quote": "as all ciphers it specifies MUST NOT be used."
+            },
+            {
+              "source": "rfc-7465",
+              "section": "Sec. 2",
+              "quote": "TLS clients MUST NOT include RC4 cipher suites in the ClientHello message."
+            },
+            {
+              "source": "rfc-7465",
+              "section": "Sec. 2",
+              "quote": "TLS servers MUST NOT select an RC4 cipher suite when a TLS client sends such a cipher suite in the ClientHello message."
+            }
+          ]
+        }
       ]
     },
     {
-      "id": "rc4",
-      "algorithm": "RC4",
+      "id": "sslv2",
+      "algorithm": "SSLv2",
       "exposure": "not_applicable",
-      "classical": "broken",
       "defaultPurposes": {
         "otherwise": [
-          "encryption"
+          "protocol"
         ]
       },
       "reasonCodes": [
-        "legacy_algorithm",
-        "not_covered_by_nist"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final"
+        "deprecated_protocol_version"
       ],
       "recommendations": [
         {
           "code": "replace_with",
           "algorithms": [
-            "AES"
+            "TLSv1.3",
+            "TLSv1.2"
           ]
+        }
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "These servers shall not allow the use of SSL 2.0 or SSL 3.0."
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-52-r2",
+              "section": "Sec. 3.1",
+              "quote": "These servers should not be configured to use TLS 1.1 and shall not use TLS 1.0, SSL 3.0, or SSL 2.0."
+            }
+          ]
+        },
+        {
+          "authority": "IETF",
+          "classical": "disallowed",
+          "basis": {
+            "source": "rfc-9325",
+            "section": "Sec. 3.1.1",
+            "quote": "Implementations MUST NOT negotiate SSL version 2."
+          }
+        }
+      ]
+    },
+    {
+      "id": "sslv3",
+      "algorithm": "SSLv3",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "protocol"
+        ]
+      },
+      "reasonCodes": [
+        "deprecated_protocol_version"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "TLSv1.3",
+            "TLSv1.2"
+          ]
+        }
+      ],
+      "missingFacts": [
+        "key_exchange",
+        "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "These servers shall not allow the use of SSL 2.0 or SSL 3.0."
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-52-r2",
+              "section": "Sec. 3.1",
+              "quote": "These servers should not be configured to use TLS 1.1 and shall not use TLS 1.0, SSL 3.0, or SSL 2.0."
+            }
+          ]
+        },
+        {
+          "authority": "IETF",
+          "classical": "disallowed",
+          "basis": {
+            "source": "rfc-9325",
+            "section": "Sec. 3.1.1",
+            "quote": "Implementations MUST NOT negotiate SSL version 3."
+          }
         }
       ]
     },
@@ -1924,7 +3882,6 @@
       "id": "tlsv1",
       "algorithm": "TLSv1",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "protocol"
@@ -1932,9 +3889,6 @@
       },
       "reasonCodes": [
         "deprecated_protocol_version"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
       ],
       "recommendations": [
         {
@@ -1948,13 +3902,32 @@
       "missingFacts": [
         "key_exchange",
         "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "disallowed",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "These servers should not be configured to use TLS 1.1 and shall not use TLS 1.0, SSL 3.0, or SSL 2.0."
+          }
+        },
+        {
+          "authority": "IETF",
+          "classical": "disallowed",
+          "basis": {
+            "source": "rfc-8996",
+            "section": "Sec. 4",
+            "quote": "TLS 1.0 MUST NOT be used."
+          }
+        }
       ]
     },
     {
       "id": "tlsv1-1",
       "algorithm": "TLSv1.1",
       "exposure": "not_applicable",
-      "classical": "deprecated",
       "defaultPurposes": {
         "otherwise": [
           "protocol"
@@ -1962,9 +3935,6 @@
       },
       "reasonCodes": [
         "deprecated_protocol_version"
-      ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
       ],
       "recommendations": [
         {
@@ -1978,13 +3948,32 @@
       "missingFacts": [
         "key_exchange",
         "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "These servers should not be configured to use TLS 1.1 and shall not use TLS 1.0, SSL 3.0, or SSL 2.0."
+          }
+        },
+        {
+          "authority": "IETF",
+          "classical": "disallowed",
+          "basis": {
+            "source": "rfc-8996",
+            "section": "Sec. 5",
+            "quote": "TLS 1.1 MUST NOT be used."
+          }
+        }
       ]
     },
     {
       "id": "tlsv1-2",
       "algorithm": "TLSv1.2",
       "exposure": "not_applicable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "protocol"
@@ -1993,19 +3982,26 @@
       "reasonCodes": [
         "protocol_version_informational"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
-      ],
       "missingFacts": [
         "key_exchange",
         "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "Servers that support government-only applications shall be configured to use TLS 1.2 and should be configured to use TLS 1.3 as well."
+          }
+        }
       ]
     },
     {
       "id": "tlsv1-3",
       "algorithm": "TLSv1.3",
       "exposure": "not_applicable",
-      "classical": "acceptable",
       "defaultPurposes": {
         "otherwise": [
           "protocol"
@@ -2014,19 +4010,26 @@
       "reasonCodes": [
         "protocol_version_informational"
       ],
-      "citations": [
-        "https://csrc.nist.gov/pubs/sp/800/52/r2/final"
-      ],
       "missingFacts": [
         "key_exchange",
         "authentication"
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-52-r2",
+            "section": "Sec. 3.1",
+            "quote": "Servers that support government-only applications shall be configured to use TLS 1.2 and should be configured to use TLS 1.3 as well."
+          }
+        }
       ]
     },
     {
       "id": "tls-version-unknown",
       "algorithm": "TLS",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "protocol"
@@ -2043,7 +4046,6 @@
       "id": "x509-unknown-key",
       "algorithm": "x509-unknown-key",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2060,7 +4062,6 @@
       "id": "library-openssl",
       "library": "OpenSSL",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2077,7 +4078,6 @@
       "id": "library-gnutls",
       "library": "GnuTLS",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2094,7 +4094,6 @@
       "id": "library-libgcrypt",
       "library": "Libgcrypt",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2111,7 +4110,6 @@
       "id": "library-libsodium",
       "library": "libsodium",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2128,7 +4126,6 @@
       "id": "library-mbed-tls",
       "library": "Mbed-TLS",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2145,7 +4142,6 @@
       "id": "library-openssh",
       "library": "OpenSSH",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2162,7 +4158,6 @@
       "id": "library-golang-org-x-crypto",
       "library": "golang.org/x/crypto",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2179,7 +4174,6 @@
       "id": "library-pyca-cryptography",
       "library": "pyca-cryptography",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2196,7 +4190,6 @@
       "id": "library-pycryptodome",
       "library": "PyCryptodome",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2213,7 +4206,6 @@
       "id": "library-pynacl",
       "library": "PyNaCl",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2230,7 +4222,6 @@
       "id": "library-bouncy-castle",
       "library": "Bouncy-Castle",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2247,7 +4238,6 @@
       "id": "library-tink",
       "library": "Tink",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2264,7 +4254,6 @@
       "id": "library-jca",
       "library": "JCA",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2281,7 +4270,6 @@
       "id": "library-jce",
       "library": "JCE",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2298,7 +4286,6 @@
       "id": "library-python-hashlib",
       "library": "Python-hashlib",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"
@@ -2315,7 +4302,6 @@
       "id": "library-python-ssl",
       "library": "Python-ssl",
       "exposure": "unknown",
-      "classical": "unknown",
       "defaultPurposes": {
         "otherwise": [
           "unknown"

@@ -24,6 +24,7 @@ const (
 	unk  = knowledge.ExposureUnknown
 	ok   = knowledge.ClassicalAcceptable
 	dep  = knowledge.ClassicalDeprecated
+	dis  = knowledge.ClassicalDisallowed
 	brk  = knowledge.ClassicalBroken
 	cunk = knowledge.ClassicalUnknown
 )
@@ -33,7 +34,7 @@ const (
 // fails the test, so a new one is classified before it ships.
 var goldenAlgorithms = map[string]golden{
 	"0":                                  {"x509-unknown-key", unk, cunk},
-	"3DES":                               {"3des", na, dep},
+	"3DES":                               {"3des", na, dis},
 	"AES":                                {"aes-size-unknown", res, ok},
 	"ChaCha20-Poly1305":                  {"chacha20-poly1305", res, ok},
 	"DSA":                                {"dsa-size-unknown", vuln, dep},
@@ -42,14 +43,14 @@ var goldenAlgorithms = map[string]golden{
 	"Ed25519":                            {"ed25519", vuln, ok},
 	"MD5":                                {"md5", na, brk},
 	"RSA":                                {"rsa-size-unknown", vuln, cunk},
-	"SHA-1":                              {"sha-1", na, dep},
-	"SHA-224":                            {"sha-224", na, dep},
+	"SHA-1":                              {"sha-1", na, ok},
+	"SHA-224":                            {"sha-224", na, ok},
 	"SHA-256":                            {"sha-256", res, ok},
 	"SHA-384":                            {"sha-384", res, ok},
 	"SHA-512":                            {"sha-512", res, ok},
 	"TLS":                                {"tls-version-unknown", unk, cunk},
-	"TLSv1":                              {"tlsv1", na, dep},
-	"TLSv1.1":                            {"tlsv1-1", na, dep},
+	"TLSv1":                              {"tlsv1", na, dis},
+	"TLSv1.1":                            {"tlsv1-1", na, dis},
 	"TLSv1.2":                            {"tlsv1-2", na, ok},
 	"TLSv1.3":                            {"tlsv1-3", na, ok},
 	"aes128-ctr":                         {"aes-128-192", res, ok},
@@ -129,18 +130,18 @@ func TestKeySizeBands(t *testing.T) {
 		exposure  knowledge.Exposure
 		classical knowledge.Classical
 	}{
-		{"RSA", 1024, "rsa-below-2048", vuln, dep},
-		{"RSA", 2047, "rsa-below-2048", vuln, dep},
+		{"RSA", 1024, "rsa-below-2048", vuln, dis},
+		{"RSA", 2047, "rsa-below-2048", vuln, dis},
 		{"RSA", 2048, "rsa-2048-and-up", vuln, ok},
 		{"rsa", 4096, "rsa-2048-and-up", vuln, ok},
 		{"Rsa", 3072, "rsa-2048-and-up", vuln, ok},
-		{"DSA", 1024, "dsa-below-2048", vuln, dep},
+		{"DSA", 1024, "dsa-below-2048", vuln, dis},
 		{"DSA", 3072, "dsa-2048-and-up", vuln, dep},
-		{"DH", 1024, "dh-below-2048", vuln, dep},
+		{"DH", 1024, "dh-below-2048", vuln, dis},
 		{"DH", 2048, "dh-2048-and-up", vuln, ok},
-		{"ECDSA", 192, "ecdsa-below-224", vuln, dep},
+		{"ECDSA", 192, "ecdsa-below-224", vuln, dis},
 		{"ECDSA", 224, "ecdsa-224-and-up", vuln, ok},
-		{"EC", 223, "ec-below-224", vuln, dep},
+		{"EC", 223, "ec-below-224", vuln, dis},
 		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
 		// AES has only 128, 192 and 256 bits (FIPS 197); any other size is
 		// refused as unknown, never rated (owner's review, F5).
@@ -187,14 +188,18 @@ func TestDefaultPurposesFollowTheArtifact(t *testing.T) {
 	}
 }
 
-// Every classification cites NIST, and every Shor-vulnerable rule cites
-// NIST IR 8547 for its transition dates.
+// Every rating and every exposure rests on a quote, so it has a citation,
+// and every Shor-vulnerable rule cites NIST IR 8547. RC2, which no source
+// rates (owner's spec, 2026-12-16), cites nothing.
 func TestBaselineCitations(t *testing.T) {
 	r := baseline(t)
 	algorithms, _ := vocabulary()
 	for _, a := range append(algorithms, "RSA", "DH", "Ed448", "X448", "ML-KEM", "ML-DSA", "SLH-DSA", "LMS", "XMSS", "SHA-3", "DES", "RC2", "RC4", "ChaCha20") {
 		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
-		if got.Exposure == unk && got.Classical == cunk {
+		if got.Exposure != vuln && got.Exposure != res && len(got.Ratings) == 0 {
+			if len(got.Citations) != 0 {
+				t.Errorf("%s: citations with no rating", a)
+			}
 			continue
 		}
 		if len(got.Citations) == 0 {
@@ -218,7 +223,7 @@ func TestBaselineRecommendations(t *testing.T) {
 	for _, a := range append(algorithms, extra...) {
 		for _, bits := range []*int64{nil, ptr64(1024), ptr64(4096)} {
 			got := r.Lookup(knowledge.Evidence{ArtifactKind: "source", Algorithm: &a, KeyBits: bits})
-			bad := got.Exposure == vuln || got.Classical == dep || got.Classical == brk
+			bad := got.Exposure == vuln || got.Classical == dep || got.Classical == dis || got.Classical == brk
 			if bad && len(got.Recommendations) == 0 {
 				t.Errorf("%s: %s %s with no recommendation", a, got.Exposure, got.Classical)
 			}
@@ -238,7 +243,8 @@ func TestBaselineRecommendations(t *testing.T) {
 		{"config", "curve25519-sha256", nil, "replace_with/:ML-KEM,ML-KEM-768+X25519"},
 		{"config", "diffie-hellman-group14-sha256", nil, "replace_with/:ML-KEM,ML-KEM-768+X25519"},
 		{"public_key", "EC", ptr64(256), "replace_with/authentication:ML-DSA,SLH-DSA"},
-		{"source", "AES", ptr64(128), "prefer_for_long_term_secrecy/:AES@256"},
+		// No source asks to move from AES-128 to AES-256 (owner, 2026-12-16).
+		{"source", "AES", ptr64(128), ""},
 		{"source", "AES", ptr64(256), ""},
 		{"source", "AES", nil, ""},
 		{"source", "SHA-224", nil, "replace_with/:SHA-256,SHA-3"},
@@ -263,13 +269,14 @@ func TestBaselineRecommendations(t *testing.T) {
 	}
 }
 
-// ChaCha20 is rated resistant under current standards but is not covered
-// by any NIST standard, and says so (Ravi, 2026-12-13).
-func TestChaChaIsNotCoveredByNIST(t *testing.T) {
+// ChaCha20 is rated by the IETF (RFC 8439) and by no NIST publication, and
+// says so (spec I5, 2026-12-16).
+func TestChaChaRestsOnRFC8439(t *testing.T) {
 	r := baseline(t)
 	for _, a := range []string{"ChaCha20-Poly1305", "ChaCha20", "chacha20-poly1305:openssh.com"} {
 		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
-		if got.Exposure != res || !slices.Contains(got.ReasonCodes, "not_covered_by_nist") {
+		if got.Exposure != res || got.Classical != ok || got.HeadlineAuthority != "IETF" || len(got.Ratings) != 1 ||
+			!slices.Contains(got.ReasonCodes, "ietf_rfc_8439") || slices.Contains(got.ReasonCodes, "not_covered_by_nist") {
 			t.Errorf("%s: %+v", a, got)
 		}
 	}

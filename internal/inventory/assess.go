@@ -15,7 +15,7 @@ import (
 
 // The policy findings are ranked by. A change of policy, ruleset or
 // purpose table ranks every finding again (RefreshAssessmentBasis).
-var rankingPolicy = assessment.PolicyV1()
+var rankingPolicy = assessment.PolicyV2()
 
 // MaxAssessBatch bounds one AssessPending call.
 const MaxAssessBatch = 1000

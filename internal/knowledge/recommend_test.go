@@ -33,7 +33,7 @@ func TestLoadRefusesBadRecommendations(t *testing.T) {
 		"vulnerable without one": func(d map[string]any) { delete(ruleAt(d, 1), "recommendations") },
 		"deprecated without one": func(d map[string]any) { delete(ruleAt(d, 0), "recommendations") },
 		"broken without one": func(d map[string]any) {
-			ruleAt(d, 4)["classical"] = "broken"
+			ratingAt(d, 4, 0)["classical"] = "broken"
 		},
 		"on a library":           set(3, recommend("replace_with", "", 0, "ML-DSA")),
 		"too many":               set(0, recommend("replace_with", "", 0, "ML-DSA"), recommend("replace_with", "", 0, "ML-DSA"), recommend("replace_with", "", 0, "ML-DSA"), recommend("replace_with", "", 0, "ML-DSA"), recommend("replace_with", "", 0, "ML-DSA")),
@@ -58,7 +58,6 @@ func TestLoadRefusesBadRecommendations(t *testing.T) {
 		},
 		"an unknown algorithm": func(d map[string]any) {
 			unknown := rule("x", "X", nil, "unknown", "unknown")
-			delete(unknown, "citations")
 			d["rules"] = append(rules(d), unknown)
 			ruleAt(d, 0)["recommendations"] = []any{recommend("replace_with", "", 0, "X")}
 		},

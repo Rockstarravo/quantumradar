@@ -25,14 +25,24 @@ type Result struct {
 	// Kind and Name are the canonical subject, when it was recognized.
 	Kind, Name string
 	Exposure   Exposure
-	Classical  Classical
+	// Classical is the headline: the most severe known rating among the
+	// authorities' ratings, given by HeadlineAuthority (empty when no
+	// authority gives a known rating, and Classical is unknown).
+	Classical         Classical
+	HeadlineAuthority string
+	// Ratings are each authority's rating, in tie-break order, with quotes
+	// named by id; Ruleset.Quote gives their text.
+	Ratings []RatingRef
+	// ExposureBasis names the quote the exposure rests on, or is empty.
+	ExposureBasis string
 	// Purposes are the evidence's own purpose or, when it names none, the
 	// rule's defaults for the artifact kind (PurposesAssumed).
 	Purposes        []string
 	PurposesAssumed bool
 	ReasonCodes     []string
 	MissingFacts    []string
-	Citations       []string
+	// Citations are the distinct URLs of every source the answer quotes.
+	Citations []string
 	// Recommendations are the rule's, limited to those for the result's
 	// purposes; when the purpose is unknown, all of them.
 	Recommendations []Recommendation
@@ -50,7 +60,7 @@ type Result struct {
 
 // PurposeTableVersion names the conversion from the wire's purposes to the
 // rules' purposes. A change to the table changes this version.
-const PurposeTableVersion = "1"
+const PurposeTableVersion = "2"
 
 // wirePurposes converts each purpose a collector may send to the rules'
 // purpose. "digest" is the wire's word for hashing. The wire's
@@ -61,6 +71,10 @@ var (
 	wirePurposes = map[string]string{
 		"signature": "signature", "key_establishment": "key_establishment", "encryption": "encryption",
 		"digest": "hashing", "authentication": "authentication", "other": "other",
+		// No collector sends these yet; they name a direction of use that
+		// some ratings split on (SP 800-131A Rev. 2 Tables 1 and 8).
+		"signature_generation": "signature_generation", "signature_verification": "signature_verification",
+		"decryption": "decryption",
 	}
 	keyTransport = map[string]bool{"RSA": true}
 )
@@ -147,7 +161,7 @@ func (r *Ruleset) lookup(e Evidence) Result {
 	facts := Evidence{ArtifactKind: e.ArtifactKind, Purpose: &purpose, KeyBits: bits}
 	for _, rule := range r.bySubject[subjectKey(kind, canonical)] {
 		if matches(rule, facts) {
-			res := answer(rule, kind, canonical, facts)
+			res := r.answer(rule, kind, canonical, facts)
 			if bits != nil {
 				b := *bits
 				res.KeyBits, res.KeyBitsFromName = &b, fromName
@@ -203,22 +217,22 @@ func matches(rule Rule, e Evidence) bool {
 	return low <= *e.KeyBits && *e.KeyBits < high
 }
 
-func answer(rule Rule, kind, canonical string, e Evidence) Result {
+func (r *Ruleset) answer(rule Rule, kind, canonical string, e Evidence) Result {
 	res := Result{
 		RuleID: rule.ID, Kind: kind, Name: canonical,
-		Exposure: rule.Exposure, Classical: rule.Classical,
+		Exposure:     rule.Exposure,
 		ReasonCodes:  slices.Clone(rule.ReasonCodes),
 		MissingFacts: slices.Clone(rule.MissingFacts),
-		Citations:    slices.Clone(rule.Citations),
 	}
+	res.Classical, res.HeadlineAuthority = rule.Headline()
+	r.attachRatings(&res, rule)
 	if p := value(e.Purpose); p != "" {
 		res.Purposes = []string{p}
 	} else {
 		res.Purposes, res.PurposesAssumed = slices.Clone(rule.DefaultPurposes.forKind(e.ArtifactKind)), true
 	}
 	res.Recommendations = recommendationsFor(rule.Recommendations, res.Purposes)
-	bad := rule.Exposure == ExposureVulnerable || rule.Classical == ClassicalDeprecated || rule.Classical == ClassicalBroken
-	if bad && len(res.Recommendations) == 0 {
+	if rule.needsAdvice() && len(res.Recommendations) == 0 {
 		res.ReasonCodes = append(res.ReasonCodes, ReasonNoAdviceForPurpose)
 		if !slices.Contains(res.MissingFacts, "purpose") {
 			res.MissingFacts = append(res.MissingFacts, "purpose")

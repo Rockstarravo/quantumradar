@@ -47,7 +47,7 @@ func yrs(n int) *int { return &n }
 
 func assess(t *testing.T, e knowledge.Evidence, c assessment.HostContext) assessment.Assessment {
 	t.Helper()
-	a, err := assessment.Assess(rules(t).Lookup(e), assessment.PolicyV1(), c)
+	a, err := assessment.Assess(rules(t).Lookup(e), assessment.PolicyV2(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestPolicyRows(t *testing.T) {
 			assessment.HostContext{}, assessment.TierUnknown, assessment.ReasonNotEnoughToRank, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, err := assessment.Assess(tc.r, assessment.PolicyV1(), tc.c)
+			a, err := assessment.Assess(tc.r, assessment.PolicyV2(), tc.c)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +204,7 @@ func TestPolicyRows(t *testing.T) {
 func TestHighestPurposeDecides(t *testing.T) {
 	r := knowledge.Result{Exposure: knowledge.ExposureVulnerable, Classical: knowledge.ClassicalAcceptable,
 		Purposes: []string{"signature", "key_transport"}, PurposesAssumed: true}
-	a, err := assessment.Assess(r, assessment.PolicyV1(), ctx(yrs(10), "", ""))
+	a, err := assessment.Assess(r, assessment.PolicyV2(), ctx(yrs(10), "", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestHighestPurposeDecides(t *testing.T) {
 	}
 	// A purpose the evidence gave is not assumed.
 	r.PurposesAssumed = false
-	if a, _ := assessment.Assess(r, assessment.PolicyV1(), ctx(yrs(10), "", "")); a.Assumed {
+	if a, _ := assessment.Assess(r, assessment.PolicyV2(), ctx(yrs(10), "", "")); a.Assumed {
 		t.Errorf("assumed %v", a.AssumedFacts)
 	}
 }
@@ -235,10 +235,10 @@ func TestRefusesBadInput(t *testing.T) {
 		"revision":     {Revision: -1},
 		"control text": {Exposure: "internet\n"},
 	} {
-		if _, err := assessment.Assess(r, assessment.PolicyV1(), c); !errors.Is(err, assessment.ErrInvalidContext) {
+		if _, err := assessment.Assess(r, assessment.PolicyV2(), c); !errors.Is(err, assessment.ErrInvalidContext) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if _, err := assessment.Assess(r, assessment.PolicyV1(), c); err != nil && strings.Contains(err.Error(), "secret") {
+		if _, err := assessment.Assess(r, assessment.PolicyV2(), c); err != nil && strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: the error echoes the value", name)
 		}
 	}
@@ -246,7 +246,7 @@ func TestRefusesBadInput(t *testing.T) {
 		"years 0": {ConfidentialityYears: yrs(0)}, "years 200": {ConfidentialityYears: yrs(200)},
 		"all set": {Sensitivity: assessment.SensitivityHigh, ConfidentialityYears: yrs(1), Exposure: assessment.ReachIsolated, Criticality: assessment.CriticalityLow, Revision: 1 << 40},
 	} {
-		if _, err := assessment.Assess(r, assessment.PolicyV1(), c); err != nil {
+		if _, err := assessment.Assess(r, assessment.PolicyV2(), c); err != nil {
 			t.Errorf("%s refused: %v", name, err)
 		}
 	}
@@ -278,7 +278,7 @@ func TestEveryContextCombination(t *testing.T) {
 		for _, rc := range reach {
 			for _, c := range crit {
 				for _, y := range years {
-					a, err := assessment.Assess(kx, assessment.PolicyV1(), assessment.HostContext{Sensitivity: s, ConfidentialityYears: y, Exposure: rc, Criticality: c})
+					a, err := assessment.Assess(kx, assessment.PolicyV2(), assessment.HostContext{Sensitivity: s, ConfidentialityYears: y, Exposure: rc, Criticality: c})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -301,7 +301,7 @@ func TestAssessmentOwnsItsSlices(t *testing.T) {
 	r := knowledge.Result{Exposure: knowledge.ExposureResistant, Classical: knowledge.ClassicalAcceptable,
 		Purposes: []string{"encryption"}, Citations: []string{"c"}, ReasonCodes: []string{"r"},
 		Recommendations: []knowledge.Recommendation{{Code: "prefer_for_long_term_secrecy", Algorithms: []string{"AES"}, KeyBits: &bits}}}
-	a, err := assessment.Assess(r, assessment.PolicyV1(), assessment.HostContext{})
+	a, err := assessment.Assess(r, assessment.PolicyV2(), assessment.HostContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestAssessmentOwnsItsSlices(t *testing.T) {
 
 // Nothing is nil, so the JSON never says null.
 func TestJSONHasNoNulls(t *testing.T) {
-	a, err := assessment.Assess(knowledge.Result{}, assessment.PolicyV1(), assessment.HostContext{})
+	a, err := assessment.Assess(knowledge.Result{}, assessment.PolicyV2(), assessment.HostContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestDeadlines(t *testing.T) {
 }
 
 func TestPolicyVersion(t *testing.T) {
-	if v := assessment.PolicyV1().Version(); v != "1" {
+	if v := assessment.PolicyV2().Version(); v != "1" {
 		t.Errorf("version %q", v)
 	}
 	if v := (assessment.Policy{}).Version(); v != "" {

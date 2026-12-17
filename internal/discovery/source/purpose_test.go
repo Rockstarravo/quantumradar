@@ -29,7 +29,7 @@ func demo() { r.GenerateKey(); r.EncryptOAEP(); r.DecryptOAEP(); r.SignPSS(); r.
 		res := rules.Lookup(knowledge.Evidence{ArtifactKind: w.ArtifactKind, Algorithm: w.Algorithm, Purpose: w.Purpose})
 		for _, years := range []int{4, 5, 10} {
 			ctx := assessment.HostContext{Exposure: assessment.ReachInternal, ConfidentialityYears: &years}
-			a, err := assessment.Assess(res, assessment.PolicyV1(), ctx)
+			a, err := assessment.Assess(res, assessment.PolicyV2(), ctx)
 			want, target := assessment.TierMedium, "ML-DSA"
 			if purpose == "encryption" {
 				target = "ML-KEM"
