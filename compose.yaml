@@ -50,7 +50,7 @@ services:
       POSTGRES_PASSWORD_FILE: /config/postgres/password
     volumes:
       - qr-config:/config:ro
-      - qr-database:/var/lib/postgresql/data
+      - qr-database:/var/lib/postgresql
     healthcheck:
       test: [CMD, pg_isready, -U, quantumradar, -d, quantumradar]
       interval: 2s

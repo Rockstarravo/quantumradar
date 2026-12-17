@@ -48,7 +48,7 @@ func TestCompareOrder(t *testing.T) {
 // key size.
 func TestSortKeyFromAssessment(t *testing.T) {
 	r := knowledge.Result{Exposure: knowledge.ExposureVulnerable, Classical: knowledge.ClassicalAcceptable, Purposes: []string{"signature", "key_transport"}}
-	a, err := assessment.Assess(r, assessment.PolicyV1(), assessment.HostContext{Criticality: assessment.CriticalityHigh})
+	a, err := assessment.Assess(r, assessment.PolicyV2(), assessment.HostContext{Criticality: assessment.CriticalityHigh})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestSortKeyFromAssessment(t *testing.T) {
 		t.Errorf("%+v", k)
 	}
 	r.Purposes = []string{"signature"}
-	a, _ = assessment.Assess(r, assessment.PolicyV1(), assessment.HostContext{})
+	a, _ = assessment.Assess(r, assessment.PolicyV2(), assessment.HostContext{})
 	if k := a.SortKey(nil, "", ""); k.KeyExchange || k.KeyBits != nil {
 		t.Errorf("%+v", k)
 	}
@@ -83,5 +83,26 @@ func TestSortList(t *testing.T) {
 	}
 	if want := []string{"high/z", "high/a", "medium/a", "low/a", "unknown/a"}; !slices.Equal(got, want) {
 		t.Errorf("%v", got)
+	}
+}
+
+// Positions follow each order from its first value, so a store sorting by
+// them agrees with Compare.
+func TestPositions(t *testing.T) {
+	k := assessment.SortKey{Priority: assessment.TierHigh, Reach: assessment.ReachInternet, Criticality: assessment.CriticalityHigh, KeyExchange: true}
+	if k.Positions() != [4]int{0, 0, 0, 0} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierUnknown, Reach: assessment.ReachUnknown, Criticality: assessment.CriticalityUnknown}
+	if k.Positions() != [4]int{3, 3, 3, 1} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierMedium, Reach: assessment.ReachInternal, Criticality: assessment.CriticalityModerate}
+	if k.Positions() != [4]int{1, 1, 1, 1} {
+		t.Errorf("%v", k.Positions())
+	}
+	k = assessment.SortKey{Priority: assessment.TierLow, Reach: assessment.ReachIsolated, Criticality: assessment.CriticalityLow}
+	if k.Positions() != [4]int{2, 2, 2, 1} {
+		t.Errorf("%v", k.Positions())
 	}
 }

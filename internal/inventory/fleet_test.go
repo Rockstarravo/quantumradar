@@ -200,7 +200,7 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 	var listed []inventory.Collector
 	cursor := ""
 	for {
-		page, err := f.store.ListCollectors(ctx, cursor, 2)
+		page, err := f.store.ListCollectors(ctx, cursor, 2, nil)
 		must(t, err)
 		listed = append(listed, page.Items...)
 		if page.NextCursor == nil {
@@ -253,7 +253,7 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 	for _, bad := range []string{"x", base64.RawURLEncoding.EncodeToString(make([]byte, 23))} {
 		_, err := f.store.ListAudit(ctx, bad, 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
-		_, err = f.store.ListCollectors(ctx, bad, 10)
+		_, err = f.store.ListCollectors(ctx, bad, 10, nil)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
 	// A well-formed cursor with a line break inside is refused, though Go's
@@ -262,13 +262,13 @@ func TestListCollectorsAndAuditPaging(t *testing.T) {
 	if _, err := f.store.ListAudit(ctx, audit, 10); err != nil {
 		t.Fatalf("well-formed audit cursor: %v", err)
 	}
-	if _, err := f.store.ListCollectors(ctx, collector, 10); err != nil {
+	if _, err := f.store.ListCollectors(ctx, collector, 10, nil); err != nil {
 		t.Fatalf("well-formed collector cursor: %v", err)
 	}
 	for _, br := range []string{"\n", "\r"} {
 		_, err := f.store.ListAudit(ctx, audit[:8]+br+audit[8:], 10)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
-		_, err = f.store.ListCollectors(ctx, collector[:8]+br+collector[8:], 10)
+		_, err = f.store.ListCollectors(ctx, collector[:8]+br+collector[8:], 10, nil)
 		wantCode(t, err, inventory.KindInvalid, "invalid_cursor")
 	}
 	// A time past the int64 range is refused rather than wrapped negative.
@@ -492,7 +492,7 @@ func TestListCollectorsNamesTheirAssets(t *testing.T) {
 	must(t, err)
 
 	byID := func() map[string]inventory.Collector {
-		page, err := f.store.ListCollectors(ctx, "", 10)
+		page, err := f.store.ListCollectors(ctx, "", 10, nil)
 		must(t, err)
 		m := map[string]inventory.Collector{}
 		for _, c := range page.Items {
@@ -536,7 +536,7 @@ func TestListCollectorsNamesTheirAssets(t *testing.T) {
 	if c := byID()[lone]; c.Assets == nil || len(c.Assets) != 0 || c.AssetsTruncated {
 		t.Fatalf("unassigned: %+v", c)
 	}
-	if empty, err := f.store.ListCollectors(ctx, "zzzz", 1); err == nil || len(empty.Items) != 0 {
+	if empty, err := f.store.ListCollectors(ctx, "zzzz", 1, nil); err == nil || len(empty.Items) != 0 {
 		t.Fatalf("bad cursor: %+v %v", empty, err)
 	}
 }

@@ -4,6 +4,16 @@ import { useLoad } from "../useLoad";
 
 const statusText: Record<HealthStatus, string> = { ok: "OK", warn: "Needs attention", fail: "Failing" };
 
+// A link from the server is used only when it is a console route with a
+// simple query, so a check can never point the page anywhere else.
+const routePattern = /^[a-z]+(\?[A-Za-z0-9_=,&-]*)?$/;
+
+export function checkLink(link: string | undefined): { href: string; text: string } | null {
+  if (!link || !routePattern.test(link)) return null;
+  const page = link.split("?")[0] ?? "";
+  return { href: `#/${link}`, text: `Open ${page.charAt(0).toUpperCase()}${page.slice(1)}` };
+}
+
 const summary: Record<HealthStatus, string> = {
   ok: "Everything the server checks is healthy.",
   warn: "The server is running; some things need attention soon.",
@@ -44,6 +54,12 @@ export function HealthView() {
                   </td>
                   <td data-label="What it says">
                     <span>{c.message}</span>
+                    {checkLink(c.link) && (
+                      <>
+                        {" "}
+                        <a href={checkLink(c.link)?.href}>{checkLink(c.link)?.text}</a>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}

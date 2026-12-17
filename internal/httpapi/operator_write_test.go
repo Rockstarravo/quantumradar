@@ -189,6 +189,22 @@ func TestOperatorAssetAndScopeWrites(t *testing.T) {
 		http.StatusBadRequest, "invalid_request")
 	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, `{"revision":2,"selectorHandles":[],"detectors":[],"freshnessHours":8761}`),
 		http.StatusBadRequest, "invalid_request")
+	daily := `{"revision":2,"selectorHandles":["root"],"detectors":["x509"],"freshnessHours":30,"scanHours":24,"dailyUTC":"00:00"}`
+	invalid := strings.Replace(daily, "00:00", "24:00", 1)
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, invalid), http.StatusBadRequest, "invalid_request")
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, daily), http.StatusOK, scopeID, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, scopePath, daily), http.StatusOK, scopeID, true)
+	changed := strings.Replace(daily, "00:00", "23:59", 1)
+	expectError(t, e.json(t, "operator", http.MethodPut, scopePath, changed), http.StatusConflict, "scope_revision_conflict")
+	manual := scopePath + "/scan"
+	badID := strings.Replace(manual, scopeID, "not-a-uuid", 1)
+	expectError(t, e.do(t, "operator", http.MethodPost, badID, "", ""), http.StatusBadRequest, "invalid_request")
+	missing := strings.Replace(manual, scopeID, "aaaaaaaa-0000-4000-8000-00000000ffff", 1)
+	expectError(t, e.do(t, "operator", http.MethodPost, missing, "", ""), http.StatusNotFound, "asset_not_found")
+	expectError(t, e.do(t, "analyst", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "viewer", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.json(t, "operator", http.MethodPost, manual, "{}"), http.StatusBadRequest, "unexpected_body")
+	expectAck(t, e.do(t, "operator", http.MethodPost, manual, "", ""), http.StatusAccepted, scopeID, false)
 	if r := e.do(t, "viewer", http.MethodGet, "/v1/coverage", "", ""); r.body["expected"] != 1.0 || r.body["unknown"] != 1.0 {
 		t.Fatalf("coverage after API registration: %v", r.body)
 	}
@@ -357,4 +373,63 @@ func TestSystemHealthForAdministrators(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectError(t, e.do(t, "admin", http.MethodGet, "/v1/system/health?verbose=1", "", ""), http.StatusBadRequest, "invalid_query")
+}
+
+func TestOperatorSetsHostContext(t *testing.T) {
+	e := newWriteEnv(t)
+	expectAck(t, e.json(t, "operator", http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusOK, newAsset, false)
+	path := "/v1/assets/" + newAsset + "/context"
+	body := `{"revision":1,"sensitivity":"high","confidentialityYears":10,"exposure":"internet","criticality":"high"}`
+
+	expectError(t, e.json(t, "viewer", http.MethodPut, path, body), http.StatusForbidden, "forbidden")
+	expectError(t, e.json(t, "analyst", http.MethodPut, path, body), http.StatusForbidden, "forbidden")
+	expectAck(t, e.json(t, "operator", http.MethodPut, path, body), http.StatusOK, newAsset, false)
+	expectAck(t, e.json(t, "operator", http.MethodPut, path, body), http.StatusOK, newAsset, true)
+
+	stale := e.json(t, "operator", http.MethodPut, path, strings.Replace(body, `"criticality":"high"`, `"criticality":"low"`, 1))
+	expectError(t, stale, http.StatusConflict, "context_revision_stale")
+	ev := e.auditEvents(t, 1)[0]
+	if ev["outcome"] != "failed" || ev["action"] != "asset.context" || ev["targetId"] != newAsset || ev["requestId"] != stale.body["requestId"] {
+		t.Fatalf("failed write audit: %v", ev)
+	}
+	expectError(t, e.json(t, "operator", http.MethodPut, path, strings.Replace(body, `"revision":1`, `"revision":3`, 1)),
+		http.StatusConflict, "context_revision_conflict")
+	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/aaaaaaaa-0000-4000-8000-00000000ffff/context", body),
+		http.StatusNotFound, "asset_not_found")
+	for _, bad := range []string{
+		strings.Replace(body, `"internet"`, `"public"`, 1),
+		strings.Replace(body, `"confidentialityYears":10,`, ``, 1),
+		strings.Replace(body, `{`, `{"x":1,`, 1),
+		`[]`,
+	} {
+		expectError(t, e.json(t, "operator", http.MethodPut, path, bad), http.StatusBadRequest, "invalid_request")
+	}
+	expectError(t, e.json(t, "operator", http.MethodPut, "/v1/assets/not-a-uuid/context", body), http.StatusBadRequest, "invalid_request")
+	expectError(t, e.do(t, "operator", http.MethodPut, path, "text/plain", body), http.StatusBadRequest, "unsupported_media_type")
+
+	// Null years is "unknown"; the next revision may say so.
+	next := `{"revision":2,"sensitivity":"unknown","confidentialityYears":null,"exposure":"unknown","criticality":"unknown"}`
+	expectAck(t, e.json(t, "operator", http.MethodPut, path, next), http.StatusOK, newAsset, false)
+
+	r := e.do(t, "operator", http.MethodGet, "/v1/assets", "", "")
+	items, _ := r.body["items"].([]any)
+	if r.status != http.StatusOK || len(items) != 1 {
+		t.Fatalf("assets: %d %v", r.status, r.body)
+	}
+	c := items[0].(map[string]any)["context"].(map[string]any)
+	if c["revision"] != 2.0 || c["confidentialityYears"] != nil || c["exposure"] != "unknown" || len(c) != 5 {
+		t.Fatalf("context: %v", c)
+	}
+
+	var trail []string
+	for _, ev := range e.auditEvents(t, 20) {
+		if ev["action"] == "asset.context" {
+			trail = append(trail, ev["principalId"].(string)+" "+ev["outcome"].(string))
+		}
+	}
+	// Newest first: the second revision, then each refusal and failure, the
+	// replay, the first revision and the two denials.
+	if len(trail) < 10 || trail[len(trail)-1] != "operator:oidc:viewer-1 denied" || trail[len(trail)-2] != "operator:oidc:analyst-1 denied" {
+		t.Fatalf("audit: %q", trail)
+	}
 }

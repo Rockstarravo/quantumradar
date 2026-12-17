@@ -49,3 +49,39 @@ func TestConfigurationBudgetsAndReadErrors(t *testing.T) {
 		t.Fatalf("unexpected read outcome: %+v, %v", got, err)
 	}
 }
+
+// Legacy settings are what a scan exists to find: an allowlist that only
+// holds modern values would report a weak sshd_config as merely partial.
+func TestConfigurationReportsLegacySettings(t *testing.T) {
+	for _, c := range []struct {
+		dialect, text string
+		want          []string
+	}{
+		{"openssh", "KexAlgorithms diffie-hellman-group1-sha1\nCiphers arcfour\n", []string{"diffie-hellman-group1-sha1", "arcfour"}},
+		{"openssh", "Ciphers 3des-cbc,aes128-cbc,aes192-cbc,aes256-cbc,arcfour128,arcfour256\n",
+			[]string{"3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc", "arcfour128", "arcfour256"}},
+		{"openssh", "KexAlgorithms diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group-exchange-sha256,rsa1024-sha1,rsa2048-sha256,mlkem768nistp256-sha256,mlkem1024nistp384-sha384\n",
+			[]string{"diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1", "diffie-hellman-group-exchange-sha256", "rsa1024-sha1", "rsa2048-sha256", "mlkem768nistp256-sha256", "mlkem1024nistp384-sha384"}},
+		{"nginx", "ssl_protocols SSLv2 SSLv3 TLSv1;\n", []string{"SSLv2", "SSLv3", "TLSv1"}},
+		{"openssl", "MinProtocol = SSLv3\nMaxProtocol = SSLv2\n", []string{"SSLv3", "SSLv2"}},
+	} {
+		got, partial, err := InspectConfiguration(strings.NewReader(c.text), c.dialect)
+		if err != nil || partial || len(got) != len(c.want) {
+			t.Fatalf("%s: unexpected outcome %+v, partial %v, %v", c.dialect, got, partial, err)
+		}
+		for i, v := range c.want {
+			if got[i].Value != v || !KnownConfiguration(c.dialect, got[i]) {
+				t.Errorf("%s: value %d is %+v, want %s", c.dialect, i, got[i], v)
+			}
+		}
+	}
+}
+
+// The allowlist stays an allowlist: an unknown or mangled name is never
+// echoed back, it only marks the file partial.
+func TestConfigurationStillRefusesUnknownNames(t *testing.T) {
+	got, partial, err := InspectConfiguration(strings.NewReader("Ciphers arcfour-synthetic,SSLv3\nKexAlgorithms diffie-hellman-group1-sha1-x\n"), "openssh")
+	if len(got) != 0 || !partial || err != nil {
+		t.Fatalf("unexpected outcome %+v, %v, %v", got, partial, err)
+	}
+}

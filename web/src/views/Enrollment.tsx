@@ -234,6 +234,13 @@ export function Enrollment({
           <p>
             <strong>Collector {status.collectorId?.slice(0, 8)} enrolled</strong> and is assigned to this host. It scans when its timer next runs.
           </p>
+          <p>Check the first scan before treating this host as covered. Review any partial or failed scan before checking priorities.</p>
+          <a className="button" href={`#/scan?assetId=${assetId}`}>
+            Check this host’s scans
+          </a>
+          <a className="button" href={`#/findings?assetId=${assetId}`}>
+            Review this host’s findings
+          </a>
           <a className="button" href="#/collectors">
             See collectors
           </a>

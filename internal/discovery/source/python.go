@@ -25,6 +25,14 @@ var (
 		"TLS": true, "AES": true, "ChaCha20-Poly1305": true, "MD5": true,
 		"SHA-1": true, "SHA-224": true, "SHA-256": true, "SHA-384": true, "SHA-512": true,
 	}
+	// pythonCallPurposes is the wire purpose of each recognized call: the
+	// parser reports hashes only from hashlib calls and AES and
+	// ChaCha20-Poly1305 only from the AEAD classes. The ssl calls show a
+	// protocol, not a purpose, and imports show none.
+	pythonCallPurposes = map[string]string{
+		"AES": purposeEncryption, "ChaCha20-Poly1305": purposeEncryption, "MD5": purposeDigest, "SHA-1": purposeDigest,
+		"SHA-224": purposeDigest, "SHA-256": purposeDigest, "SHA-384": purposeDigest, "SHA-512": purposeDigest,
+	}
 	// pythonManifestLibraries are also what requirements.txt reports.
 	pythonManifestLibraries = map[string]bool{"cryptography": true, "pycryptodome": true, "PyNaCl": true}
 )
@@ -43,6 +51,8 @@ func InspectPythonSource(ctx context.Context, name string, data []byte) ([]Evide
 		if (fact.Kind != "import" && fact.Kind != "static_call") || fact.Line < 1 || fact.Line > lines {
 			return nil, ErrPythonSource
 		}
+		// The purpose is the Go side's, never the parser's.
+		fact.Purpose = ""
 		if fact.Library != "" {
 			if fact.Kind != "import" || fact.Algorithm != "" {
 				return nil, ErrPythonSource
@@ -55,6 +65,9 @@ func InspectPythonSource(ctx context.Context, name string, data []byte) ([]Evide
 		}
 		if !pythonAlgorithms[fact.Algorithm] {
 			return nil, ErrPythonSource
+		}
+		if fact.Kind == "static_call" {
+			fact.Purpose = pythonCallPurposes[fact.Algorithm]
 		}
 		fact.Test = test
 	}

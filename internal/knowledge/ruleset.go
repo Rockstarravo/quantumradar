@@ -1,7 +1,8 @@
 // Package knowledge holds QuantumRadar's cryptographic rules: a versioned,
 // data-only ruleset that maps evidence (a normalized algorithm or library,
 // an optional purpose and an optional key-size band) to a quantum exposure
-// and a classical classification, with reason codes and NIST citations.
+// and, per authority, a classical rating, each resting on a quoted sentence
+// from a named publication.
 //
 // Rules are data. A ruleset is strict JSON (no duplicate keys, no unknown
 // fields) whose predicates are exact matches on typed fields; it holds no
@@ -27,14 +28,13 @@ import (
 )
 
 // SchemaVersion is the only ruleset schema this code reads.
-const SchemaVersion = 1
+const SchemaVersion = 3
 
 // Limits on a ruleset, checked before and while it is read.
 const (
 	MaxBytes        = 1 << 20
 	MaxRules        = 2000
 	MaxAliases      = 4000
-	maxCitations    = 8
 	maxReasonCodes  = 8
 	maxMissingFacts = 4
 	maxPurposes     = 4
@@ -63,6 +63,8 @@ type Classical string
 const (
 	ClassicalAcceptable Classical = "acceptable"
 	ClassicalDeprecated Classical = "deprecated"
+	// ClassicalDisallowed: the source says it shall not be used.
+	ClassicalDisallowed Classical = "disallowed"
 	ClassicalBroken     Classical = "broken"
 	ClassicalUnknown    Classical = "unknown"
 )
@@ -75,23 +77,25 @@ const (
 
 var (
 	exposureValues  = map[Exposure]bool{ExposureVulnerable: true, ExposureResistant: true, ExposureNotApplicable: true, ExposureUnknown: true}
-	classicalValues = map[Classical]bool{ClassicalAcceptable: true, ClassicalDeprecated: true, ClassicalBroken: true, ClassicalUnknown: true}
-	// Purposes are the wire purposes plus what rules assume by default.
+	classicalValues = map[Classical]bool{ClassicalAcceptable: true, ClassicalDeprecated: true, ClassicalDisallowed: true, ClassicalBroken: true, ClassicalUnknown: true}
+	// Purposes are the wire purposes plus what rules assume by default,
+	// and the directions some sources rate apart (signature generation and
+	// verification, decryption), which the wire cannot carry yet.
 	purposes = map[string]bool{
 		"signature": true, "key_transport": true, "key_establishment": true, "authentication": true,
 		"encryption": true, "hashing": true, "protocol": true, "other": true, "unknown": true,
+		"signature_generation": true, "signature_verification": true, "decryption": true,
 	}
 	// recommendationCodes say what a recommendation asks for.
 	recommendationCodes = map[string]bool{"replace_with": true, "prefer_for_long_term_secrecy": true}
-	missingFacts        = map[string]bool{"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true}
-	// citationPrefixes are the only places a citation may point to.
-	citationPrefixes = []string{"https://csrc.nist.gov/pubs/", "https://nvlpubs.nist.gov/nistpubs/"}
-
+	missingFacts        = map[string]bool{
+		"algorithm": true, "keyBits": true, "purpose": true, "usage": true, "protocol_version": true,
+		"key_exchange": true, "authentication": true,
+	}
 	namePattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:/-]{0,63}$`)
 	codePattern    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	idPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	releasePattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
-	citationPath   = regexp.MustCompile(`^[a-z0-9/._-]{1,120}$`)
 )
 
 // ErrInvalid reports a ruleset that is not acceptable. Messages name the
@@ -103,11 +107,20 @@ func invalid(format string, args ...any) error {
 }
 
 // Alias maps another spelling of an algorithm or library to its canonical
-// name, the name rules use.
+// name, the name rules use. KeyBits, for an algorithm alias whose name
+// states its key size (aes128-ctr), is that size.
 type Alias struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Canonical string `json:"canonical"`
+	KeyBits   *int   `json:"keyBits,omitempty"`
+}
+
+// KeySizes lists the only key sizes an algorithm has. Evidence with any
+// other size is not that algorithm as standardized, and is not rated.
+type KeySizes struct {
+	Algorithm string `json:"algorithm"`
+	Bits      []int  `json:"bits"`
 }
 
 // KeyBits is a key-size band: AtLeast <= bits < Below. Either bound may be
@@ -139,29 +152,45 @@ type Recommendation struct {
 
 // Rule is one entry of a ruleset.
 type Rule struct {
-	ID              string          `json:"id"`
-	Algorithm       string          `json:"algorithm,omitempty"`
-	Library         string          `json:"library,omitempty"`
-	Purpose         string          `json:"purpose,omitempty"`
-	KeyBits         *KeyBits        `json:"keyBits,omitempty"`
-	Exposure        Exposure        `json:"exposure"`
-	Classical       Classical       `json:"classical"`
+	ID        string   `json:"id"`
+	Algorithm string   `json:"algorithm,omitempty"`
+	Library   string   `json:"library,omitempty"`
+	Purpose   string   `json:"purpose,omitempty"`
+	KeyBits   *KeyBits `json:"keyBits,omitempty"`
+	Exposure  Exposure `json:"exposure"`
+	// ExposureBasis is the quote the exposure rests on, required when it
+	// is vulnerable or resistant.
+	ExposureBasis *Quote `json:"exposureBasis,omitempty"`
+	// Ratings are the authorities' classical ratings, at most one each.
+	// The strictest known one is the headline (Result.Classical).
+	Ratings         []Rating        `json:"ratings"`
 	DefaultPurposes DefaultPurposes `json:"defaultPurposes"`
 	ReasonCodes     []string        `json:"reasonCodes"`
 	MissingFacts    []string        `json:"missingFacts,omitempty"`
-	Citations       []string        `json:"citations,omitempty"`
 	// Recommendations are required when the rule rates a use vulnerable,
-	// deprecated or broken.
+	// or its headline is deprecated, disallowed or broken.
 	Recommendations []Recommendation `json:"recommendations,omitempty"`
+}
+
+// Headline is the rule's strictest known rating and the authority that
+// gives it.
+func (rule Rule) Headline() (Classical, string) { return headline(rule.Ratings) }
+
+// needsAdvice reports whether the rule must say what to move to.
+func (rule Rule) needsAdvice() bool {
+	h, _ := rule.Headline()
+	return rule.Exposure == ExposureVulnerable || h == ClassicalDeprecated || h == ClassicalDisallowed || h == ClassicalBroken
 }
 
 // document is the ruleset as written.
 type document struct {
-	SchemaVersion  int     `json:"schemaVersion"`
-	ReleaseVersion string  `json:"releaseVersion"`
-	ReleasedAt     string  `json:"releasedAt"`
-	Aliases        []Alias `json:"aliases"`
-	Rules          []Rule  `json:"rules"`
+	SchemaVersion  int        `json:"schemaVersion"`
+	ReleaseVersion string     `json:"releaseVersion"`
+	ReleasedAt     string     `json:"releasedAt"`
+	Aliases        []Alias    `json:"aliases"`
+	Sources        []Source   `json:"sources"`
+	KeySizes       []KeySizes `json:"keySizes,omitempty"`
+	Rules          []Rule     `json:"rules"`
 }
 
 // Ruleset is a loaded, checked ruleset. It is immutable.
@@ -175,6 +204,15 @@ type Ruleset struct {
 	canonical map[string]map[string]string
 	// bySubject holds each subject's rules, most specific first.
 	bySubject map[string][]Rule
+	// aliasBits maps a folded algorithm alias to the key size its name
+	// states.
+	aliasBits map[string]int64
+	// keySizes maps a canonical algorithm to its only key sizes.
+	keySizes map[string][]int64
+	// sources maps a source id to its source; quotes maps a quote id to
+	// its quote.
+	sources map[string]Source
+	quotes  map[string]Quote
 }
 
 // ReleaseVersion is the ruleset's release, such as 2026.12.0.
@@ -218,8 +256,8 @@ func build(doc document, digest [32]byte) (*Ruleset, error) {
 	if err != nil || released.Location() != time.UTC || doc.ReleasedAt != released.Format(time.RFC3339) {
 		return nil, invalid("releasedAt must be an RFC 3339 UTC time like 2026-12-13T00:00:00Z")
 	}
-	if len(doc.Rules) == 0 || len(doc.Rules) > MaxRules || len(doc.Aliases) > MaxAliases {
-		return nil, invalid("a ruleset holds 1 to %d rules and at most %d aliases", MaxRules, MaxAliases)
+	if len(doc.Rules) == 0 || len(doc.Rules) > MaxRules || len(doc.Aliases) > MaxAliases || len(doc.Sources) > maxSources {
+		return nil, invalid("a ruleset holds 1 to %d rules, at most %d aliases and at most %d sources", MaxRules, MaxAliases, maxSources)
 	}
 	r := &Ruleset{releaseVersion: doc.ReleaseVersion, releasedAt: released, digest: digest,
 		rules: doc.Rules, aliasCount: len(doc.Aliases)}

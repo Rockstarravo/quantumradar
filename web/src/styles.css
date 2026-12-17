@@ -1006,3 +1006,191 @@ button.danger {
 .next-steps p {
   margin: 0.4rem 0;
 }
+
+/* Priorities: a badge per finding, the assumed marker and the reasons. The
+   word always carries the meaning; colour only repeats it. */
+.priority {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.priority-high {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.priority-medium {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.priority-low {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.priority-unknown,
+.priority-pending {
+  border-style: dashed;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.priority-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.assumed {
+  font-size: 0.8rem;
+  font-style: italic;
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+
+.priority-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+ul.reasons {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.drawer h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.cards.priorities button.card strong {
+  font-size: 1.9rem;
+}
+
+/* Collector health: the count that links to Collectors, and the drawer's
+   problem, what is being done and the next step, one under the other. */
+.attention {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--warn);
+}
+
+dl.advice {
+  display: block;
+}
+
+dl.advice dt {
+  margin-top: 0.75rem;
+}
+
+dl.advice dd + dd {
+  margin-top: 0.5rem;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.command code {
+  overflow-wrap: anywhere;
+}
+
+/* A newer saved host description, shown beside the operator's draft. */
+.conflict {
+  border: 1px solid var(--warn);
+  border-left-width: 4px;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.conflict h4 {
+  margin: 0 0 0.25rem;
+}
+
+.conflict tr.changed td {
+  font-weight: 600;
+}
+
+/* Ratings: the headline with its source, a badge per source, and the
+   quotes that say why. Colour follows severity; the words carry the meaning. */
+.rating,
+.source-badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rating-broken,
+.rating-disallowed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.rating-deprecated {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.rating-acceptable {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.rating-unknown,
+.rating-none,
+.rating-pending {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.source-badge {
+  white-space: normal;
+}
+
+.source-badge.headline {
+  border-width: 2px;
+}
+
+.source-badges {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+}
+
+.source-badges > li {
+  margin: 0 0 0.9rem;
+}
+
+.quote blockquote {
+  margin: 0.4rem 0 0.2rem;
+  padding: 0.2rem 0 0.2rem 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.quote p {
+  margin: 0 0 0.4rem;
+}
+
+.rating-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  list-style: none;
+  padding: 0;
+}

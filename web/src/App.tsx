@@ -127,7 +127,7 @@ export function App() {
           {active?.path === "findings" && <FindingsView query={route.query} />}
           {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
           {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
-          {active?.path === "collectors" && <CollectorsView />}
+          {active?.path === "collectors" && <CollectorsView query={route.query} />}
           {active?.path === "health" && <HealthView />}
         </main>
       </ToastProvider>

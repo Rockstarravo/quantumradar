@@ -1,18 +1,37 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Finding, type FindingEvidence, type FindingFilters, type FindingSummary } from "../api";
+import { api, type Assessment, type Finding, type FindingEvidence, type FindingFilters, type FindingSummary } from "../api";
 import { CopyButton } from "../CopyButton";
 import { Drawer } from "../Drawer";
 import { concernHelp, concernLabel, detectorLabel, kindLabel, stateLabel } from "../labels";
+import {
+  classicalLabel,
+  deadlineText,
+  exposureLabel,
+  keySizeText,
+  factLabel,
+  hostFacts,
+  pending,
+  priorityHelp,
+  priorityLabel,
+  priorityOrder,
+  purposeLabel,
+  reasonText,
+  priorityHelpFor,
+  recommendationText,
+  relevantRecommendations,
+} from "../priority";
 import { Ago, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
+import { RatingCell, RatingDetails } from "./Ratings";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
 
-const defaults: FindingFilters = { sort: "asset", state: "current", assetId: "", algorithm: "", concern: "", q: "" };
-const sorts = ["asset", "recent", "oldest"] as const;
+// The list opens with the most severe rating first, then by priority.
+const defaults: FindingFilters = { sort: "rating", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
+const sorts = ["rating", "priority", "asset", "recent", "oldest"] as const;
 
 // filtersFrom reads the filters from the fragment's query, so a link can
 // open the list already narrowed. Unknown parameters are ignored; values
@@ -23,6 +42,7 @@ export function filtersFrom(query: string): FindingFilters {
   return {
     sort: (sorts as readonly string[]).includes(sort) ? (sort as FindingFilters["sort"]) : defaults.sort,
     state: p.has("state") ? (p.get("state") ?? "") : defaults.state,
+    priority: p.get("priority") ?? "",
     assetId: p.get("assetId") ?? "",
     algorithm: p.get("algorithm") ?? "",
     concern: p.get("concern") ?? "",
@@ -86,7 +106,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
     setFilters((f) => ({ ...f, ...next }));
     pager.reset();
   }
-  const narrowed = key !== "" && key !== "sort=recent" && key !== "sort=oldest";
+  const narrowed = key !== "" && !/^sort=(priority|asset|recent|oldest)$/.test(key);
 
   return (
     <section aria-labelledby="findings-title">
@@ -94,6 +114,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
       <Status load={summary} retry={retrySummary} />
       {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
 
+      {narrowed && <p className="muted">Counts above cover the fleet. The list matches all selected filters. Use Clear filters to start over.</p>}
       <div className="filters" role="search">
         <label>
           Search
@@ -108,6 +129,17 @@ export function FindingsView({ query = "" }: { query?: string }) {
             <option value="stale">Not seen recently</option>
             <option value="confirmed_removed">Removed</option>
             <option value="">Everything</option>
+          </select>
+        </label>
+        <label>
+          Priority
+          <select value={filters.priority} onChange={(e) => change({ priority: e.target.value })}>
+            <option value="">Any</option>
+            {[...priorityOrder, pending].map((p) => (
+              <option key={p} value={p}>
+                {priorityLabel(p)}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -151,6 +183,8 @@ export function FindingsView({ query = "" }: { query?: string }) {
         <label>
           Sort by
           <select value={filters.sort} onChange={(e) => change({ sort: e.target.value as FindingFilters["sort"] })}>
+            <option value="rating">Rating</option>
+            <option value="priority">Priority</option>
             <option value="asset">Host name</option>
             <option value="recent">Recently seen</option>
             <option value="oldest">First found</option>
@@ -169,6 +203,27 @@ export function FindingsView({ query = "" }: { query?: string }) {
         )}
       </div>
 
+      {narrowed && (
+        <div className="filters" role="group" aria-label="Active filters">
+          {(["state", "priority", "concern", "assetId", "algorithm", "q"] as const).map((field) => {
+            if (filters[field] === defaults[field]) return null;
+            const labels = { state: "show", priority: "priority", concern: "concern", assetId: "host", algorithm: "algorithm", q: "search" };
+            return (
+              <button
+                type="button"
+                key={field}
+                onClick={() => {
+                  if (field === "q") setTyped("");
+                  change({ [field]: defaults[field] });
+                }}
+              >
+                Reset {labels[field]} · {filters[field] || "Everything"}
+              </button>
+            );
+          })}
+          <small>Bookmark this page to reopen these filters. The address includes your search terms.</small>
+        </div>
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
@@ -182,11 +237,12 @@ export function FindingsView({ query = "" }: { query?: string }) {
             <table className="stack">
               <thead>
                 <tr>
+                  <th scope="col">Rating</th>
+                  <th scope="col">Priority</th>
                   <th scope="col">Host</th>
                   <th scope="col">What was found</th>
                   <th scope="col">Details</th>
                   <th scope="col">Concerns</th>
-                  {/* Milestone 4 adds a quantum risk column here. */}
                   <th scope="col">State</th>
                   <th scope="col">Last seen</th>
                   <th scope="col">
@@ -197,6 +253,12 @@ export function FindingsView({ query = "" }: { query?: string }) {
               <tbody>
                 {load.value.items.map((f) => (
                   <tr key={`${f.assetId}/${f.scopeId}/${f.fingerprint}`}>
+                    <td data-label="Rating">
+                      {f.assessment ? <RatingCell assessment={f.assessment} /> : <span className="muted">Not rated yet</span>}
+                    </td>
+                    <td data-label="Priority">
+                      <PriorityBadge finding={f} />
+                    </td>
                     <td data-label="Host">{f.assetName}</td>
                     <td data-label="What was found">
                       {kindLabel(f.artifactKind)}
@@ -247,10 +309,19 @@ function Summary({ summary, filters, change }: { summary: FindingSummary; filter
       </button>
     );
   };
+  const byPriority = new Map(summary.byPriority.map((c) => [c.key, c.count]));
   return (
     <>
+      <div className="cards priorities" role="group" aria-label="Current findings by priority">
+        {priorityOrder.map((p) => (
+          <Fragment key={p}>{card(priorityLabel(p), byPriority.get(p) ?? 0, { state: "current", priority: p }, priorityHelp[p])}</Fragment>
+        ))}
+        {/* Shown only while the worker catches up, so it never looks like a risk level. */}
+        {(byPriority.get(pending) ?? 0) > 0 &&
+          card(priorityLabel(pending), byPriority.get(pending) ?? 0, { state: "current", priority: pending }, priorityHelp[pending])}
+      </div>
       <div className="cards">
-        {card("Current findings", summary.total, { state: "current", concern: "" })}
+        {card("Current findings", summary.total, { state: "current", concern: "", priority: "" })}
         {card("Weak keys", summary.weakKeys, { state: "current", concern: "weak_key" }, concernHelp.weak_key)}
         {card("Legacy algorithms", summary.legacyAlgorithms, { state: "current", concern: "legacy_algorithm" }, concernHelp.legacy_algorithm)}
         {card("New", summary.new, { state: "new", concern: "" })}
@@ -305,6 +376,139 @@ function Concerns({ concerns }: { concerns: string[] }) {
   );
 }
 
+// PriorityBadge shows a finding's priority, marking one that rests on an
+// assumption or waits to be ranked again.
+export function PriorityBadge({ finding: f }: { finding: Finding }) {
+  const a = f.assessment;
+  if (!a)
+    return (
+      <span className="priority priority-pending" title={priorityHelp[pending]}>
+        {priorityLabel(pending)}
+      </span>
+    );
+  return (
+    <span className="priority-cell">
+      <span className={`priority priority-${a.priority}`} title={priorityHelpFor(a)}>
+        {priorityLabel(a.priority)}
+      </span>
+      {a.assumed && (
+        <span className="assumed" title={`Rests on a default for ${a.assumedFacts.map(factLabel).join(", ")}.`}>
+          assumed
+        </span>
+      )}
+      {f.rankingPending && (
+        <span className="muted" title="New facts are waiting to be ranked; this is the previous ranking.">
+          updating
+        </span>
+      )}
+    </span>
+  );
+}
+
+// PriorityDetails explains an assessment: why, what to move to, by when,
+// and what it assumed. It says which rules decided, so a reader can check.
+function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; assessment: Assessment }) {
+  // The same advice for two uses is said once.
+  const advice = [...new Set(relevantRecommendations(a).map(recommendationText))];
+  const assumedHost = a.assumedFacts.filter((x) => hostFacts.has(x));
+  return (
+    <>
+      <p className="priority-line">
+        <PriorityBadge finding={f} /> <span className="muted">{priorityHelpFor(a)}</span>
+      </p>
+      <dl>
+        <dt>Evidence type</dt>
+        <dd>{f.evidenceType.replaceAll("_", " ")}</dd>
+        <dt>Quantum computer</dt>
+        <dd>{a.exposure === "resistant" ? `${exposureLabel(a.exposure)}, as of rules ${a.rulesetVersion}` : exposureLabel(a.exposure)}</dd>
+        <dt>Today</dt>
+        <dd>{classicalLabel(a.classical)}</dd>
+        {a.purposes.length > 0 && (
+          <>
+            <dt>Used for</dt>
+            <dd>{a.purposes.map(purposeLabel).join(", ")}</dd>
+          </>
+        )}
+        {a.keyBits !== undefined && (
+          <>
+            <dt>Key size assessed</dt>
+            <dd>{keySizeText(a.keyBits, a.keyBitsFromName)}</dd>
+          </>
+        )}
+      </dl>
+      {f.artifactKind === "source" && <p>Source evidence does not confirm runtime use.</p>}
+      <h4>Why this priority</h4>
+      <p>The priority comes from the headline rating plus the host details.</p>
+      {a.reasonCodes.length > 0 && (
+        <ul className="reasons">
+          {a.reasonCodes.map((r) => (
+            <li key={r}>{reasonText(r)}</li>
+          ))}
+        </ul>
+      )}
+      {a.exposure === "vulnerable" && advice.length === 0 && <p>No specific replacement is available. Verify the algorithm and its purpose.</p>}
+      {advice.length > 0 && (
+        <>
+          <h4>What to move to</h4>
+          <ul className="reasons">
+            {advice.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {a.deadlines.length > 0 && (
+        <>
+          <h4>Deadlines</h4>
+          <ul className="reasons">
+            {a.deadlines.map((d) => (
+              <li key={`${d.code}/${d.purpose ?? ""}`}>{deadlineText(d.code, d.purpose, d.date)}</li>
+            ))}
+          </ul>
+          <p className="muted">Deadlines are shown for planning. They never change the priority.</p>
+        </>
+      )}
+      {a.assumed && (
+        <>
+          <h4>Assumed</h4>
+          <p>
+            Nobody has said {a.assumedFacts.map(factLabel).join(", or ")}, so the priority uses a default.
+            {assumedHost.length > 0 && <> An operator can describe this host in Fleet to replace it.</>}
+          </p>
+        </>
+      )}
+      {a.missingFacts.length > 0 && (
+        <>
+          <h4>Would help to know</h4>
+          <ul className="reasons">
+            {a.missingFacts.map((m) => (
+              <li key={m}>{factLabel(m)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {a.citations.length > 0 && (
+        <>
+          <h4>Sources</h4>
+          <ul className="reasons">
+            {a.citations.map((c) => (
+              <li key={c}>
+                <a href={c} target="_blank" rel="noopener noreferrer">
+                  {c}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="muted">
+        Ranked by rule {a.ruleId} in rules {a.rulesetVersion}, policy {a.policyVersion}
+        {a.contextRevision > 0 ? `, host description revision ${a.contextRevision}` : ", host not described"}.
+      </p>
+    </>
+  );
+}
+
 function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: () => void }) {
   const e = f.evidence;
   const row = (label: string, value: ReactNode) =>
@@ -316,6 +520,15 @@ function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: ()
     );
   return (
     <Drawer title={`${kindLabel(f.artifactKind)} on ${f.assetName}`} onClose={onClose}>
+      {f.assessment && (
+        <>
+          <h3>Why this rating</h3>
+          <RatingDetails finding={f} assessment={f.assessment} />
+        </>
+      )}
+      <h3>Priority</h3>
+      {f.assessment ? <PriorityDetails finding={f} assessment={f.assessment} /> : <p className="muted">{priorityHelp[pending]}</p>}
+      <h3>Finding</h3>
       <dl>
         {row("Host", f.assetName)}
         {row("What", kindLabel(f.artifactKind) + (f.identity ? ` · ${f.identity}` : ""))}

@@ -1,0 +1,44 @@
+# OSV-Scanner reads this file for tools/semgrep/requirements.txt. Semgrep is
+# a CI tool here, never shipped.
+#
+# semgrep 1.189.0, the newest release, pins mcp==1.29.0 and wcmatch~=8.3, so
+# the fixed versions (mcp 1.30.0, wcmatch 11.2) cannot be installed beside it.
+# - mcp: every advisory is in the MCP HTTP transports, OAuth client or
+#   server authentication. CI runs only "semgrep --test" and "semgrep scan"
+#   (scripts/ci/semgrep.sh), which start no MCP client or server.
+# - wcmatch: slow matching of a crafted file name against a multi-star
+#   pattern. Semgrep only matches the paths of this repository's own
+#   checkout, and the CI job has a time limit, so the worst case is a slow
+#   job, not a wrong result.
+# Each entry expires: on that date the scan fails again and the exception is
+# looked at afresh (or semgrep is upgraded once it allows the fixes).
+# Recorded in docs/STATUS.md (PR 1, F2).
+[[IgnoredVulns]]
+id = "GHSA-5h93-6whr-6q8j"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "mcp HTTP client transport; semgrep scan starts no MCP client. Fixed mcp is blocked by semgrep's pin."
+
+[[IgnoredVulns]]
+id = "GHSA-84m7-p3x7-pcfv"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "mcp Streamable HTTP server; semgrep scan starts no MCP server. Fixed mcp is blocked by semgrep's pin."
+
+[[IgnoredVulns]]
+id = "GHSA-qx49-fqc8-xw99"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "mcp OAuth client; semgrep scan starts no MCP client. Fixed mcp is blocked by semgrep's pin."
+
+[[IgnoredVulns]]
+id = "GHSA-rwrf-2pqf-9j8j"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "mcp client output-schema validation; semgrep scan starts no MCP client. Fixed mcp is blocked by semgrep's pin."
+
+[[IgnoredVulns]]
+id = "GHSA-w4fh-qvv9-3v23"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "mcp server bearer authentication; semgrep scan starts no MCP server. Fixed mcp is blocked by semgrep's pin."
+
+[[IgnoredVulns]]
+id = "GHSA-53pm-wgxf-c6qf"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "wcmatch slow match on crafted file names; only this repository's paths are matched, under a job time limit. Fix blocked by semgrep's wcmatch~=8.3 pin."

@@ -11,9 +11,17 @@ import (
 // slice is a fresh copy, and none is nil, so the same inputs always give
 // byte-identical JSON.
 type Assessment struct {
-	Priority  Tier                `json:"priority"`
-	Exposure  knowledge.Exposure  `json:"exposure"`
-	Classical knowledge.Classical `json:"classical"`
+	Priority Tier               `json:"priority"`
+	Exposure knowledge.Exposure `json:"exposure"`
+	// Classical is the headline rating: the strictest of the authorities'
+	// ratings, given by HeadlineAuthority (empty when unknown). Ratings
+	// are each authority's own, with quotes named by id; the ruleset the
+	// assessment names gives their text.
+	Classical         knowledge.Classical   `json:"classical"`
+	HeadlineAuthority string                `json:"headlineAuthority"`
+	Ratings           []knowledge.RatingRef `json:"ratings"`
+	// ExposureBasis names the quote the exposure rests on, or is empty.
+	ExposureBasis string `json:"exposureBasis"`
 	// Purposes are the purposes assessed, as the rules gave them.
 	Purposes []string `json:"purposes"`
 	// Assumed is set when the priority rests on a fact nobody gave; the
@@ -31,13 +39,20 @@ type Assessment struct {
 	// shown, never used to rank: the same facts give the same priority on
 	// any day.
 	Deadlines []Deadline `json:"deadlines"`
+	// KeyBits is the key size assessed: the evidence's own, or the one its
+	// algorithm's name states (KeyBitsFromName). Absent when unknown or
+	// refused.
+	KeyBits         *int64 `json:"keyBits,omitempty"`
+	KeyBitsFromName bool   `json:"keyBitsFromName"`
 	// Context is the host context used, with defaults filled in.
-	Context         HostContext `json:"context"`
-	RuleID          string      `json:"ruleId"`
-	RulesetVersion  string      `json:"rulesetVersion"`
-	RulesetDigest   string      `json:"rulesetDigest"`
-	PolicyVersion   string      `json:"policyVersion"`
-	ContextRevision int64       `json:"contextRevision"`
+	Context        HostContext `json:"context"`
+	RuleID         string      `json:"ruleId"`
+	RulesetVersion string      `json:"rulesetVersion"`
+	RulesetDigest  string      `json:"rulesetDigest"`
+	PolicyVersion  string      `json:"policyVersion"`
+	// PurposeTableVersion names the conversion of the evidence's purpose.
+	PurposeTableVersion string `json:"purposeTableVersion"`
+	ContextRevision     int64  `json:"contextRevision"`
 }
 
 // Assess ranks the rules' answer for one piece of evidence on a host with
@@ -68,18 +83,25 @@ func Assess(res knowledge.Result, policy Policy, ctx HostContext) (Assessment, e
 	rested, reasons, missing := summarize(outcomes, top, res)
 	a := Assessment{
 		Priority: top, Exposure: res.Exposure, Classical: res.Classical,
+		HeadlineAuthority: res.HeadlineAuthority, Ratings: copyRatings(res.Ratings), ExposureBasis: res.ExposureBasis,
 		Purposes:        purposes,
 		ReasonCodes:     reasons,
 		MissingFacts:    missing,
 		AssumedFacts:    assumedFacts(rested, host, res.PurposesAssumed),
 		Citations:       orEmpty(res.Citations),
 		Recommendations: copyRecommendations(res.Recommendations),
-		Deadlines:       deadlinesFor(res, purposes),
+		Deadlines:       deadlinesFor(res),
 		Context:         host.ctx,
 		RuleID:          res.RuleID,
 		RulesetVersion:  res.RulesetVersion, RulesetDigest: res.RulesetDigest,
-		PolicyVersion:   policy.version,
-		ContextRevision: ctx.Revision,
+		PolicyVersion:       policy.version,
+		PurposeTableVersion: res.PurposeTableVersion,
+		KeyBitsFromName:     res.KeyBitsFromName,
+		ContextRevision:     ctx.Revision,
+	}
+	if res.KeyBits != nil {
+		bits := *res.KeyBits
+		a.KeyBits = &bits
 	}
 	a.Assumed = len(a.AssumedFacts) > 0
 	return a, nil
@@ -189,22 +211,25 @@ func (a Assessment) SortKey(keyBits *int64, hostName, fingerprint string) SortKe
 	return k
 }
 
+// Positions places the key in the fixed sort order, for a store that must
+// sort by it: tier, reach, criticality and purpose (key exchange first),
+// each counted from 0 for the first in its order. They are positions in a
+// list, not a score, and are never added up.
+func (k SortKey) Positions() [4]int {
+	purpose := 1
+	if k.KeyExchange {
+		purpose = 0
+	}
+	return [4]int{k.Priority.order(), reachOrder(k.Reach), criticalityOrder(k.Criticality), purpose}
+}
+
 // Compare orders two findings: negative when a comes first.
 func Compare(a, b SortKey) int {
-	if c := cmp.Compare(a.Priority.order(), b.Priority.order()); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(reachOrder(a.Reach), reachOrder(b.Reach)); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(criticalityOrder(a.Criticality), criticalityOrder(b.Criticality)); c != 0 {
-		return c
-	}
-	if a.KeyExchange != b.KeyExchange {
-		if a.KeyExchange {
-			return -1
+	pa, pb := a.Positions(), b.Positions()
+	for i := range pa {
+		if c := cmp.Compare(pa[i], pb[i]); c != 0 {
+			return c
 		}
-		return 1
 	}
 	if c := compareBits(a.KeyBits, b.KeyBits); c != 0 {
 		return c
@@ -253,4 +278,21 @@ func compareBits(a, b *int64) int {
 	default:
 		return cmp.Compare(*a, *b)
 	}
+}
+
+// copyRatings copies ratings with no nil slice, so the same ratings always
+// give the same JSON.
+func copyRatings(in []knowledge.RatingRef) []knowledge.RatingRef {
+	out := make([]knowledge.RatingRef, 0, len(in))
+	for _, r := range in {
+		c := r
+		c.Support = orEmpty(r.Support)
+		c.MissingFacts = orEmpty(r.MissingFacts)
+		if r.Until != nil {
+			u := *r.Until
+			c.Until = &u
+		}
+		out = append(out, c)
+	}
+	return out
 }

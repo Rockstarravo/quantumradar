@@ -199,7 +199,8 @@ func TestDoctorReadsTheDatabaseWithoutChangingIt(t *testing.T) {
 	for _, line := range []string{
 		"warn  worker: 1 job waiting for more than 5 minutes; check that the worker is running",
 		"warn  findings: 1 scan could not update the findings; retry them from the scan's page in the console",
-		"warn  collectors: 2 of 3 active not heard from in a day; see Collectors in the console",
+		"warn  collectors: 1 collector not heard from in a day: collector 00000000. Open Collectors in the console.",
+		"warn  collectors: 1 collector enrolled but never reported: collector 00000000. Open Collectors in the console.",
 	} {
 		if err != nil || !strings.Contains(out, line) {
 			t.Fatalf("missing %q: %v %q", line, err, out)
@@ -213,7 +214,7 @@ func TestDoctorReadsTheDatabaseWithoutChangingIt(t *testing.T) {
 	}
 	out, _ = runDoctor(t, now, args...)
 	if !strings.Contains(out, "ok    worker: keeping up") || strings.Contains(out, "findings:") ||
-		!strings.Contains(out, "ok    collectors: 3 active, all heard from in the last day") {
+		!strings.Contains(out, "ok    collectors: 3 active, all heard from in the last 30 minutes with nothing stuck") {
 		t.Fatalf("all well: %q", out)
 	}
 

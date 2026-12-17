@@ -184,14 +184,14 @@ func newTransport(base string, roots *x509.CertPool, getCert func(*tls.Certifica
 	}, nil
 }
 
-// send marshals in once and delivers it until an answer is final. want is
+// send marshals in once and POSTs it until an answer is final. want is
 // the only success status; out receives its body.
-func (t *transport) send(ctx context.Context, method, path string, in any, want int, out any) error {
+func (t *transport) send(ctx context.Context, path string, in any, want int, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	return t.exchange(ctx, method, path, body, want, func(data []byte) error { return json.Unmarshal(data, out) })
+	return t.exchange(ctx, http.MethodPost, path, body, want, func(data []byte) error { return json.Unmarshal(data, out) })
 }
 
 // exchange delivers body (nil for none) until an answer is final; decode
@@ -317,7 +317,7 @@ func Enroll(ctx context.Context, state *State, enrollURL string, roots *x509.Cer
 	}
 	var cert contracts.Certificate
 	req := contracts.EnrollmentRequest{Authorization: authorization, CSR: csr, Version: version}
-	if err := t.send(ctx, http.MethodPost, "/v1/collectors/enroll", req, http.StatusCreated, &cert); err != nil {
+	if err := t.send(ctx, "/v1/collectors/enroll", req, http.StatusCreated, &cert); err != nil {
 		return nil, err
 	}
 	if !contracts.ValidUUID(cert.CollectorID) {
@@ -425,7 +425,7 @@ func (c *Client) RenewIfDue(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	var cert contracts.Certificate
-	if err := c.t.send(ctx, http.MethodPost, "/v1/collector/certificate", contracts.RenewalRequest{CSR: csr}, http.StatusCreated, &cert); err != nil {
+	if err := c.t.send(ctx, "/v1/collector/certificate", contracts.RenewalRequest{CSR: csr}, http.StatusCreated, &cert); err != nil {
 		return false, err
 	}
 	if cert.CollectorID != current.CollectorID {
@@ -444,16 +444,6 @@ func (c *Client) RenewIfDue(ctx context.Context) (bool, error) {
 	// The renewed certificate must be used for new connections.
 	c.t.client.CloseIdleConnections()
 	return true, c.state.remove(pendingKeyFile)
-}
-
-// Heartbeat reports health; it never implies scan success.
-func (c *Client) Heartbeat(ctx context.Context, capabilities []string, spoolBytes int64, lastScanID *string) error {
-	var ack contracts.Ack
-	hb := contracts.Heartbeat{Version: c.version, Capabilities: capabilities, SpoolBytes: spoolBytes, LastScanID: lastScanID}
-	if hb.Capabilities == nil {
-		hb.Capabilities = []string{}
-	}
-	return c.t.send(ctx, http.MethodPost, "/v1/collector/heartbeat", hb, http.StatusOK, &ack)
 }
 
 // Scan is one finished scan ready for upload.

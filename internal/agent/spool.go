@@ -24,10 +24,10 @@ import (
 const (
 	spoolDir = "spool"
 	// DefaultSpoolLimit bounds the bytes a collector keeps for delivery.
-	DefaultSpoolLimit = 256 << 20
+	DefaultSpoolLimit = contracts.DefaultSpoolLimit
 	// SpoolRetention is how long an undelivered scan is kept. The server
 	// expires open scans after the same time, so older ones cannot land.
-	SpoolRetention = 7 * 24 * time.Hour
+	SpoolRetention = contracts.SpoolRetention
 	metaFile       = "meta.json"
 	progressFile   = "next"
 	maxStepFile    = 1 << 20 // the server's request body limit
@@ -47,6 +47,8 @@ type Spool struct {
 	dir   string
 	limit int64
 	now   func() time.Time
+	// state keeps the log of scans removed unsent for the next heartbeat.
+	state *State
 }
 
 // SpoolEntry describes one undelivered scan.
@@ -94,7 +96,21 @@ func (s *State) Spool(limit int64, now func() time.Time) (*Spool, error) {
 			}
 		}
 	}
-	return &Spool{dir: dir, limit: limit, now: now}, nil
+	return &Spool{dir: dir, limit: limit, now: now, state: s}, nil
+}
+
+// ExistingSpool opens the spool to read it, without creating it or
+// clearing anything an interrupted run left: nil when there is none. The
+// collector's check uses it, since it changes nothing on the host.
+func (s *State) ExistingSpool(now func() time.Time) (*Spool, error) {
+	dir := s.path(spoolDir)
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err := checkPrivateDir(dir); err != nil {
+		return nil, err
+	}
+	return &Spool{dir: dir, limit: DefaultSpoolLimit, now: now, state: s}, nil
 }
 
 func checkPrivateDir(dir string) error {
@@ -469,8 +485,9 @@ func terminal(err error) (string, bool) {
 }
 
 // Drain delivers spooled scans oldest first. A scan the server can never
-// accept, or one older than the retention period, is removed and reported.
-// Any other failure stops delivery and keeps every remaining scan.
+// accept, or one older than the retention period, is removed and reported,
+// and recorded for the next heartbeat before it is removed. Any other
+// failure stops delivery and keeps every remaining scan.
 func (c *Client) Drain(ctx context.Context, sp *Spool) (DrainResult, error) {
 	res := DrainResult{Delivered: []string{}, Discarded: []Discard{}}
 	entries, err := sp.Entries()
@@ -483,7 +500,11 @@ func (c *Client) Drain(ctx context.Context, sp *Spool) (DrainResult, error) {
 		case err == nil && reason == "":
 			res.Delivered = append(res.Delivered, e.ScanID)
 		case reason != "":
-			res.Discarded = append(res.Discarded, Discard{ScanID: e.ScanID, Reason: reason})
+			d := Discard{ScanID: e.ScanID, Reason: reason}
+			if err := sp.state.RecordDrops([]Discard{d}); err != nil {
+				return res, err
+			}
+			res.Discarded = append(res.Discarded, d)
 		default:
 			return res, fmt.Errorf("scan %s: %w", e.ScanID, err)
 		}

@@ -40,6 +40,100 @@ export interface Finding {
   assetName: string;
   concerns: string[];
   evidence: FindingEvidence | null;
+  // The latest ranking, or null before the first one.
+  assessment: Assessment | null;
+  // True while a newer ranking is on its way; assessment is the previous one.
+  rankingPending: boolean;
+  // The text of each quote the assessment names, by quote id; empty when
+  // the ruleset it was ranked with is no longer loaded.
+  quotes?: Record<string, QuoteText>;
+}
+
+// Authority is a publisher the rules quote, in tie-break order.
+export type Authority = "NIST" | "IETF" | "BSI" | "NCSC";
+export const authorities: Authority[] = ["NIST", "IETF", "BSI", "NCSC"];
+
+// Rating is one authority's own rating of a finding; quotes are named by id.
+export interface Rating {
+  authority: Authority;
+  classical: string;
+  basis: string;
+  support?: string[];
+  until?: { date: string; quote: string };
+  missingFacts?: string[];
+  note?: string;
+}
+
+// QuoteText is a quote's words and the publication they come from.
+export interface QuoteText {
+  authority: Authority;
+  authorityLabel: string;
+  source: string;
+  title: string;
+  url: string;
+  status: string;
+  category: string;
+  note?: string;
+  section: string;
+  quote: string;
+}
+
+export type Priority = "high" | "medium" | "low" | "unknown";
+
+// Assessment is how urgently a finding should move to quantum-resistant
+// cryptography, and what that rests on. Codes are shown in plain words
+// (priority.ts); a code this console does not know is shown as it is.
+export interface Assessment {
+  priority: Priority;
+  exposure: string;
+  // The headline rating, the strictest of the authorities' ratings, and the
+  // authority that set it ("" when none gives a known rating).
+  classical: string;
+  headlineAuthority: Authority | "";
+  ratings: Rating[];
+  exposureBasis: string;
+  purposes: string[];
+  assumed: boolean;
+  assumedFacts: string[];
+  reasonCodes: string[];
+  missingFacts: string[];
+  citations: string[];
+  recommendations: Recommendation[];
+  deadlines: Deadline[];
+  // keyBits is the key size assessed; keyBitsFromName when the
+  // algorithm's name stated it (aes128-ctr).
+  keyBits?: number;
+  keyBitsFromName: boolean;
+  context: HostContext;
+  ruleId: string;
+  rulesetVersion: string;
+  rulesetDigest: string;
+  policyVersion: string;
+  purposeTableVersion: string;
+  contextRevision: number;
+}
+
+export interface Recommendation {
+  code: string;
+  purpose?: string;
+  algorithms: string[];
+  keyBits?: number;
+}
+
+export interface Deadline {
+  code: string;
+  purpose?: string;
+  date: string;
+}
+
+// HostContext is what an operator has said about a host. Revision 0 means
+// nothing yet: every value is unknown.
+export interface HostContext {
+  sensitivity: string;
+  confidentialityYears: number | null;
+  exposure: string;
+  criticality: string;
+  revision: number;
 }
 
 export interface SummaryCount {
@@ -57,13 +151,18 @@ export interface FindingSummary {
   legacyAlgorithms: number;
   byAlgorithm: SummaryCount[];
   byAsset: SummaryCount[];
+  // Always high, medium, low, unknown, pending, in that order.
+  byPriority: SummaryCount[];
+  // Always broken, disallowed, deprecated, acceptable, unknown, pending.
+  byHeadline: SummaryCount[];
   asOf: string;
 }
 
 // FindingFilters narrow and order the findings list; empty values are left out.
 export interface FindingFilters {
-  sort: "" | "asset" | "recent" | "oldest";
+  sort: "" | "rating" | "priority" | "asset" | "recent" | "oldest";
   state: string;
+  priority: string;
   assetId: string;
   algorithm: string;
   concern: string;
@@ -132,6 +231,24 @@ export interface Collector {
   lastScanId: string | null;
   assets: { assetId: string; name: string; expiresAt: string | null }[];
   assetsTruncated: boolean;
+  // state is the server's one rule for the collector's condition; see
+  // labels.ts for the words. A code this console does not know is shown
+  // as it is.
+  state: string;
+  // What the last heartbeat said is stuck on the host; null when that
+  // collector is too old to say.
+  spoolBytes: number | null;
+  scansWaiting: number | null;
+  oldestWaitingAt: string | null;
+  lastError: string | null;
+  // Scans the host removed unsent in the last 7 days, by reason.
+  scansDropped: { dropped: number; expired: number; damaged: number; refused: number };
+}
+
+export interface CollectorSummary {
+  byState: Record<string, number>;
+  attention: number;
+  total: number;
 }
 
 export interface Asset {
@@ -147,6 +264,7 @@ export interface Asset {
   scopesTruncated: boolean;
   collectors: AssetAssignment[];
   collectorsTruncated: boolean;
+  context: HostContext;
 }
 
 export interface AssetScope {
@@ -155,6 +273,8 @@ export interface AssetScope {
   selectorHandles: string[];
   detectors: string[];
   freshnessHours: number;
+  scanHours?: number;
+  dailyUTC?: string;
   origin: string;
 }
 
@@ -175,6 +295,8 @@ export interface ScopeInput {
   selectorHandles: string[];
   detectors: string[];
   freshnessHours: number;
+  scanHours?: number;
+  dailyUTC?: string;
 }
 
 export type CollectorState = "active" | "suspended" | "revoked";
@@ -203,7 +325,8 @@ export type HealthStatus = "ok" | "warn" | "fail";
 
 export interface SystemHealth {
   status: HealthStatus;
-  checks: { area: string; status: HealthStatus; message: string }[];
+  // link, when set, is the console route that shows what a check is about.
+  checks: { area: string; status: HealthStatus; message: string; link?: string }[];
   asOf: string;
 }
 
@@ -352,10 +475,15 @@ export const api = {
       { cursor, limit: "25", assetId: filters.assetId || undefined, state: filters.state || undefined },
       { background },
     ),
-  collectors: (cursor?: string, background = false) => getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50" }, { background }),
+  // state filters by a comma list of states, or "attention".
+  collectors: (cursor?: string, background = false, state?: string) =>
+    getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50", state: state || undefined }, { background }),
+  collectorSummary: () => getJSON<CollectorSummary>("/v1/collectors/summary"),
   assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
+  requestScan: (assetId: string, scopeId: string) => send<Ack>("POST", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}/scan`),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
+  describeHost: (assetId: string, c: HostContext) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/context`, c),
   issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
   // Polled while the console waits for a collector: a background read.
   enrollment: (assetId: string, enrollmentId: string) =>
@@ -389,6 +517,8 @@ export const sentences: Record<string, string> = {
   scope_revision_conflict: "Someone else saved this scope at the same time. Reload, check it, and save again.",
   scope_revision_stale: "This scope has changed since the page loaded. Reload and save again.",
   scope_revision_inactive: "That revision of the scope is no longer in force.",
+  context_revision_stale: "This host's description has changed since the page loaded. Reload, check it, and save again.",
+  context_revision_conflict: "Someone else saved this host's description at the same time. Reload, check it, and save again.",
   scan_not_found: "That scan does not exist.",
   projection_not_failed: "This scan is not waiting for a retry. Someone may have retried it already; the page shows its latest state.",
   enrollment_not_found: "That enrollment does not exist.",

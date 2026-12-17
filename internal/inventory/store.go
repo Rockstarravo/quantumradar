@@ -16,8 +16,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Rockstarravo/quantumradar/internal/collectorhealth"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 const (
@@ -32,7 +34,14 @@ type Store struct {
 	pool   *pgxpool.Pool
 	issuer *identity.Issuer
 	now    func() time.Time
+	// rules gives the text of the quotes an assessment names; nil gives
+	// none.
+	rules *knowledge.Ruleset
 }
+
+// UseRules sets the ruleset whose quotes findings are shown with. Only
+// assessments made with this ruleset (the same digest) get its text.
+func (s *Store) UseRules(r *knowledge.Ruleset) { s.rules = r }
 
 // New returns a store. now may be nil to use the wall clock.
 func New(pool *pgxpool.Pool, issuer *identity.Issuer, now func() time.Time) *Store {
@@ -158,6 +167,8 @@ type ScopeInput struct {
 	SelectorHandles []string
 	Detectors       []string
 	FreshnessHours  int
+	ScanHours       int
+	DailyUTC        string
 	Origin          string // csv, api, manual
 }
 
@@ -175,6 +186,7 @@ func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID stri
 func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID string, in ScopeInput) (replayed bool, err error) {
 	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(scopeID) || in.Revision < 0 || in.Revision > 100000000 ||
 		!validCodes(in.SelectorHandles) || !validCodes(in.Detectors) || in.FreshnessHours < 0 || in.FreshnessHours > 8760 ||
+		!contracts.ValidSchedule(in.ScanHours, in.FreshnessHours, in.DailyUTC) ||
 		(in.Origin != "csv" && in.Origin != "api" && in.Origin != "manual") {
 		return false, fail(KindInvalid, "invalid_request")
 	}
@@ -189,12 +201,14 @@ func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID s
 		}
 		var active int64
 		var handles, detectors []string
-		var freshness int
-		err := tx.QueryRow(ctx, `SELECT revision, selector_handles, detectors, freshness_hours FROM expected_scope
-			WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID).Scan(&active, &handles, &detectors, &freshness)
+		var freshness, hours int
+		var daily string
+		err := tx.QueryRow(ctx, `SELECT revision, selector_handles, detectors, freshness_hours, scan_hours, daily_utc FROM expected_scope
+			WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID).Scan(&active, &handles, &detectors, &freshness, &hours, &daily)
 		switch {
 		case err == nil && in.Revision == active:
-			if slices.Equal(handles, in.SelectorHandles) && slices.Equal(detectors, in.Detectors) && freshness == in.FreshnessHours {
+			if slices.Equal(handles, in.SelectorHandles) && slices.Equal(detectors, in.Detectors) && freshness == in.FreshnessHours &&
+				hours == in.ScanHours && daily == in.DailyUTC {
 				replayed = true
 				return nil
 			}
@@ -207,8 +221,8 @@ func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID s
 		if _, err := tx.Exec(ctx, `UPDATE expected_scope SET active = false WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO expected_scope (asset_id, scope_id, revision, selector_handles, detectors, freshness_hours, origin, active, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8)`, assetID, scopeID, in.Revision, in.SelectorHandles, in.Detectors, in.FreshnessHours, in.Origin, now); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO expected_scope (asset_id, scope_id, revision, selector_handles, detectors, freshness_hours, origin, active, created_at, scan_hours, daily_utc)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10)`, assetID, scopeID, in.Revision, in.SelectorHandles, in.Detectors, in.FreshnessHours, in.Origin, now, in.ScanHours, in.DailyUTC); err != nil {
 			if isUniqueViolation(err) {
 				return fail(KindConflict, "scope_revision_conflict")
 			}
@@ -407,9 +421,57 @@ func (s *Store) Heartbeat(ctx context.Context, collectorID string, body []byte) 
 			return contracts.Ack{}, fail(KindUnprocessable, "scan_not_owned")
 		}
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE collector SET version = $2, capabilities = $3, spool_bytes = $4, last_heartbeat = $5, last_scan_id = $6
-		WHERE id = $1`, collectorID, hb.Version, hb.Capabilities, hb.SpoolBytes, s.now(), hb.LastScanID)
+	now := s.now()
+	oldest := oldestWaiting(hb, now)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A heartbeat without the backlog fields, from an older collector,
+		// leaves them unknown rather than keeping an earlier report.
+		// A heartbeat names a scan only when its run delivered one; one
+		// that names none keeps the last scan known.
+		if _, err := tx.Exec(ctx, `UPDATE collector SET version = $2, capabilities = $3, spool_bytes = $4, last_heartbeat = $5,
+			last_scan_id = coalesce($6, last_scan_id), scans_waiting = $7, oldest_waiting_at = $8, last_error = $9
+			WHERE id = $1`, collectorID, hb.Version, hb.Capabilities, hb.SpoolBytes, now, hb.LastScanID,
+			hb.ScansWaiting, oldest, hb.LastError); err != nil {
+			return err
+		}
+		return recordDrops(ctx, tx, collectorID, hb.ScansDropped, now)
+	})
 	return contracts.Ack{ResourceID: collectorID}, err
+}
+
+// oldestWaiting is when the host's oldest waiting scan was saved. A time
+// ahead of the server's, from a host whose clock runs fast, is taken as
+// now, so the scan never reads as waiting for a negative time.
+func oldestWaiting(hb contracts.Heartbeat, now time.Time) *time.Time {
+	if hb.OldestWaitingAt == nil {
+		return nil
+	}
+	// DecodeHeartbeat has parsed it the same way.
+	t, _ := time.Parse(time.RFC3339Nano, *hb.OldestWaitingAt)
+	if t.After(now) {
+		t = now
+	}
+	return &t
+}
+
+// recordDrops keeps the scans a heartbeat reports dropped, by reason, and
+// forgets the collector's reports older than the window they are shown for.
+func recordDrops(ctx context.Context, tx pgx.Tx, collectorID string, dr *contracts.DroppedScans, now time.Time) error {
+	if dr == nil || dr.Count == 0 {
+		return nil
+	}
+	by := map[string]int{}
+	for _, r := range dr.Reasons {
+		by[r]++
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO collector_drop (collector_id, reported_at, dropped, expired, damaged, refused)
+		VALUES ($1, $2, $3, $4, $5, $6)`, collectorID, now, dr.Count, by[contracts.DropExpired], by[contracts.DropDamaged],
+		by[contracts.DropRefused]); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM collector_drop WHERE collector_id = $1 AND reported_at <= $2`,
+		collectorID, now.Add(-collectorhealth.DropWindow))
+	return err
 }
 
 // ---------------------------------------------------------------------------

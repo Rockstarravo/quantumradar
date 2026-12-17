@@ -143,8 +143,9 @@ func TestWireMapsEvidence(t *testing.T) {
 		Coverage: []DetectorCoverage{{Detector: "go-stdlib@1", Eligible: 1, Inspected: 1}},
 		Observations: []Observation{
 			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "import", Algorithm: "AES", Line: 2}},
-			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "static_call", Algorithm: "AES", Line: 3}},
-			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "static_call", Algorithm: "MD5", Line: 4, Test: true}},
+			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "static_call", Algorithm: "AES", Purpose: "encryption", Line: 3}},
+			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "static_call", Algorithm: "MD5", Purpose: "digest", Line: 4, Test: true}},
+			{Locator: "l1", Detector: "go-stdlib@1", Evidence: Evidence{Kind: "static_call", Algorithm: "RSA", Line: 5}},
 			{Locator: "l2", Detector: "dependency-manifest@1", Evidence: Evidence{Kind: "manifest", Library: "golang.org/x/crypto", Line: 2}},
 			{Locator: "l3", Detector: "source-config@1", Evidence: Evidence{Kind: "config", Library: "openssh", Setting: "Ciphers", Value: "aes256-gcm@openssh.com", Line: 1}},
 			{Locator: "l4", Detector: "java-api@1", Evidence: Evidence{Kind: "import", Library: "JCA", Line: 1}},
@@ -163,8 +164,9 @@ func TestWireMapsEvidence(t *testing.T) {
 	}
 	want := []got{
 		{"source", "static_import", "medium", "AES", "", ""},
-		{"source", "static_call", "high", "AES", "", ""},
-		{"source", "test", "low", "MD5", "", ""},
+		{"source", "static_call", "high", "AES", "", "encryption"},
+		{"source", "test", "low", "MD5", "", "digest"},
+		{"source", "static_call", "high", "RSA", "", ""},
 		{"manifest", "manifest", "high", "", "golang.org/x/crypto", ""},
 		{"config", "configured", "high", "aes256-gcm:openssh.com", "", "encryption"},
 		{"source", "static_import", "medium", "", "JCA", ""},

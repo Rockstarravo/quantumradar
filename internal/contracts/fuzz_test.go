@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -24,6 +25,8 @@ func fuzzSeeds(f *testing.F) {
 		`{"revision":2,"selectorHandles":["etc"],"detectors":["x509-certificate"],"freshnessHours":24}`,
 		`{"status":"suspended","reasonCode":"maintenance"}`,
 		`{"expiresAt":null}`,
+		`{"revision":1,"sensitivity":"high","confidentialityYears":10,"exposure":"internet","criticality":"unknown"}`,
+		`{"revision":2,"sensitivity":"unknown","confidentialityYears":null,"exposure":"unknown","criticality":"low"}`,
 		`{"a":"é😀","b":[1,-2,9007199254740992],"c":{"z":null,"a":true}}`,
 		`{"a":1,"a":2}`,
 		`{"a":1.0}`,
@@ -67,6 +70,9 @@ func FuzzParse(f *testing.F) {
 // FuzzDecoders feeds the same bytes to every request decoder. Each must
 // either refuse or return a value its own validators accept, and a
 // collector request's digest must be the one Parse gives the same body.
+// hostScale is the vocabulary of a host's sensitivity and criticality.
+var hostScale = []string{"low", "moderate", "high", "unknown"}
+
 func FuzzDecoders(f *testing.F) {
 	fuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -87,7 +93,9 @@ func FuzzDecoders(f *testing.F) {
 		}
 		if s, d, err := DecodeScanStart(data); err == nil {
 			digest("DecodeScanStart", d)
-			if !ValidUUID(s.AssetID) || !ValidUUID(s.ScopeID) || s.Revision < 1 {
+			// A scope revision starts at 0 (OpenAPI ScanStart.revision,
+			// minimum 0), the same bound the scope write accepts.
+			if !ValidUUID(s.AssetID) || !ValidUUID(s.ScopeID) || s.Revision < 0 || s.Revision > maxCount {
 				t.Fatalf("scan start %+v accepted", s)
 			}
 		}
@@ -129,6 +137,12 @@ func FuzzDecoders(f *testing.F) {
 		}
 		if c, err := DecodeCollectorStatus(data); err == nil && c.Status != "active" && c.Status != "suspended" && c.Status != "revoked" {
 			t.Fatalf("collector status %+v accepted", c)
+		}
+		if h, err := DecodeHostContext(data); err == nil &&
+			(h.Revision < 1 || h.Revision > 100000000 || (h.ConfidentialityYears != nil && (*h.ConfidentialityYears < 0 || *h.ConfidentialityYears > 200)) ||
+				!slices.Contains(hostScale, h.Sensitivity) || !slices.Contains(hostScale, h.Criticality) ||
+				!slices.Contains([]string{"internet", "internal", "isolated", "unknown"}, h.Exposure)) {
+			t.Fatalf("host context %+v accepted", h)
 		}
 		_, _ = DecodeAssignment(data)
 		_, _ = DecodeRenewal(data)

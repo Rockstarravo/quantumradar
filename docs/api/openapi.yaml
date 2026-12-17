@@ -473,6 +473,49 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Asset'
+  /v1/assets/{assetId}/scopes/{scopeId}/scan:
+    post:
+      operationId: requestScopeScan
+      summary: Queue a full scan for the next assigned collector poll
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      - name: scopeId
+        in: path
+        required: true
+        schema: *id001
   /v1/assets/{assetId}/scopes/{scopeId}:
     put:
       operationId: configureScope
@@ -653,6 +696,39 @@ paths:
           minimum: 1
           maximum: 100
           default: 50
+      - name: state
+        in: query
+        description: >-
+          Only collectors in these states: a comma-separated list of states, or `attention` for every state but
+          `healthy`. Anything else is refused with `invalid_filter`.
+        schema:
+          type: string
+          maxLength: 200
+          example: behind,dropping
+  /v1/collectors/summary:
+    get:
+      operationId: summarizeCollectors
+      summary: How many collectors are in each state, and how many need attention
+      security:
+      - operatorOIDC: []
+      x-minimum-role: operator
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectorSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /v1/assets:
     get:
       operationId: listAssets
@@ -734,6 +810,53 @@ paths:
         '503':
           $ref: '#/components/responses/Error503'
       x-minimum-role: viewer
+  /v1/assets/{assetId}/context:
+    put:
+      operationId: setHostContext
+      summary: Record what an operator says about a host
+      description: >-
+        Sets the host's sensitivity, how many years its data must stay confidential,
+        its network exposure and its criticality. Each value may be unknown. The
+        revision must be one more than the host's current revision; sending the same
+        revision with the same values again is a replay. Every finding on the host is
+        ranked again.
+      security:
+      - operatorOIDC: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostContextRequest'
   /v1/findings:
     get:
       operationId: listFindings
@@ -784,10 +907,10 @@ paths:
           default: 50
       - name: sort
         in: query
-        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first.
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last; rating puts the most severe headline rating first (broken, disallowed, deprecated, acceptable, unknown), then orders as priority, with findings not yet ranked last.
         schema:
           type: string
-          enum: [asset, recent, oldest]
+          enum: [asset, recent, oldest, priority, rating]
           default: asset
       - name: state
         in: query
@@ -809,6 +932,12 @@ paths:
         schema:
           type: string
           enum: [weak_key, legacy_algorithm]
+      - name: priority
+        in: query
+        description: The finding's priority; pending is a finding not ranked yet.
+        schema:
+          type: string
+          enum: [high, medium, low, unknown, pending]
       - name: q
         in: query
         description: Plain text, without wildcards, found in the host name, algorithm, curve, library, detector, identity or artifact kind, without regard to case.
@@ -1559,6 +1688,44 @@ components:
           oneOf:
           - *id001
           - type: 'null'
+        scansWaiting:
+          description: Finished scans waiting on the host to be sent. Optional, as are the three fields after it, so an older collector's heartbeat stays valid.
+          oneOf:
+          - type: integer
+            minimum: 0
+            maximum: 1000000
+          - type: 'null'
+        oldestWaitingAt:
+          description: When the oldest waiting scan was saved. Only with at least one scan waiting.
+          oneOf:
+          - *id003
+          - type: 'null'
+        scansDropped:
+          description: Scans the host removed unsent since its last accepted heartbeat, with the reasons of the first 20.
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required: [count, reasons]
+            properties:
+              count:
+                type: integer
+                minimum: 0
+                maximum: 1000000
+              reasons:
+                description: No more reasons than count.
+                type: array
+                maxItems: 20
+                items: &dropReason
+                  type: string
+                  enum: [expired, damaged, refused]
+          - type: 'null'
+        lastError:
+          description: Why the collector's last run could not deliver.
+          oneOf:
+          - &heartbeatError
+            type: string
+            enum: [rejected, server_untrusted, server_refused, unavailable, stopped, spool_full, failed]
+          - type: 'null'
     Plan:
       type: object
       additionalProperties: false
@@ -1861,6 +2028,14 @@ components:
           type: array
           items: *id002
           maxItems: 100
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24, 168]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0
@@ -1930,6 +2105,12 @@ components:
       - lastScanId
       - assets
       - assetsTruncated
+      - state
+      - spoolBytes
+      - scansWaiting
+      - oldestWaitingAt
+      - lastError
+      - scansDropped
       properties:
         id: *id001
         status:
@@ -1968,6 +2149,68 @@ components:
                 - type: 'null'
         assetsTruncated:
           type: boolean
+        state: &collectorState
+          description: >-
+            The collector's state, worst first: refused (suspended, revoked, or refused by the server), dropping (scans
+            removed unsent in the last 7 days), offline (no heartbeat for 24 hours), late (none for 30 minutes, two missed
+            runs at the default interval), behind (scans waiting), never_connected, healthy. A newer server may add states.
+          type: string
+          enum: [refused, dropping, offline, late, behind, never_connected, healthy]
+        spoolBytes:
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        scansWaiting:
+          description: Scans waiting on the host, as its last heartbeat said; null when that came from a collector too old to say.
+          oneOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+        oldestWaitingAt:
+          oneOf:
+          - *id003
+          - type: 'null'
+        lastError:
+          oneOf:
+          - *heartbeatError
+          - type: 'null'
+        scansDropped:
+          description: Scans the host reported removing unsent in the last 7 days. dropped may exceed the sum of the reasons, since a heartbeat lists at most 20.
+          type: object
+          additionalProperties: false
+          required: [dropped, expired, damaged, refused]
+          properties:
+            dropped:
+              type: integer
+              minimum: 0
+            expired:
+              type: integer
+              minimum: 0
+            damaged:
+              type: integer
+              minimum: 0
+            refused:
+              type: integer
+              minimum: 0
+    CollectorSummary:
+      type: object
+      additionalProperties: false
+      required: [byState, attention, total]
+      properties:
+        byState:
+          description: Collectors in each state; every state this server knows is listed.
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        attention:
+          description: Collectors in any state but healthy.
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
     Finding:
       type: object
       additionalProperties: false
@@ -1986,6 +2229,9 @@ components:
       - assetName
       - concerns
       - evidence
+      - assessment
+      - rankingPending
+      - quotes
       properties:
         assetId: *id001
         scopeId: *id001
@@ -2035,6 +2281,40 @@ components:
           oneOf:
           - $ref: '#/components/schemas/FindingEvidence'
           - type: 'null'
+        assessment:
+          description: The finding's latest ranking, or null before it is first ranked.
+          oneOf:
+          - $ref: '#/components/schemas/Assessment'
+          - type: 'null'
+        rankingPending:
+          description: True while new evidence, a host context change or a rules change waits to be ranked; the assessment shown is then the previous one.
+          type: boolean
+        quotes:
+          description: >-
+            The text of every quote the assessment names (its exposureBasis and each
+            rating's basis, support and until), by quote id, with the publication it comes
+            from. Taken from the ruleset the assessment was made with; empty when that
+            ruleset is no longer loaded, and the finding then waits to be ranked again.
+          type: object
+          maxProperties: 64
+          propertyNames: {type: string, pattern: '^[0-9a-f]{16}$'}
+          additionalProperties:
+            $ref: '#/components/schemas/QuoteText'
+    QuoteText:
+      type: object
+      additionalProperties: false
+      required: [authority, authorityLabel, source, title, url, status, category, section, quote]
+      properties:
+        authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+        authorityLabel: {type: string, maxLength: 32}
+        source: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 300}
+        url: {type: string, maxLength: 300, format: uri}
+        status: {type: string, enum: [final, draft, withdrawn]}
+        category: {type: string, maxLength: 32}
+        note: {type: string, maxLength: 2400}
+        section: {type: string, maxLength: 320}
+        quote: {type: string, maxLength: 2400}
     AssetPage:
       type: object
       additionalProperties: false
@@ -2054,7 +2334,7 @@ components:
       type: object
       additionalProperties: false
       description: A registered asset with its active scope revisions and the collectors whose assignment is in force. Each list holds at most 100 entries; the matching flag says whether more were left out.
-      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated]
+      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated, context]
       properties:
         id:
           type: string
@@ -2099,6 +2379,7 @@ components:
             $ref: '#/components/schemas/AssetAssignment'
         collectorsTruncated:
           type: boolean
+        context: {$ref: '#/components/schemas/HostContext'}
     AssetScope:
       type: object
       additionalProperties: false
@@ -2126,6 +2407,14 @@ components:
             type: string
             maxLength: 96
             pattern: ^[A-Za-z0-9_.:-]+$
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24, 168]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0
@@ -2198,41 +2487,174 @@ components:
             maxLength: 96
           - type: 'null'
         observedAt: *id003
+    HostContext:
+      type: object
+      additionalProperties: false
+      description: What an operator said about a host. Revision 0 means nothing has been said and every value is unknown.
+      required: [sensitivity, confidentialityYears, exposure, criticality, revision]
+      properties:
+        sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+        confidentialityYears:
+          oneOf:
+          - {type: integer, minimum: 0, maximum: 200}
+          - type: 'null'
+        exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+        criticality: {type: string, enum: [low, moderate, high, unknown]}
+        revision: {type: integer, minimum: 0, maximum: 100000000}
+    HostContextRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, sensitivity, confidentialityYears, exposure, criticality]
+      properties:
+        revision: {type: integer, minimum: 1, maximum: 100000000}
+        sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+        confidentialityYears:
+          oneOf:
+          - {type: integer, minimum: 0, maximum: 200}
+          - type: 'null'
+        exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+        criticality: {type: string, enum: [low, moderate, high, unknown]}
     Assessment:
       type: object
       additionalProperties: false
-      required:
-      - observationId
-      - rulesetDigest
-      - policyId
-      - exposure
-      - classical
-      - priority
-      - reasonCodes
-      - citations
-      - missingFacts
+      description: >-
+        How urgently a finding should move to quantum-resistant cryptography, decided
+        by the published rules and the ranking policy from the finding's sanitized
+        facts and its host's context. Deadlines are shown for information and never
+        change the priority.
+      required: [priority, exposure, classical, headlineAuthority, ratings, exposureBasis, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, keyBitsFromName, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, purposeTableVersion, contextRevision]
       properties:
-        observationId: *id001
-        rulesetDigest: *id006
-        policyId: *id001
-        exposure: *id002
-        classical: *id002
-        priority: *id002
+        priority: {type: string, enum: [high, medium, low, unknown]}
+        exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
+        classical:
+          description: The headline rating, the strictest of the authorities' ratings.
+          type: string
+          enum: [acceptable, deprecated, disallowed, broken, unknown]
+        headlineAuthority:
+          description: The authority whose rating sets the headline (on a tie, the first of NIST, IETF, BSI, NCSC), or empty when no authority gives a known rating.
+          type: string
+          enum: ['', NIST, IETF, BSI, NCSC]
+        ratings:
+          description: Each authority's own rating, in the order NIST, IETF, BSI, NCSC. An authority with no entry does not cover the subject. Quotes are named by id; the finding's quotes give their text.
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [authority, classical, basis]
+            properties:
+              authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+              classical: {type: string, enum: [acceptable, deprecated, disallowed, broken, unknown]}
+              basis: &quoteid {type: string, pattern: '^[0-9a-f]{16}$'}
+              support:
+                type: array
+                maxItems: 4
+                items: *quoteid
+              until:
+                type: object
+                additionalProperties: false
+                required: [date, quote]
+                properties:
+                  date: {type: string, format: date}
+                  quote: *quoteid
+              missingFacts:
+                type: array
+                maxItems: 4
+                items: *id002
+              note: {type: string, maxLength: 2400}
+        exposureBasis:
+          description: The id of the quote the exposure rests on, or empty.
+          oneOf:
+          - *quoteid
+          - {type: string, maxLength: 0}
+        purposes:
+          type: array
+          maxItems: 9
+          items: *id002
+        assumed:
+          description: True when the priority rests on a default for a fact nobody gave.
+          type: boolean
+        assumedFacts:
+          type: array
+          maxItems: 10
+          items: *id002
         reasonCodes:
           type: array
+          maxItems: 20
           items: *id002
-          maxItems: 50
+        missingFacts:
+          type: array
+          maxItems: 20
+          items: *id002
         citations:
           type: array
+          maxItems: 50
           items:
             type: string
             maxLength: 512
             format: uri
-          maxItems: 50
-        missingFacts:
+        recommendations:
           type: array
-          items: *id002
           maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, algorithms]
+            properties:
+              code: *id002
+              purpose: *id002
+              algorithms:
+                type: array
+                maxItems: 20
+                items: *id002
+              keyBits: {type: integer, minimum: 1}
+        deadlines:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, date]
+            properties:
+              code: *id002
+              purpose: *id002
+              date: {type: string, format: date}
+        keyBits:
+          description: >-
+            The key size assessed: the evidence's own, or the size its algorithm's name
+            states (keyBitsFromName). Absent when unknown, or when the size was refused
+            as conflicting or not a size of the algorithm.
+          type: integer
+          minimum: 1
+        keyBitsFromName:
+          description: True when the key size comes from the algorithm's name, such as aes128-ctr.
+          type: boolean
+        context:
+          type: object
+          additionalProperties: false
+          description: The host context the ranking used, with defaults filled in.
+          required: [sensitivity, confidentialityYears, exposure, criticality, revision]
+          properties:
+            sensitivity: {type: string, enum: [low, moderate, high, unknown]}
+            confidentialityYears:
+              oneOf:
+              - {type: integer, minimum: 0, maximum: 200}
+              - type: 'null'
+            exposure: {type: string, enum: [internet, internal, isolated, unknown]}
+            criticality: {type: string, enum: [low, moderate, high, unknown]}
+            revision: {type: integer, minimum: 0, maximum: 100000000}
+        ruleId: *id002
+        rulesetVersion: *id002
+        rulesetDigest: *id006
+        policyVersion: *id002
+        purposeTableVersion:
+          description: >-
+            The table that converted the collector's purpose to the rules' purpose
+            (digest is hashing; RSA key establishment is key transport). Empty on an
+            assessment made before the table existed, until it is ranked again.
+          type: string
+          maxLength: 16
+        contextRevision: {type: integer, minimum: 0, maximum: 100000000}
     Job:
       type: object
       additionalProperties: false
@@ -2522,7 +2944,7 @@ components:
       type: object
       additionalProperties: false
       description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
-      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, asOf]
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, byHeadline, asOf]
       properties:
         total: {type: integer, minimum: 0}
         new: {type: integer, minimum: 0}
@@ -2537,6 +2959,18 @@ components:
         byAsset:
           type: array
           maxItems: 8
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byPriority:
+          description: Current findings by priority, always in the order high, medium, low, unknown, pending.
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byHeadline:
+          description: Current findings by headline rating, always in the order broken, disallowed, deprecated, acceptable, unknown, pending.
+          type: array
+          minItems: 6
+          maxItems: 6
           items: {$ref: '#/components/schemas/SummaryCount'}
         asOf: *id003
     FindingPage:

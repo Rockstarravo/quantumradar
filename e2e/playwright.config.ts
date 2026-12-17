@@ -59,9 +59,12 @@ export default defineConfig({
     },
     // The same flows in dark mode with reduced motion: axe checks contrast
     // in the dark palette, and nothing may depend on an animation ending.
+    // The collector's walk through its states and the golden answers run
+    // once, in light mode: each makes its own asset and scan.
     {
       name: "desktop dark",
       dependencies: ["desktop"],
+      testIgnore: /(collector-health|golden)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], colorScheme: "dark", reducedMotion: "reduce", storageState: `${stateDir}/admin.json` },
     },
   ],

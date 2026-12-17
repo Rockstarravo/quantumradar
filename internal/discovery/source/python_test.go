@@ -25,9 +25,9 @@ cipher(b"synthetic-forbidden")
 		{Kind: "import", Library: "hashlib", Line: 1, Test: true},
 		{Kind: "import", Library: "ssl", Line: 2, Test: true},
 		{Kind: "import", Algorithm: "AES", Line: 3, Test: true},
-		{Kind: "static_call", Algorithm: "SHA-256", Line: 6, Test: true},
+		{Kind: "static_call", Algorithm: "SHA-256", Purpose: "digest", Line: 6, Test: true},
 		{Kind: "static_call", Algorithm: "TLS", Line: 7, Test: true},
-		{Kind: "static_call", Algorithm: "AES", Line: 8, Test: true},
+		{Kind: "static_call", Algorithm: "AES", Purpose: "encryption", Line: 8, Test: true},
 	}
 	if err != nil || !reflect.DeepEqual(facts, want) {
 		t.Fatalf("unexpected evidence: %+v, %v", facts, err)

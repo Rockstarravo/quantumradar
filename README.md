@@ -9,6 +9,8 @@ An open-source, vendor-agnostic platform for cryptographic discovery, inventory,
 
 ## Quickstart
 
+**Upgrading an existing quickstart** — The quickstart now uses PostgreSQL 19. A PostgreSQL 16 data directory needs a major-version upgrade. Before switching versions, back up your database using the old image. Restore the backup into a fresh PostgreSQL 19 volume or use [pg_upgrade](https://www.postgresql.org/docs/19/pgupgrade.html). Keep the old volume until you have verified the restore.
+
 With Docker and Compose v2, one command starts everything: PostgreSQL, the server with the console, a worker, Keycloak and a demo collector.
 
 ```sh
@@ -25,6 +27,14 @@ The first start runs `server init`. It generates the following into a Docker vol
 The roots' private keys are not kept. Each service gets only its own files, and every port listens on 127.0.0.1 only. Your browser warns about the development certificate until you trust `public/ca.pem`. Save it with `docker compose cp server:/config/public/ca.pem quantumradar-ca.pem`. The quickstart is for evaluation; for real use, see [Production](#production).
 
 To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker`, `collector` and `quantumradar` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
+
+### Scan schedules
+
+In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12, 24 and 168 hours (weekly) give freshness limits of 2, 8, 15, 30 and 210 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. Partial and failed scans do not postpone a due scan.
+
+**Scan now** queues a request for an assigned collector. The collector checks for due work on its existing timer (15 minutes by default). Offline hosts wait until they reconnect. Requests coalesce until a complete full scan is sealed. An extra scan preserves fixed slots. Existing legacy scopes retain their rolling schedule until you select a frequency. Keep the check-in interval shorter than the scan interval.
+
+Operators can include `scanHours` and optional `dailyUTC` (HH:MM for 24 hours) with the corresponding `freshnessHours` in a scope revision. Omitting the interval uses legacy timing. To queue an existing plan, send an empty POST to `/v1/assets/{assetId}/scopes/{scopeId}/scan`. HTTP 202 acknowledges queuing only. The usual collector assignments and local policy still apply.
 
 ### Add a host
 
@@ -51,7 +61,7 @@ The same script looks after the collector afterwards:
 
 | Command | What it does |
 | --- | --- |
-| `sudo sh install.sh --check` | Tests the installed collector without scanning or changing anything: its enrollment and certificate, the CA, `policy.json` and each folder, and that the server answers it. It also tests each assigned scope against the policy. Each line starts with `ok`, `warn` or `FAIL` and says what to do. Exit status 0 means ready to scan (warnings allowed), 1 means problems to fix, and 3 means the server refused this collector. |
+| `sudo sh install.sh --check` | Tests the installed collector without scanning or changing its settings: its enrollment and certificate, the CA, `policy.json` and each folder, and that the server answers it. It also tests each assigned scope against the policy, says how many scans wait to be sent or were removed unsent, and sends the server a heartbeat so the console shows the same. Each line starts with `ok`, `warn` or `FAIL` and says what to do. Exit status 0 means ready to scan (warnings allowed), 1 means problems to fix, and 3 means the server refused this collector. |
 | `sudo sh install.sh --upgrade --version vX.Y.Z` | Replaces the binary, checked against the release's `SHA256SUMS` (or `--binary FILE --sha256 HEX`), keeps the enrollment, settings and spool, then runs the check. |
 | `sudo sh install.sh --uninstall` | Stops and removes the service, timer, binary and `/etc/quantumradar`. The enrollment and spool stay in `/var/lib/quantumradar`, so installing again needs no new enrollment. |
 | `sudo sh install.sh --uninstall --purge` | Also deletes the enrollment, the spool and the `quantumradar-collector` account. Revoke the collector in the console (Collectors) too, so its certificate is no longer accepted. |
@@ -149,14 +159,18 @@ With a local policy, the collector can follow the server's plans instead of bein
 ./collector managed-run -state /var/lib/quantumradar -server https://server:9443 -ca server-ca.pem -policy /etc/quantumradar/policy.json
 ```
 
-The policy maps the selector handles a scope may name to roots on this host, for example `{"selectors":{"etc":{"root":"/etc","exclude":[]}}}`. The server never sees these paths. The policy file must not be writable by group or others, and must belong to root or the collector's user. `managed-run` fetches plans from `GET /v1/collector/plans`, one per active scope revision of each host asset the collector is assigned to. It runs each plan that is due. A plan is skipped, and reported on its own output line, when it is not yet due (`not_due`), names any handle the policy does not list (`selector_not_permitted`), names roots that are the same directory or lie inside one another, also through symbolic links (`overlapping_selectors`), or asks for a detector this build lacks (`detector_unsupported`). A scope that names several handles is scanned across all their roots as one scan. The roots share the scan's time limit and its 10,000-observation budget, and coverage counts add up only where every root's count is known. Each root's locators are keyed by its handle as well, so the same relative path under two roots is two findings. A single-handle scope keys locators as before. Only the detectors a scope asks for are uploaded. A plan is due at once for a new revision, and otherwise half the scope's freshness window after the last complete full scan. Exclusions in the policy still make a scan partial. Exit status is as for `managed-scan`, plus 1 when a plan was skipped for any reason other than `not_due`. Run it from a timer; it runs each due plan once and exits.
+The policy maps the selector handles a scope may name to roots on this host, for example `{"selectors":{"etc":{"root":"/etc","exclude":[]}}}`. The server never sees these paths. The policy file must not be writable by group or others, and must belong to root or the collector's user. `managed-run` fetches plans from `GET /v1/collector/plans`, one per active scope revision of each host asset the collector is assigned to. It runs each plan that is due. A plan is skipped, and reported on its own output line, when it is not yet due (`not_due`), names any handle the policy does not list (`selector_not_permitted`), names roots that are the same directory or lie inside one another, also through symbolic links (`overlapping_selectors`), or asks for a detector this build lacks (`detector_unsupported`). A scope that names several handles is scanned across all their roots as one scan. The roots share the scan's time limit and its 10,000-observation budget, and coverage counts add up only where every root's count is known. Each root's locators are keyed by its handle as well, so the same relative path under two roots is two findings. A single-handle scope keys locators as before. Only the detectors a scope asks for are uploaded. A new revision is due immediately. Legacy scopes without a scan interval become due half a freshness window after the last complete full scan. See [Scan schedules](#scan-schedules). Exclusions in the policy still make a scan partial. Exit status is as for `managed-scan`, plus 1 when a plan was skipped for any reason other than `not_due`. Run it from a timer; it runs each due plan once and exits.
 
 Both commands keep every finished scan in a spool under the state directory (`spool/`, mode `0700`) until the server acknowledges it, so a scan taken while the server is down is not lost. Each run first delivers what earlier runs left, oldest first, then scans. A restart resumes after the last acknowledged step, and anything resent carries the same bytes, so the server sees a replay. Each stored step is checked against a SHA-256 recorded when it was spooled, and strictly validated, before anything of that scan is sent.
 - **Discarded and reported**: a scan the server can never accept (any other `4xx`, or `asset_not_assigned` once the asset's assignment has ended), one that is damaged, and one older than seven days, the server's own expiry for open scans.
-- **Kept for the next run**: anything after a server error, a transient failure or a refused collector. The run stops delivering and sends no heartbeat.
+- **Kept for the next run**: anything after a server error, a transient failure or a refused collector. The run stops delivering. After a transient failure it tries one heartbeat, once and quietly, so the console can show what waits; a refused collector sends none.
 - **Paused**: a scope is not scanned again while an earlier scan of it waits (`spooled`), nor while the spool is at its limit (`spool_full`). A scan that would take the spool past its limit is reported and not kept. `-spool-mib` sets the limit in MiB: default 256, at most 2047.
 
-The heartbeat reports the spool's size and the last scan delivered. The last output line summarises the spool, for example `{"spool":{"delivered":[],"discarded":[],"pending":1,"bytes":1584}}`, and the exit status is 1 whenever a scan is still pending or was discarded.
+The heartbeat reports the spool's size, the last scan delivered, how many scans wait and when the oldest was saved, the scans removed unsent since the server last heard from the collector, by reason (`expired`, `damaged`, `refused`; at most 20 reasons listed), and a fixed code for the last thing that went wrong (`rejected`, `server_untrusted`, `server_refused`, `unavailable`, `stopped`, `spool_full`, `failed`). These are counts, times and codes only. The collector forgets the removed scans only after the server acknowledges the heartbeat that reported them. A server older than these fields refuses them; the collector then sends the older form and says so once.
+
+The server turns this into one state per collector, the same everywhere (`GET /v1/collectors`, its `state` filter and `GET /v1/collectors/summary`, the console, `quantumradar doctor`), worst first: `refused` (suspended, revoked, or its certificate refused), `dropping` (scans removed unsent in the last 7 days), `never_connected`, `offline` (not heard from for 24 hours), `late` (30 minutes, two missed 15-minute runs), `behind` (scans waiting) and `healthy`. The console's Collectors page shows it as a chip; a collector's Details drawer says what is wrong, what Quantum Radar is already doing, and one next step, such as a command to copy. Home and Fleet count the collectors that need attention. `quantumradar doctor` and System health warn when a waiting scan is within 2 days of expiring, when waiting scans fill over 80% of the default 256 MiB, or when a collector dropped scans in the last 7 days, naming up to 5 hosts.
+
+The last output line summarises the spool, for example `{"spool":{"delivered":[],"discarded":[],"pending":1,"bytes":1584}}`, and the exit status is 1 whenever a scan is still pending or was discarded.
 
 ### Uploading source scans
 
@@ -261,14 +275,15 @@ Each finding gets one priority: **High**, **Medium**, **Low** or **Unknown**. Th
 4. Any other vulnerable signature: **Medium**.
 5. Vulnerable key exchange or encryption, for data that must stay secret under 5 years: **Medium**.
 6. Vulnerable, for an unknown or other use: **Medium**.
-7. Not vulnerable to a quantum computer: **Low**.
+7. Not vulnerable to a quantum computer: **Low**. A TLS version on its own is also Low, and says "Version recorded. Key exchange and authentication still need verification.": the version alone is not a sign of safety.
 8. Not enough to rank: **Unknown**. It is shown, never counted as safe.
 
 So a vulnerable RSA certificate on a host you have not described is **Medium**. Set the host's data to need 5 or more years of secrecy and it becomes **High**.
 
 **Deadlines** are shown on every vulnerable use that is still acceptable today. They come from NIST IR 8547:
 - NIST deprecates quantum-vulnerable algorithms after 2030 and disallows them after 2035.
-- US federal high-impact systems must move key exchange by 31 December 2030 and signatures by 31 December 2031.
+
+The earlier US federal dates (key exchange by 31 December 2030, signatures by 31 December 2031) bind only designated US federal systems. QuantumRadar cannot yet record that a host is one, so it does not show them.
 
 Deadlines never change the priority: the same facts give the same priority on any day.
 
@@ -278,6 +293,12 @@ Deadlines never change the priority: the same facts give the same priority on an
 3. key exchange before signatures;
 4. smaller keys first;
 5. then host name and fingerprint.
+
+**When findings are ranked**: the worker ranks a finding when it is first seen, when its facts change, when you change its host's context, and when a release brings new rules or a new policy. Until then the finding shows its previous priority, marked as waiting, or none yet. Findings with no evidence left are ranked again from the facts kept with their last assessment.
+
+**In the console**: Findings opens with High first. Each finding shows its priority, marked "assumed" when it rests on a default; its details say why, what to move to and by when, and which rules decided. Operators describe each host under Fleet → Manage → "Describe for ranking".
+
+**Through the API**: `PUT /v1/assets/{assetId}/context` (operator) records what you say about a host; each change sends the next revision number. `GET /v1/findings?sort=priority` lists High first, `priority=high` (or `medium`, `low`, `unknown`, `pending`) filters, and `GET /v1/findings/summary` counts current findings by priority. See [docs/api/openapi.yaml](docs/api/openapi.yaml).
 
 ## Quality gates
 

@@ -1,4 +1,17 @@
-import { api, roleRank, type Asset, type Collector, type Coverage, type Finding, type Page, type Role } from "../api";
+import {
+  api,
+  roleRank,
+  type Asset,
+  type Collector,
+  type CollectorSummary,
+  type Coverage,
+  type Finding,
+  type FindingSummary,
+  type Page,
+  type Role,
+} from "../api";
+import { pending, priorityLabel } from "../priority";
+import { ratingWord } from "./Ratings";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
 
@@ -9,6 +22,10 @@ export interface Progress {
   findings: Page<Finding>;
   assets: Page<Asset> | null;
   collectors: Page<Collector> | null;
+  // How many collectors need attention, for operators.
+  summary?: CollectorSummary | null;
+  // Current findings by headline rating, for everyone.
+  findingSummary?: FindingSummary | null;
 }
 
 export interface Step {
@@ -62,8 +79,8 @@ export function steps(p: Progress): Step[] {
     },
     {
       key: "scan",
-      title: "Run the first scan",
-      detail: "The collector scans on its timer and reports back; this can take up to 15 minutes.",
+      title: "Check the first scan",
+      detail: "The first scan is automatic. The collector checks for due scans every 15 minutes by default.",
       href: "#/collectors",
       action: "Check the collectors",
       done: scan,
@@ -81,13 +98,17 @@ export function steps(p: Progress): Step[] {
 
 async function loadProgress(role: Role): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
-  const [coverage, findings, assets, collectors] = await Promise.all([
+  const [coverage, findings, assets, collectors, summary, findingSummary] = await Promise.all([
     api.coverage(),
     api.findings(),
     operator ? api.assets() : Promise.resolve(null),
     operator ? api.collectors() : Promise.resolve(null),
+    // The count is a hint: without it the checklist still shows.
+    operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
+    // So are the rating counts.
+    api.findingSummary().catch(() => null),
   ]);
-  return { coverage, findings, assets, collectors };
+  return { coverage, findings, assets, collectors, summary, findingSummary };
 }
 
 export function HomeView({ role }: { role: Role }) {
@@ -96,7 +117,13 @@ export function HomeView({ role }: { role: Role }) {
     <section aria-labelledby="home-title">
       <h1 id="home-title">Home</h1>
       <Status load={load} retry={retry} />
-      {load.state === "ok" && <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />}
+      {load.state === "ok" && (
+        <>
+          <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />
+          <AttentionCount summary={load.value.summary ?? null} />
+          <RatingCounts summary={load.value.findingSummary ?? null} />
+        </>
+      )}
     </section>
   );
 }
@@ -172,5 +199,42 @@ export function NextStep({ message, action, href, onClick }: { message: string; 
         </a>
       )}
     </div>
+  );
+}
+
+// RatingCounts counts current findings by headline rating, most severe
+// first. Pending shows only while the worker catches up.
+export function RatingCounts({ summary }: { summary: FindingSummary | null }) {
+  const counts = summary?.byHeadline;
+  if (!counts) return null;
+  const shown = counts.filter((c) => c.key !== pending || c.count > 0);
+  return (
+    <section className="panel" aria-labelledby="home-ratings">
+      <h2 id="home-ratings">Findings by rating</h2>
+      <ul className="rating-counts">
+        {shown.map((c) => (
+          <li key={c.key}>
+            <strong>{c.count.toLocaleString()}</strong>{" "}
+            <span className={`rating rating-${c.key}`}>{c.key === pending ? priorityLabel(pending) : ratingWord(c.key)}</span>
+          </li>
+        ))}
+      </ul>
+      <a href="#/findings">Open findings</a>
+    </section>
+  );
+}
+
+// AttentionCount says how many collectors need attention, linking to the
+// Collectors page filtered to them, or nothing when none do.
+export function AttentionCount({ summary }: { summary: CollectorSummary | null }) {
+  if (!summary || summary.attention === 0) return null;
+  const n = summary.attention;
+  return (
+    <p className="attention" role="status">
+      <strong>
+        {n} {n === 1 ? "collector needs" : "collectors need"} attention.
+      </strong>{" "}
+      <a href="#/collectors?state=attention">Open Collectors</a>
+    </p>
   );
 }
