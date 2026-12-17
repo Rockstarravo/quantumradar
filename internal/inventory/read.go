@@ -539,7 +539,11 @@ type FindingSummary struct {
 	// ByPriority counts current findings by priority, in order High,
 	// Medium, Low, Unknown, then pending (not yet ranked). Every key is
 	// always present.
-	ByPriority  []Count `json:"byPriority"`
+	ByPriority []Count `json:"byPriority"`
+	// ByHeadline counts current findings by headline rating, in order
+	// broken, disallowed, deprecated, acceptable, unknown, then pending
+	// (not yet ranked). Every key is always present.
+	ByHeadline  []Count `json:"byHeadline"`
 	ByAlgorithm []Count `json:"byAlgorithm"`
 	ByAsset     []Count `json:"byAsset"`
 	AsOf        string  `json:"asOf"`
@@ -553,7 +557,8 @@ const summaryTop = 8
 // they are not current, but they may still be there.
 func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
 	out := FindingSummary{AsOf: timestamp(s.now()), ByAlgorithm: []Count{}, ByAsset: []Count{},
-		ByPriority: []Count{{Key: "high"}, {Key: "medium"}, {Key: "low"}, {Key: "unknown"}, {Key: PriorityPending}}}
+		ByPriority: []Count{{Key: "high"}, {Key: "medium"}, {Key: "low"}, {Key: "unknown"}, {Key: PriorityPending}},
+		ByHeadline: []Count{{Key: "broken"}, {Key: "disallowed"}, {Key: "deprecated"}, {Key: "acceptable"}, {Key: "unknown"}, {Key: PriorityPending}}}
 	const current = `f.status IN ('new', 'changed', 'present')`
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+current+`),
 			count(*) FILTER (WHERE f.status = 'new'), count(*) FILTER (WHERE f.status = 'changed'),
@@ -564,11 +569,18 @@ func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
 			count(*) FILTER (WHERE `+current+` AND fa.priority = 'medium'),
 			count(*) FILTER (WHERE `+current+` AND fa.priority = 'low'),
 			count(*) FILTER (WHERE `+current+` AND fa.priority = 'unknown'),
-			count(*) FILTER (WHERE `+current+` AND fa.priority IS NULL)
+			count(*) FILTER (WHERE `+current+` AND fa.priority IS NULL),
+			count(*) FILTER (WHERE `+current+` AND fa.headline_severity = 4),
+			count(*) FILTER (WHERE `+current+` AND fa.headline_severity = 3),
+			count(*) FILTER (WHERE `+current+` AND fa.headline_severity = 2),
+			count(*) FILTER (WHERE `+current+` AND fa.headline_severity = 1),
+			count(*) FILTER (WHERE `+current+` AND fa.headline_severity = 0)
 		FROM finding f LEFT JOIN observation o ON o.id = f.last_observation_id
 		LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)`).
 		Scan(&out.Total, &out.New, &out.Changed, &out.Stale, &out.WeakKeys, &out.LegacyAlgorithms,
-			&out.ByPriority[0].Count, &out.ByPriority[1].Count, &out.ByPriority[2].Count, &out.ByPriority[3].Count, &out.ByPriority[4].Count)
+			&out.ByPriority[0].Count, &out.ByPriority[1].Count, &out.ByPriority[2].Count, &out.ByPriority[3].Count, &out.ByPriority[4].Count,
+			&out.ByHeadline[0].Count, &out.ByHeadline[1].Count, &out.ByHeadline[2].Count, &out.ByHeadline[3].Count, &out.ByHeadline[4].Count)
+	out.ByHeadline[5].Count = out.ByPriority[4].Count
 	if err != nil {
 		return FindingSummary{}, err
 	}

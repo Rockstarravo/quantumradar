@@ -1,4 +1,17 @@
-import { api, roleRank, type Asset, type Collector, type CollectorSummary, type Coverage, type Finding, type Page, type Role } from "../api";
+import {
+  api,
+  roleRank,
+  type Asset,
+  type Collector,
+  type CollectorSummary,
+  type Coverage,
+  type Finding,
+  type FindingSummary,
+  type Page,
+  type Role,
+} from "../api";
+import { pending, priorityLabel } from "../priority";
+import { ratingWord } from "./Ratings";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
 
@@ -11,6 +24,8 @@ export interface Progress {
   collectors: Page<Collector> | null;
   // How many collectors need attention, for operators.
   summary?: CollectorSummary | null;
+  // Current findings by headline rating, for everyone.
+  findingSummary?: FindingSummary | null;
 }
 
 export interface Step {
@@ -83,15 +98,17 @@ export function steps(p: Progress): Step[] {
 
 async function loadProgress(role: Role): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
-  const [coverage, findings, assets, collectors, summary] = await Promise.all([
+  const [coverage, findings, assets, collectors, summary, findingSummary] = await Promise.all([
     api.coverage(),
     api.findings(),
     operator ? api.assets() : Promise.resolve(null),
     operator ? api.collectors() : Promise.resolve(null),
     // The count is a hint: without it the checklist still shows.
     operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
+    // So are the rating counts.
+    api.findingSummary().catch(() => null),
   ]);
-  return { coverage, findings, assets, collectors, summary };
+  return { coverage, findings, assets, collectors, summary, findingSummary };
 }
 
 export function HomeView({ role }: { role: Role }) {
@@ -104,6 +121,7 @@ export function HomeView({ role }: { role: Role }) {
         <>
           <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />
           <AttentionCount summary={load.value.summary ?? null} />
+          <RatingCounts summary={load.value.findingSummary ?? null} />
         </>
       )}
     </section>
@@ -181,6 +199,28 @@ export function NextStep({ message, action, href, onClick }: { message: string; 
         </a>
       )}
     </div>
+  );
+}
+
+// RatingCounts counts current findings by headline rating, most severe
+// first. Pending shows only while the worker catches up.
+export function RatingCounts({ summary }: { summary: FindingSummary | null }) {
+  const counts = summary?.byHeadline;
+  if (!counts) return null;
+  const shown = counts.filter((c) => c.key !== pending || c.count > 0);
+  return (
+    <section className="panel" aria-labelledby="home-ratings">
+      <h2 id="home-ratings">Findings by rating</h2>
+      <ul className="rating-counts">
+        {shown.map((c) => (
+          <li key={c.key}>
+            <strong>{c.count.toLocaleString()}</strong>{" "}
+            <span className={`rating rating-${c.key}`}>{c.key === pending ? priorityLabel(pending) : ratingWord(c.key)}</span>
+          </li>
+        ))}
+      </ul>
+      <a href="#/findings">Open findings</a>
+    </section>
   );
 }
 

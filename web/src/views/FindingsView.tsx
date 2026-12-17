@@ -24,13 +24,14 @@ import { Ago, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
+import { RatingCell, RatingDetails } from "./Ratings";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
 
-// The list opens with what to move first.
-const defaults: FindingFilters = { sort: "priority", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
-const sorts = ["priority", "asset", "recent", "oldest"] as const;
+// The list opens with the most severe rating first, then by priority.
+const defaults: FindingFilters = { sort: "rating", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
+const sorts = ["rating", "priority", "asset", "recent", "oldest"] as const;
 
 // filtersFrom reads the filters from the fragment's query, so a link can
 // open the list already narrowed. Unknown parameters are ignored; values
@@ -105,7 +106,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
     setFilters((f) => ({ ...f, ...next }));
     pager.reset();
   }
-  const narrowed = key !== "" && !/^sort=(asset|recent|oldest)$/.test(key);
+  const narrowed = key !== "" && !/^sort=(priority|asset|recent|oldest)$/.test(key);
 
   return (
     <section aria-labelledby="findings-title">
@@ -182,6 +183,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
         <label>
           Sort by
           <select value={filters.sort} onChange={(e) => change({ sort: e.target.value as FindingFilters["sort"] })}>
+            <option value="rating">Rating</option>
             <option value="priority">Priority</option>
             <option value="asset">Host name</option>
             <option value="recent">Recently seen</option>
@@ -235,6 +237,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
             <table className="stack">
               <thead>
                 <tr>
+                  <th scope="col">Rating</th>
                   <th scope="col">Priority</th>
                   <th scope="col">Host</th>
                   <th scope="col">What was found</th>
@@ -250,6 +253,9 @@ export function FindingsView({ query = "" }: { query?: string }) {
               <tbody>
                 {load.value.items.map((f) => (
                   <tr key={`${f.assetId}/${f.scopeId}/${f.fingerprint}`}>
+                    <td data-label="Rating">
+                      {f.assessment ? <RatingCell assessment={f.assessment} /> : <span className="muted">Not rated yet</span>}
+                    </td>
                     <td data-label="Priority">
                       <PriorityBadge finding={f} />
                     </td>
@@ -431,16 +437,14 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
         )}
       </dl>
       {f.artifactKind === "source" && <p>Source evidence does not confirm runtime use.</p>}
-      {["md5", "rc2", "rc4"].includes(a.ruleId) && <p>“Broken” is QuantumRadar’s assessment. The cited standards address approval status.</p>}
+      <h4>Why this priority</h4>
+      <p>The priority comes from the headline rating plus the host details.</p>
       {a.reasonCodes.length > 0 && (
-        <>
-          <h4>Why</h4>
-          <ul className="reasons">
-            {a.reasonCodes.map((r) => (
-              <li key={r}>{reasonText(r)}</li>
-            ))}
-          </ul>
-        </>
+        <ul className="reasons">
+          {a.reasonCodes.map((r) => (
+            <li key={r}>{reasonText(r)}</li>
+          ))}
+        </ul>
       )}
       {a.exposure === "vulnerable" && advice.length === 0 && <p>No specific replacement is available. Verify the algorithm and its purpose.</p>}
       {advice.length > 0 && (
@@ -516,6 +520,12 @@ function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: ()
     );
   return (
     <Drawer title={`${kindLabel(f.artifactKind)} on ${f.assetName}`} onClose={onClose}>
+      {f.assessment && (
+        <>
+          <h3>Why this rating</h3>
+          <RatingDetails finding={f} assessment={f.assessment} />
+        </>
+      )}
       <h3>Priority</h3>
       {f.assessment ? <PriorityDetails finding={f} assessment={f.assessment} /> : <p className="muted">{priorityHelp[pending]}</p>}
       <h3>Finding</h3>
