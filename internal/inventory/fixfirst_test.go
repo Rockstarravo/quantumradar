@@ -70,7 +70,7 @@ func TestPurposeAndKeySizeReachTheStoredAssessment(t *testing.T) {
 		t.Errorf("key generation: %v missing %v", gen.Purposes, gen.MissingFacts)
 	}
 	ssh := byFact(t, all, "aes128-ctr", "encryption", 0)
-	if ssh.KeyBits == nil || *ssh.KeyBits != 128 || !ssh.KeyBitsFromName || ssh.RuleID != "aes-128-192" || len(ssh.Recommendations) != 1 {
+	if ssh.KeyBits == nil || *ssh.KeyBits != 128 || !ssh.KeyBitsFromName || ssh.RuleID != "aes-128-192" || len(ssh.Recommendations) != 0 {
 		t.Errorf("aes128-ctr: %v %v %s %+v", ssh.KeyBits, ssh.KeyBitsFromName, ssh.RuleID, ssh.Recommendations)
 	}
 	bad := byFact(t, all, "aes128-ctr", "encryption", 256)

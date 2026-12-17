@@ -37,6 +37,8 @@ func TestMultiSourceRatings(t *testing.T) {
 		{"sha-1 signature generation", "source", "SHA-1", "signature_generation", 0, "sha-1-signature-generation", dis, "NIST", []badge{{"NIST", "disallowed"}}},
 		{"sha-1 signature verification", "source", "SHA-1", "signature_verification", 0, "sha-1-signature-verification", dep, "NIST", []badge{{"NIST", "deprecated"}}},
 		{"sha-1 digest", "source", "SHA-1", "digest", 0, "sha-1", ok, "NIST", []badge{{"NIST", "acceptable"}}},
+		{"sha-1 hmac", "source", "SHA-1", "authentication", 0, "sha-1-authentication", ok, "NIST", []badge{{"NIST", "acceptable"}}},
+		{"sha-1 use unknown", "certificate", "SHA-1", "", 0, "sha-1-use-unknown", cunk, "", []badge{{"NIST", "unknown"}}},
 		{"sha-1 signature, direction unknown", "source", "SHA-1", "signature", 0, "sha-1-signature", cunk, "", []badge{{"NIST", "unknown"}}},
 		// N5: the 224-bit hashes are acceptable on the final Rev. 2.
 		{"sha-224", "source", "SHA-224", "digest", 0, "sha-224", ok, "NIST", []badge{{"NIST", "acceptable"}}},

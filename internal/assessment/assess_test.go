@@ -114,7 +114,7 @@ func TestAssessmentRecordsItsSources(t *testing.T) {
 	r := rules(t)
 	a := assess(t, evidence("certificate", "RSA", 2048, ""), assessment.HostContext{Revision: 7})
 	if a.RuleID != "rsa-2048-and-up" || a.RulesetVersion != r.ReleaseVersion() || a.RulesetDigest != r.Digest() ||
-		a.PolicyVersion != "1" || a.ContextRevision != 7 {
+		a.PolicyVersion != "2" || a.ContextRevision != 7 {
 		t.Errorf("sources: %+v", a)
 	}
 	if !slices.Equal(a.Purposes, []string{"signature", "key_transport"}) {
@@ -354,7 +354,7 @@ func TestDeadlines(t *testing.T) {
 }
 
 func TestPolicyVersion(t *testing.T) {
-	if v := assessment.PolicyV2().Version(); v != "1" {
+	if v := assessment.PolicyV2().Version(); v != "2" {
 		t.Errorf("version %q", v)
 	}
 	if v := (assessment.Policy{}).Version(); v != "" {

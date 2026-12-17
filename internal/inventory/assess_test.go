@@ -337,13 +337,15 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 			t.Fatalf("position %d (%s %s) sorts after %d (%s %s)", i-1, a.AssetName, *a.Evidence.Algorithm, i, b.AssetName, *b.Evidence.Algorithm)
 		}
 	}
-	if ranked[0].Assessment.Priority != assessment.TierHigh || ranked[11].Assessment.Priority != assessment.TierMedium {
+	// SHA-1 on a certificate, its use unknown, cannot be ranked: it sorts
+	// last (owner's spec, N3; a guessed use would rate it).
+	if ranked[0].Assessment.Priority != assessment.TierHigh || ranked[11].Assessment.Priority != assessment.TierUnknown {
 		t.Fatalf("high first: %s … %s", ranked[0].Assessment.Priority, ranked[11].Assessment.Priority)
 	}
 
 	high := listAll(t, f, inventory.FindingQuery{Priority: "high"})
 	medium := listAll(t, f, inventory.FindingQuery{Priority: "medium"})
-	if len(high) != 6 || len(medium) != 6 {
+	if len(high) != 4 || len(medium) != 6 {
 		t.Fatalf("%d high, %d medium", len(high), len(medium))
 	}
 	for _, fd := range high {
@@ -361,7 +363,7 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 	must(t, err)
 	s, err = f.store.SummarizeFindings(ctx)
 	must(t, err)
-	want = []inventory.Count{{Key: "high", Count: 6}, {Key: "medium", Count: 5}, {Key: "low"}, {Key: "unknown"}, {Key: "pending"}}
+	want = []inventory.Count{{Key: "high", Count: 4}, {Key: "medium", Count: 5}, {Key: "low"}, {Key: "unknown", Count: 2}, {Key: "pending"}}
 	if !slices.Equal(s.ByPriority, want) {
 		t.Fatalf("by priority: %+v", s.ByPriority)
 	}

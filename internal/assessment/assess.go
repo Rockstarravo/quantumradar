@@ -11,9 +11,17 @@ import (
 // slice is a fresh copy, and none is nil, so the same inputs always give
 // byte-identical JSON.
 type Assessment struct {
-	Priority  Tier                `json:"priority"`
-	Exposure  knowledge.Exposure  `json:"exposure"`
-	Classical knowledge.Classical `json:"classical"`
+	Priority Tier               `json:"priority"`
+	Exposure knowledge.Exposure `json:"exposure"`
+	// Classical is the headline rating: the strictest of the authorities'
+	// ratings, given by HeadlineAuthority (empty when unknown). Ratings
+	// are each authority's own, with quotes named by id; the ruleset the
+	// assessment names gives their text.
+	Classical         knowledge.Classical   `json:"classical"`
+	HeadlineAuthority string                `json:"headlineAuthority"`
+	Ratings           []knowledge.RatingRef `json:"ratings"`
+	// ExposureBasis names the quote the exposure rests on, or is empty.
+	ExposureBasis string `json:"exposureBasis"`
 	// Purposes are the purposes assessed, as the rules gave them.
 	Purposes []string `json:"purposes"`
 	// Assumed is set when the priority rests on a fact nobody gave; the
@@ -75,6 +83,7 @@ func Assess(res knowledge.Result, policy Policy, ctx HostContext) (Assessment, e
 	rested, reasons, missing := summarize(outcomes, top, res)
 	a := Assessment{
 		Priority: top, Exposure: res.Exposure, Classical: res.Classical,
+		HeadlineAuthority: res.HeadlineAuthority, Ratings: copyRatings(res.Ratings), ExposureBasis: res.ExposureBasis,
 		Purposes:        purposes,
 		ReasonCodes:     reasons,
 		MissingFacts:    missing,
@@ -269,4 +278,21 @@ func compareBits(a, b *int64) int {
 	default:
 		return cmp.Compare(*a, *b)
 	}
+}
+
+// copyRatings copies ratings with no nil slice, so the same ratings always
+// give the same JSON.
+func copyRatings(in []knowledge.RatingRef) []knowledge.RatingRef {
+	out := make([]knowledge.RatingRef, 0, len(in))
+	for _, r := range in {
+		c := r
+		c.Support = orEmpty(r.Support)
+		c.MissingFacts = orEmpty(r.MissingFacts)
+		if r.Until != nil {
+			u := *r.Until
+			c.Until = &u
+		}
+		out = append(out, c)
+	}
+	return out
 }

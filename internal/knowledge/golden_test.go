@@ -43,7 +43,7 @@ var goldenAlgorithms = map[string]golden{
 	"Ed25519":                            {"ed25519", vuln, ok},
 	"MD5":                                {"md5", na, brk},
 	"RSA":                                {"rsa-size-unknown", vuln, cunk},
-	"SHA-1":                              {"sha-1", na, ok},
+	"SHA-1":                              {"sha-1-use-unknown", na, cunk},
 	"SHA-224":                            {"sha-224", na, ok},
 	"SHA-256":                            {"sha-256", res, ok},
 	"SHA-384":                            {"sha-384", res, ok},

@@ -51,14 +51,14 @@ func TestRSAPurposeDecidesTheTierAndTheAdvice(t *testing.T) {
 // shown, with where it came from.
 func TestKeySizeFromTheName(t *testing.T) {
 	a := assess(t, evidence("config", "aes128-ctr", 0, "encryption"), assessment.HostContext{})
-	if a.KeyBits == nil || *a.KeyBits != 128 || !a.KeyBitsFromName || len(a.Recommendations) != 1 {
+	if a.KeyBits == nil || *a.KeyBits != 128 || !a.KeyBitsFromName || len(a.Recommendations) != 0 {
 		t.Errorf("aes128-ctr: %v %v %+v", a.KeyBits, a.KeyBitsFromName, a.Recommendations)
 	}
 	a = assess(t, evidence("config", "aes128-ctr", 256, "encryption"), assessment.HostContext{})
 	if a.Priority != assessment.TierUnknown || a.KeyBits != nil || !slices.Contains(a.ReasonCodes, "key_size_conflict") {
 		t.Errorf("conflict: %s %v %v", a.Priority, a.KeyBits, a.ReasonCodes)
 	}
-	if a.PurposeTableVersion != "1" {
+	if a.PurposeTableVersion != "2" {
 		t.Errorf("purpose table %q", a.PurposeTableVersion)
 	}
 }

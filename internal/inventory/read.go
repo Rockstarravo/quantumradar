@@ -17,6 +17,7 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/assessment"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 // MaxPageSize bounds one page of a listing.
@@ -52,6 +53,56 @@ type Finding struct {
 	// RankingPending is set while the finding waits to be ranked again,
 	// after its evidence, its host's context or the rules changed.
 	RankingPending bool `json:"rankingPending"`
+	// Quotes give, by id, the text of every quote the assessment names,
+	// from the ruleset it was made with. Empty when that ruleset is no
+	// longer loaded: the finding is then waiting to be ranked again.
+	Quotes map[string]QuoteText `json:"quotes"`
+}
+
+// QuoteText is one quoted sentence and the publication it comes from.
+type QuoteText struct {
+	Authority string `json:"authority"`
+	// AuthorityLabel is the authority's name as shown, such as "UK NCSC".
+	AuthorityLabel string `json:"authorityLabel"`
+	Source         string `json:"source"`
+	Title          string `json:"title"`
+	URL            string `json:"url"`
+	Status         string `json:"status"`
+	Category       string `json:"category"`
+	Note           string `json:"note,omitempty"`
+	Section        string `json:"section"`
+	Quote          string `json:"quote"`
+}
+
+// quotesFor joins the text of the quotes an assessment names, when rules
+// is the ruleset it was made with.
+func quotesFor(a *assessment.Assessment, rules *knowledge.Ruleset) map[string]QuoteText {
+	out := map[string]QuoteText{}
+	if a == nil || rules == nil || a.RulesetDigest != rules.Digest() {
+		return out
+	}
+	ids := []string{a.ExposureBasis}
+	for _, r := range a.Ratings {
+		ids = append(ids, r.Basis)
+		ids = append(ids, r.Support...)
+		if r.Until != nil {
+			ids = append(ids, r.Until.Quote)
+		}
+	}
+	labels := map[string]string{}
+	for _, au := range knowledge.Authorities() {
+		labels[au.ID] = au.Label
+	}
+	for _, id := range ids {
+		q, ok := rules.Quote(id)
+		if !ok {
+			continue
+		}
+		src, _ := rules.Source(q.Source)
+		out[id] = QuoteText{Authority: src.Authority, AuthorityLabel: labels[src.Authority], Source: src.ID, Title: src.Title,
+			URL: src.URL, Status: src.Status, Category: src.Category, Note: src.Note, Section: q.Section, Quote: q.Quote}
+	}
+	return out
 }
 
 // FindingEvidence holds the sanitized facts of one observation. Unknown
@@ -80,12 +131,15 @@ type FindingPage struct {
 // within each host; SortRecent by most recently seen first; SortOldest by
 // first seen, oldest first; SortPriority by priority, High first, in the
 // assessment's fixed order (assessment.Compare), with findings not yet
-// ranked last.
+// ranked last; SortRating by headline rating, most severe first (broken,
+// disallowed, deprecated, acceptable, unknown), then by priority, with
+// findings not yet ranked last.
 const (
 	SortAsset    = "asset"
 	SortRecent   = "recent"
 	SortOldest   = "oldest"
 	SortPriority = "priority"
+	SortRating   = "rating"
 )
 
 // PriorityPending selects findings not yet ranked.
@@ -105,21 +159,32 @@ const prioritySQL = `coalesce(fa.tier_position, 4::smallint), coalesce(fa.reach_
 	coalesce(fa.critical_position, 4::smallint), coalesce(fa.purpose_position, 2::smallint),
 	coalesce(fa.key_bits, 9223372036854775807::bigint), h.display_handle`
 
+// headlineSQL is the headline rating's sort position: 0 for broken to 4
+// for unknown, and 5 for a finding not yet ranked.
+const headlineSQL = `(4 - coalesce(fa.headline_severity, -1::smallint))::smallint`
+
+// unrankedHeadline is the headline position of a finding not yet ranked.
+const unrankedHeadline = 5
+
 // Concerns a finding's evidence can raise. They are judged from the latest
 // observation alone, so a finding whose evidence retention removed raises
 // none. Quantum risk arrives in milestone 4 as a separate field.
 const (
-	// ConcernWeakKey: an RSA, DSA or Diffie-Hellman key under 2048 bits, or
-	// an elliptic-curve key under 224 bits.
+	// ConcernWeakKey: an RSA, DSA or Diffie-Hellman key under 2048 bits, an
+	// elliptic-curve key under 224 bits, or an SSH key exchange whose name
+	// fixes such a key (diffie-hellman-group1-sha1, rsa1024-sha1).
 	ConcernWeakKey = "weak_key"
-	// ConcernLegacyAlgorithm: MD5, SHA-1, DES, triple DES, RC2 or RC4.
+	// ConcernLegacyAlgorithm: MD5, HMAC-MD5, SHA-1, DES, triple DES, RC2 or
+	// RC4, under any of the names the rules know.
 	ConcernLegacyAlgorithm = "legacy_algorithm"
 )
 
 const (
 	weakKeySQL = `(upper(o.algorithm) IN ('RSA', 'DSA', 'DH') AND o.key_bits < 2048
-		OR upper(o.algorithm) IN ('EC', 'ECDSA', 'ECDH') AND o.key_bits < 224)`
-	legacyAlgorithmSQL = `(upper(o.algorithm) IN ('MD5', 'SHA-1', 'SHA1', 'DES', '3DES', 'DESEDE', 'TRIPLEDES', 'RC2', 'RC4'))`
+		OR upper(o.algorithm) IN ('EC', 'ECDSA', 'ECDH') AND o.key_bits < 224
+		OR upper(o.algorithm) IN ('DIFFIE-HELLMAN-GROUP1-SHA1', 'RSA1024-SHA1'))`
+	legacyAlgorithmSQL = `(upper(o.algorithm) IN ('MD5', 'SHA-1', 'SHA1', 'DES', '3DES', 'DESEDE', 'TRIPLEDES', '3DES-CBC', 'RC2', 'RC4',
+		'ARCFOUR', 'ARCFOUR128', 'ARCFOUR256', 'HMAC-MD5', 'HMAC-MD5-96'))`
 )
 
 // Finding states. Current findings are new, changed or present.
@@ -158,7 +223,7 @@ func (q *FindingQuery) validate() error {
 	}
 	_, stateOK := findingStates[q.State]
 	switch {
-	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority:
+	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority && q.Sort != SortRating:
 		return fail(KindInvalid, "invalid_sort")
 	case q.State != "" && !stateOK,
 		q.AssetID != "" && !contracts.ValidUUID(q.AssetID),
@@ -177,7 +242,7 @@ func (q *FindingQuery) validate() error {
 // cursor from one sort order is refused by another.
 const cursorIdentityLen = 16 + 16 + 32
 
-var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o', SortPriority: 'p'}
+var sortCodes = map[string]byte{SortAsset: 'a', SortRecent: 'r', SortOldest: 'o', SortPriority: 'p', SortRating: 'g'}
 
 func uuidBytes(s string) []byte {
 	b, _ := hex.DecodeString(s[0:8] + s[9:13] + s[14:18] + s[19:23] + s[24:])
@@ -192,10 +257,11 @@ func uuidString(b []byte) string {
 type findingPosition struct {
 	assetID, scopeID string
 	fingerprint      []byte
-	name             string    // SortAsset and SortPriority
+	name             string    // SortAsset, SortPriority and SortRating
 	at               time.Time // SortRecent and SortOldest
-	positions        [4]byte   // SortPriority: tier, reach, criticality, purpose
-	keyBits          int64     // SortPriority
+	headline         byte      // SortRating
+	positions        [4]byte   // SortPriority and SortRating: tier, reach, criticality, purpose
+	keyBits          int64     // SortPriority and SortRating
 }
 
 // maxPositions bounds each priority sort position, unranked included.
@@ -207,7 +273,10 @@ func encodeCursor(sort string, p findingPosition) string {
 	switch sort {
 	case SortAsset:
 		b = append(b, p.name...)
-	case SortPriority:
+	case SortPriority, SortRating:
+		if sort == SortRating {
+			b = append(b, p.headline)
+		}
 		b = append(b, p.positions[:]...)
 		b = binary.BigEndian.AppendUint64(b, uint64(p.keyBits)) //nolint:gosec // key sizes are never negative.
 		b = append(b, p.name...)
@@ -241,7 +310,13 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 			return findingPosition{}, bad
 		}
 		p.name = string(rest)
-	case SortPriority:
+	case SortPriority, SortRating:
+		if sort == SortRating {
+			if len(rest) < 1 || rest[0] > unrankedHeadline {
+				return findingPosition{}, bad
+			}
+			p.headline, rest = rest[0], rest[1:]
+		}
 		if len(rest) < 12 || rest[4]&0x80 != 0 || !contracts.ValidDisplayName(string(rest[12:])) {
 			return findingPosition{}, bad
 		}
@@ -314,6 +389,8 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		order = "f.first_seen, f.asset_id, f.scope_id, f.fingerprint"
 	case SortPriority:
 		order = prioritySQL + ", f.asset_id, f.scope_id, f.fingerprint"
+	case SortRating:
+		order = headlineSQL + ", " + prioritySQL + ", f.asset_id, f.scope_id, f.fingerprint"
 	}
 	if q.Cursor != "" {
 		p, err := decodeCursor(q.Sort, q.Cursor)
@@ -330,8 +407,12 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			where = append(where, "(f.last_seen < "+at+" OR f.last_seen = "+at+" AND (f.asset_id, f.scope_id, f.fingerprint) > ("+id+"))")
 		case SortOldest:
 			where = append(where, "(f.first_seen, f.asset_id, f.scope_id, f.fingerprint) > ("+arg(p.at)+", "+id+")")
-		case SortPriority:
-			where = append(where, "("+prioritySQL+", f.asset_id, f.scope_id, f.fingerprint) > ("+
+		case SortPriority, SortRating:
+			key, head := prioritySQL, ""
+			if q.Sort == SortRating {
+				key, head = headlineSQL+", "+prioritySQL, arg(int16(p.headline))+"::smallint, "
+			}
+			where = append(where, "("+key+", f.asset_id, f.scope_id, f.fingerprint) > ("+head+
 				arg(int16(p.positions[0]))+"::smallint, "+arg(int16(p.positions[1]))+"::smallint, "+
 				arg(int16(p.positions[2]))+"::smallint, "+arg(int16(p.positions[3]))+"::smallint, "+
 				arg(p.keyBits)+"::bigint, "+arg(p.name)+", "+id+")")
@@ -342,7 +423,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		o.id IS NOT NULL, coalesce(o.detector_version, ''), coalesce(o.source, ''), coalesce(o.confidence, ''), o.line,
 		o.algorithm, o.purpose, o.key_bits, o.curve, o.library, o.library_version, o.observed_at,
 		coalesce(` + weakKeySQL + `, false), coalesce(` + legacyAlgorithmSQL + `, false),
-		fa.assessment, f.needs_assessment, ` + prioritySQL + `
+		fa.assessment, f.needs_assessment, ` + headlineSQL + `, ` + prioritySQL + `
 		FROM finding f JOIN artifact a ON a.id = f.artifact_id JOIN asset h ON h.id = f.asset_id
 		LEFT JOIN observation o ON o.id = f.last_observation_id
 		LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)`
@@ -368,6 +449,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			observedAt          *time.Time
 			weak, legacy        bool
 			assessed            []byte
+			head                int16
 			pos                 [4]int16
 			bits                int64
 		)
@@ -375,7 +457,7 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			&f.Detector, &f.EvidenceType, &f.ArtifactKind, &f.Identity, &firstSeen, &f.AssetName,
 			&hasEvidence, &e.DetectorVersion, &e.Source, &e.Confidence, &e.Line,
 			&e.Algorithm, &e.Purpose, &keyBits, &e.Curve, &e.Library, &e.LibraryVersion, &observedAt,
-			&weak, &legacy, &assessed, &f.RankingPending, &pos[0], &pos[1], &pos[2], &pos[3], &bits, &f.AssetName); err != nil {
+			&weak, &legacy, &assessed, &f.RankingPending, &head, &pos[0], &pos[1], &pos[2], &pos[3], &bits, &f.AssetName); err != nil {
 			return FindingPage{}, err
 		}
 		if len(page.Items) == q.Limit {
@@ -392,6 +474,10 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			if err := json.Unmarshal(assessed, f.Assessment); err != nil {
 				return FindingPage{}, err
 			}
+			// An assessment from before ratings were kept has none.
+			if f.Assessment.Ratings == nil {
+				f.Assessment.Ratings = []knowledge.RatingRef{}
+			}
 		}
 		if hasEvidence && observedAt != nil {
 			if keyBits != nil {
@@ -407,12 +493,14 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 				f.Concerns = append(f.Concerns, ConcernLegacyAlgorithm)
 			}
 		}
+		f.Quotes = quotesFor(f.Assessment, s.rules)
 		page.Items = append(page.Items, f)
 		last = findingPosition{assetID: f.AssetID, scopeID: f.ScopeID, fingerprint: fp, name: f.AssetName}
 		switch q.Sort {
 		case SortRecent:
 			last.at = lastSeen
-		case SortPriority:
+		case SortPriority, SortRating:
+			last.headline = byte(head) //nolint:gosec // 0 to 5, from headlineSQL over a checked column.
 			for i, v := range pos {
 				last.positions[i] = byte(v) //nolint:gosec // positions are 0 to 4, checked by the database.
 			}

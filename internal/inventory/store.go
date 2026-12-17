@@ -19,6 +19,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/collectorhealth"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 const (
@@ -33,7 +34,14 @@ type Store struct {
 	pool   *pgxpool.Pool
 	issuer *identity.Issuer
 	now    func() time.Time
+	// rules gives the text of the quotes an assessment names; nil gives
+	// none.
+	rules *knowledge.Ruleset
 }
+
+// UseRules sets the ruleset whose quotes findings are shown with. Only
+// assessments made with this ruleset (the same digest) get its text.
+func (s *Store) UseRules(r *knowledge.Ruleset) { s.rules = r }
 
 // New returns a store. now may be nil to use the wall clock.
 func New(pool *pgxpool.Pool, issuer *identity.Issuer, now func() time.Time) *Store {

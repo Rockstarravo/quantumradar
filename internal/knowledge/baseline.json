@@ -3547,6 +3547,55 @@
       "purpose": "signature"
     },
     {
+      "id": "sha-1-authentication",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Non-digital-signature applications | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-fips-180-4",
+              "section": "Sec. 1",
+              "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
+            }
+          ],
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-sp-800-131a-r3-ipd",
+            "section": "Sec. 9.1.1, Table 7",
+            "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Legacy use after 2030"
+          },
+          "note": "A NIST draft (SP 800-131A Rev. 3) deprecates SHA-1 for these uses through 2030."
+        }
+      ],
+      "purpose": "authentication"
+    },
+    {
       "id": "sha-1",
       "algorithm": "SHA-1",
       "exposure": "not_applicable",
@@ -3591,6 +3640,57 @@
             "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Legacy use after 2030"
           },
           "note": "A NIST draft (SP 800-131A Rev. 3) deprecates SHA-1 for these uses through 2030."
+        }
+      ],
+      "purpose": "hashing"
+    },
+    {
+      "id": "sha-1-use-unknown",
+      "algorithm": "SHA-1",
+      "exposure": "not_applicable",
+      "defaultPurposes": {
+        "otherwise": [
+          "hashing"
+        ]
+      },
+      "reasonCodes": [
+        "legacy_algorithm",
+        "collision_attacks",
+        "use_unknown"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "SHA-256",
+            "SHA-3"
+          ]
+        }
+      ],
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "unknown",
+          "basis": {
+            "source": "nist-sp-800-131a-r2",
+            "section": "Sec. 9, Table 8",
+            "quote": "SHA-1 | Non-digital-signature applications | Acceptable"
+          },
+          "support": [
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 9, Table 8",
+              "quote": "SHA-1 | Digital signature generation | Disallowed, except where specifically allowed by NIST protocol-specific guidance."
+            },
+            {
+              "source": "nist-sp-800-131a-r2",
+              "section": "Sec. 9, Table 8",
+              "quote": "SHA-1 | Digital signature verification | Legacy use"
+            }
+          ],
+          "missingFacts": [
+            "usage"
+          ]
         }
       ]
     },
