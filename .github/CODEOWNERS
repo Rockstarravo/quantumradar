@@ -17,3 +17,13 @@
 /internal/identity/       @Rockstarravo
 /internal/discovery/sandbox/ @Rockstarravo
 /deploy/collector/        @Rockstarravo
+
+# Reviewed expected answers: a change to an expected value needs the
+# owner's review (fix-first F8).
+/internal/golden/         @Rockstarravo
+
+# The rules and the sources they quote: every rating change needs the
+# owner's review (rules from four sources, 2026-12-16).
+/internal/knowledge/baseline.json   @Rockstarravo
+/internal/knowledge/baseline.sha256 @Rockstarravo
+/docs/RULE_SOURCES.md               @Rockstarravo

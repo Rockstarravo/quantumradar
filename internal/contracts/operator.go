@@ -28,6 +28,8 @@ type ScopeRequest struct {
 	SelectorHandles []string `json:"selectorHandles"`
 	Detectors       []string `json:"detectors"`
 	FreshnessHours  int64    `json:"freshnessHours"`
+	ScanHours       int      `json:"scanHours,omitempty"`
+	DailyUTC        string   `json:"dailyUTC,omitempty"`
 }
 
 func validTokens(list []string) bool {
@@ -42,6 +44,25 @@ func validTokens(list []string) bool {
 	return true
 }
 
+// ValidSchedule preserves the legacy policy when no interval is specified.
+func ValidSchedule(hours, freshness int, daily string) bool {
+	switch hours {
+	case 0:
+		return daily == ""
+	case 1, 6, 12, 24, 168:
+		if freshness != hours+(hours+3)/4 {
+			return false
+		}
+		if daily == "" {
+			return true
+		}
+		_, err := time.Parse("15:04", daily)
+		return hours == 24 && len(daily) == 5 && err == nil
+	default:
+		return false
+	}
+}
+
 // DecodeScope strictly decodes and validates a scope revision.
 func DecodeScope(data []byte) (ScopeRequest, error) {
 	var v ScopeRequest
@@ -50,6 +71,9 @@ func DecodeScope(data []byte) (ScopeRequest, error) {
 	}
 	if !upTo(v.Revision, 100000000) || !validTokens(v.SelectorHandles) || !validTokens(v.Detectors) || !upTo(v.FreshnessHours, 8760) {
 		return v, invalid("scope fields out of bounds")
+	}
+	if !ValidSchedule(v.ScanHours, int(v.FreshnessHours), v.DailyUTC) {
+		return v, invalid("invalid schedule")
 	}
 	return v, nil
 }

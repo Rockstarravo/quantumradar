@@ -19,6 +19,7 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/collectorhealth"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
+	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
 const (
@@ -33,7 +34,14 @@ type Store struct {
 	pool   *pgxpool.Pool
 	issuer *identity.Issuer
 	now    func() time.Time
+	// rules gives the text of the quotes an assessment names; nil gives
+	// none.
+	rules *knowledge.Ruleset
 }
+
+// UseRules sets the ruleset whose quotes findings are shown with. Only
+// assessments made with this ruleset (the same digest) get its text.
+func (s *Store) UseRules(r *knowledge.Ruleset) { s.rules = r }
 
 // New returns a store. now may be nil to use the wall clock.
 func New(pool *pgxpool.Pool, issuer *identity.Issuer, now func() time.Time) *Store {
@@ -159,6 +167,8 @@ type ScopeInput struct {
 	SelectorHandles []string
 	Detectors       []string
 	FreshnessHours  int
+	ScanHours       int
+	DailyUTC        string
 	Origin          string // csv, api, manual
 }
 
@@ -176,6 +186,7 @@ func (s *Store) PutScope(ctx context.Context, p Principal, assetID, scopeID stri
 func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID string, in ScopeInput) (replayed bool, err error) {
 	if !contracts.ValidUUID(assetID) || !contracts.ValidUUID(scopeID) || in.Revision < 0 || in.Revision > 100000000 ||
 		!validCodes(in.SelectorHandles) || !validCodes(in.Detectors) || in.FreshnessHours < 0 || in.FreshnessHours > 8760 ||
+		!contracts.ValidSchedule(in.ScanHours, in.FreshnessHours, in.DailyUTC) ||
 		(in.Origin != "csv" && in.Origin != "api" && in.Origin != "manual") {
 		return false, fail(KindInvalid, "invalid_request")
 	}
@@ -190,12 +201,14 @@ func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID s
 		}
 		var active int64
 		var handles, detectors []string
-		var freshness int
-		err := tx.QueryRow(ctx, `SELECT revision, selector_handles, detectors, freshness_hours FROM expected_scope
-			WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID).Scan(&active, &handles, &detectors, &freshness)
+		var freshness, hours int
+		var daily string
+		err := tx.QueryRow(ctx, `SELECT revision, selector_handles, detectors, freshness_hours, scan_hours, daily_utc FROM expected_scope
+			WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID).Scan(&active, &handles, &detectors, &freshness, &hours, &daily)
 		switch {
 		case err == nil && in.Revision == active:
-			if slices.Equal(handles, in.SelectorHandles) && slices.Equal(detectors, in.Detectors) && freshness == in.FreshnessHours {
+			if slices.Equal(handles, in.SelectorHandles) && slices.Equal(detectors, in.Detectors) && freshness == in.FreshnessHours &&
+				hours == in.ScanHours && daily == in.DailyUTC {
 				replayed = true
 				return nil
 			}
@@ -208,8 +221,8 @@ func (s *Store) ReviseScope(ctx context.Context, p Principal, assetID, scopeID s
 		if _, err := tx.Exec(ctx, `UPDATE expected_scope SET active = false WHERE asset_id = $1 AND scope_id = $2 AND active`, assetID, scopeID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO expected_scope (asset_id, scope_id, revision, selector_handles, detectors, freshness_hours, origin, active, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8)`, assetID, scopeID, in.Revision, in.SelectorHandles, in.Detectors, in.FreshnessHours, in.Origin, now); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO expected_scope (asset_id, scope_id, revision, selector_handles, detectors, freshness_hours, origin, active, created_at, scan_hours, daily_utc)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10)`, assetID, scopeID, in.Revision, in.SelectorHandles, in.Detectors, in.FreshnessHours, in.Origin, now, in.ScanHours, in.DailyUTC); err != nil {
 			if isUniqueViolation(err) {
 				return fail(KindConflict, "scope_revision_conflict")
 			}

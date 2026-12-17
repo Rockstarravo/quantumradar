@@ -13,9 +13,9 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
 
-// The policy findings are ranked by. A change of policy or ruleset ranks
-// every finding again (RefreshAssessmentBasis).
-var rankingPolicy = assessment.PolicyV1()
+// The policy findings are ranked by. A change of policy, ruleset or
+// purpose table ranks every finding again (RefreshAssessmentBasis).
+var rankingPolicy = assessment.PolicyV2()
 
 // MaxAssessBatch bounds one AssessPending call.
 const MaxAssessBatch = 1000
@@ -87,11 +87,20 @@ func sameContext(a, b HostContext) bool {
 	return sameYears && a.Sensitivity == b.Sensitivity && a.Exposure == b.Exposure && a.Criticality == b.Criticality
 }
 
-// RefreshAssessmentBasis records the rules and policy findings are ranked
-// by. When they differ from the stored ones, every finding is marked for
-// ranking again. It reports whether they differed.
+// ErrInactiveBasis prevents an incompatible worker from writing stale decisions.
+var ErrInactiveBasis = errors.New("worker rules or policy differ from the active assessment basis")
+
+// basisVersion names what ranking rests on besides the rules: the policy
+// and the table that converts a collector's purpose for the rules.
+func basisVersion() string {
+	return rankingPolicy.Version() + "; purposes " + knowledge.PurposeTableVersion
+}
+
+// RefreshAssessmentBasis records the rules, policy and purpose table
+// findings are ranked by. When they differ from the stored ones, every
+// finding is marked for ranking again. It reports whether they differed.
 func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Ruleset) (changed bool, err error) {
-	digest, version := rules.Digest(), rankingPolicy.Version()
+	digest, version := rules.Digest(), basisVersion()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// One worker at a time decides; the others then see the new basis.
 		if _, err := tx.Exec(ctx, `LOCK TABLE assessment_basis IN EXCLUSIVE MODE`); err != nil {
@@ -117,6 +126,25 @@ func (s *Store) RefreshAssessmentBasis(ctx context.Context, rules *knowledge.Rul
 	return changed, err
 }
 
+// checkBasis holds a shared lock through commit. Activation takes the
+// exclusive lock first, before either operation locks any findings.
+func checkBasis(ctx context.Context, tx pgx.Tx, rules *knowledge.Ruleset) error {
+	if _, err := tx.Exec(ctx, `LOCK TABLE assessment_basis IN SHARE MODE`); err != nil {
+		return err
+	}
+	var matches bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (
+		SELECT 1 FROM assessment_basis WHERE ruleset_digest <> $1 OR policy_version <> $2
+	)`, rules.Digest(), basisVersion()).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return ErrInactiveBasis
+	}
+	return nil
+}
+
 // pending is one finding waiting to be ranked, with the facts to rank it by.
 type pending struct {
 	assetID, scopeID string
@@ -139,6 +167,9 @@ func (s *Store) AssessPending(ctx context.Context, rules *knowledge.Ruleset, lim
 	now := s.now()
 	ranked := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkBasis(ctx, tx, rules); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT f.asset_id::text, f.scope_id::text, f.fingerprint,
 				h.context_sensitivity, h.context_confidentiality_years, h.context_exposure, h.context_criticality, h.context_revision,
 				a.kind,
@@ -198,18 +229,20 @@ func storeAssessment(ctx context.Context, tx pgx.Tx, rules *knowledge.Ruleset, p
 	pos := a.SortKey(p.evidence.KeyBits, "", "").Positions()
 	if _, err := tx.Exec(ctx, `INSERT INTO finding_assessment AS fa (asset_id, scope_id, fingerprint, priority,
 			tier_position, reach_position, critical_position, purpose_position, key_bits, assumed, assessment,
-			artifact_kind, algorithm, library, purpose, ruleset_digest, policy_version, context_revision, assessed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			artifact_kind, algorithm, library, purpose, ruleset_digest, policy_version, context_revision, assessed_at,
+			headline_severity)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		ON CONFLICT (asset_id, scope_id, fingerprint) DO UPDATE SET
 			priority = EXCLUDED.priority, tier_position = EXCLUDED.tier_position, reach_position = EXCLUDED.reach_position,
 			critical_position = EXCLUDED.critical_position, purpose_position = EXCLUDED.purpose_position,
 			key_bits = EXCLUDED.key_bits, assumed = EXCLUDED.assumed, assessment = EXCLUDED.assessment,
 			artifact_kind = EXCLUDED.artifact_kind, algorithm = EXCLUDED.algorithm, library = EXCLUDED.library,
 			purpose = EXCLUDED.purpose, ruleset_digest = EXCLUDED.ruleset_digest, policy_version = EXCLUDED.policy_version,
-			context_revision = EXCLUDED.context_revision, assessed_at = EXCLUDED.assessed_at`,
+			context_revision = EXCLUDED.context_revision, assessed_at = EXCLUDED.assessed_at,
+			headline_severity = EXCLUDED.headline_severity`,
 		p.assetID, p.scopeID, p.fingerprint, string(a.Priority), pos[0], pos[1], pos[2], pos[3], p.evidence.KeyBits, a.Assumed, doc,
 		p.evidence.ArtifactKind, p.evidence.Algorithm, p.evidence.Library, p.evidence.Purpose,
-		a.RulesetDigest, a.PolicyVersion, a.ContextRevision, now); err != nil {
+		a.RulesetDigest, a.PolicyVersion, a.ContextRevision, now, knowledge.Severity(a.Classical)); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE finding SET needs_assessment = false WHERE asset_id = $1 AND scope_id = $2 AND fingerprint = $3`,

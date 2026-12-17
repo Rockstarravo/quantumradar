@@ -14,6 +14,7 @@ const pages = [
 ];
 
 test("the demo collector's findings arrive and open in a drawer", async ({ page }) => {
+  test.setTimeout(270_000);
   // The demo collector's first scan may still be on its way.
   await expect(async () => {
     await page.goto("/#/findings");
@@ -33,7 +34,9 @@ test("the demo collector's findings arrive and open in a drawer", async ({ page 
   const drawer = page.getByRole("dialog", { name });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name })).toBeFocused();
-  await expect(drawer.getByRole("heading", { name: "Priority" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Priority", exact: true })).toBeVisible();
+  const tier = await page.locator("td .priority").first().innerText();
+  await expect(drawer.locator(".priority").first()).toHaveText(tier);
   await expect(drawer.getByText(/^Ranked by rule /)).toBeVisible();
   await expectAccessible(page, ".drawer");
 

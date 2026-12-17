@@ -7,6 +7,7 @@ import {
   classicalLabel,
   deadlineText,
   exposureLabel,
+  keySizeText,
   factLabel,
   hostFacts,
   pending,
@@ -15,6 +16,7 @@ import {
   priorityOrder,
   purposeLabel,
   reasonText,
+  priorityHelpFor,
   recommendationText,
   relevantRecommendations,
 } from "../priority";
@@ -22,13 +24,14 @@ import { Ago, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
+import { RatingCell, RatingDetails } from "./Ratings";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
 
-// The list opens with what to move first.
-const defaults: FindingFilters = { sort: "priority", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
-const sorts = ["priority", "asset", "recent", "oldest"] as const;
+// The list opens with the most severe rating first, then by priority.
+const defaults: FindingFilters = { sort: "rating", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
+const sorts = ["rating", "priority", "asset", "recent", "oldest"] as const;
 
 // filtersFrom reads the filters from the fragment's query, so a link can
 // open the list already narrowed. Unknown parameters are ignored; values
@@ -103,7 +106,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
     setFilters((f) => ({ ...f, ...next }));
     pager.reset();
   }
-  const narrowed = key !== "" && !/^sort=(asset|recent|oldest)$/.test(key);
+  const narrowed = key !== "" && !/^sort=(priority|asset|recent|oldest)$/.test(key);
 
   return (
     <section aria-labelledby="findings-title">
@@ -111,6 +114,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
       <Status load={summary} retry={retrySummary} />
       {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
 
+      {narrowed && <p className="muted">Counts above cover the fleet. The list matches all selected filters. Use Clear filters to start over.</p>}
       <div className="filters" role="search">
         <label>
           Search
@@ -179,6 +183,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
         <label>
           Sort by
           <select value={filters.sort} onChange={(e) => change({ sort: e.target.value as FindingFilters["sort"] })}>
+            <option value="rating">Rating</option>
             <option value="priority">Priority</option>
             <option value="asset">Host name</option>
             <option value="recent">Recently seen</option>
@@ -198,6 +203,27 @@ export function FindingsView({ query = "" }: { query?: string }) {
         )}
       </div>
 
+      {narrowed && (
+        <div className="filters" role="group" aria-label="Active filters">
+          {(["state", "priority", "concern", "assetId", "algorithm", "q"] as const).map((field) => {
+            if (filters[field] === defaults[field]) return null;
+            const labels = { state: "show", priority: "priority", concern: "concern", assetId: "host", algorithm: "algorithm", q: "search" };
+            return (
+              <button
+                type="button"
+                key={field}
+                onClick={() => {
+                  if (field === "q") setTyped("");
+                  change({ [field]: defaults[field] });
+                }}
+              >
+                Reset {labels[field]} · {filters[field] || "Everything"}
+              </button>
+            );
+          })}
+          <small>Bookmark this page to reopen these filters. The address includes your search terms.</small>
+        </div>
+      )}
       <Status load={load} retry={retry} />
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
@@ -211,6 +237,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
             <table className="stack">
               <thead>
                 <tr>
+                  <th scope="col">Rating</th>
                   <th scope="col">Priority</th>
                   <th scope="col">Host</th>
                   <th scope="col">What was found</th>
@@ -226,6 +253,9 @@ export function FindingsView({ query = "" }: { query?: string }) {
               <tbody>
                 {load.value.items.map((f) => (
                   <tr key={`${f.assetId}/${f.scopeId}/${f.fingerprint}`}>
+                    <td data-label="Rating">
+                      {f.assessment ? <RatingCell assessment={f.assessment} /> : <span className="muted">Not rated yet</span>}
+                    </td>
                     <td data-label="Priority">
                       <PriorityBadge finding={f} />
                     </td>
@@ -358,7 +388,7 @@ export function PriorityBadge({ finding: f }: { finding: Finding }) {
     );
   return (
     <span className="priority-cell">
-      <span className={`priority priority-${a.priority}`} title={priorityHelp[a.priority]}>
+      <span className={`priority priority-${a.priority}`} title={priorityHelpFor(a)}>
         {priorityLabel(a.priority)}
       </span>
       {a.assumed && (
@@ -384,9 +414,11 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
   return (
     <>
       <p className="priority-line">
-        <PriorityBadge finding={f} /> <span className="muted">{priorityHelp[a.priority]}</span>
+        <PriorityBadge finding={f} /> <span className="muted">{priorityHelpFor(a)}</span>
       </p>
       <dl>
+        <dt>Evidence type</dt>
+        <dd>{f.evidenceType.replaceAll("_", " ")}</dd>
         <dt>Quantum computer</dt>
         <dd>{a.exposure === "resistant" ? `${exposureLabel(a.exposure)}, as of rules ${a.rulesetVersion}` : exposureLabel(a.exposure)}</dd>
         <dt>Today</dt>
@@ -397,17 +429,24 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
             <dd>{a.purposes.map(purposeLabel).join(", ")}</dd>
           </>
         )}
+        {a.keyBits !== undefined && (
+          <>
+            <dt>Key size assessed</dt>
+            <dd>{keySizeText(a.keyBits, a.keyBitsFromName)}</dd>
+          </>
+        )}
       </dl>
+      {f.artifactKind === "source" && <p>Source evidence does not confirm runtime use.</p>}
+      <h4>Why this priority</h4>
+      <p>The priority comes from the headline rating plus the host details.</p>
       {a.reasonCodes.length > 0 && (
-        <>
-          <h4>Why</h4>
-          <ul className="reasons">
-            {a.reasonCodes.map((r) => (
-              <li key={r}>{reasonText(r)}</li>
-            ))}
-          </ul>
-        </>
+        <ul className="reasons">
+          {a.reasonCodes.map((r) => (
+            <li key={r}>{reasonText(r)}</li>
+          ))}
+        </ul>
       )}
+      {a.exposure === "vulnerable" && advice.length === 0 && <p>No specific replacement is available. Verify the algorithm and its purpose.</p>}
       {advice.length > 0 && (
         <>
           <h4>What to move to</h4>
@@ -481,6 +520,12 @@ function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: ()
     );
   return (
     <Drawer title={`${kindLabel(f.artifactKind)} on ${f.assetName}`} onClose={onClose}>
+      {f.assessment && (
+        <>
+          <h3>Why this rating</h3>
+          <RatingDetails finding={f} assessment={f.assessment} />
+        </>
+      )}
       <h3>Priority</h3>
       {f.assessment ? <PriorityDetails finding={f} assessment={f.assessment} /> : <p className="muted">{priorityHelp[pending]}</p>}
       <h3>Finding</h3>

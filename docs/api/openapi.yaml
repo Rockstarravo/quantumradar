@@ -473,6 +473,49 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Asset'
+  /v1/assets/{assetId}/scopes/{scopeId}/scan:
+    post:
+      operationId: requestScopeScan
+      summary: Queue a full scan for the next assigned collector poll
+      security:
+      - operatorOIDC: []
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '410':
+          $ref: '#/components/responses/Error410'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      x-minimum-role: operator
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      - name: scopeId
+        in: path
+        required: true
+        schema: *id001
   /v1/assets/{assetId}/scopes/{scopeId}:
     put:
       operationId: configureScope
@@ -864,10 +907,10 @@ paths:
           default: 50
       - name: sort
         in: query
-        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last.
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last; rating puts the most severe headline rating first (broken, disallowed, deprecated, acceptable, unknown), then orders as priority, with findings not yet ranked last.
         schema:
           type: string
-          enum: [asset, recent, oldest, priority]
+          enum: [asset, recent, oldest, priority, rating]
           default: asset
       - name: state
         in: query
@@ -1985,6 +2028,14 @@ components:
           type: array
           items: *id002
           maxItems: 100
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24, 168]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0
@@ -2180,6 +2231,7 @@ components:
       - evidence
       - assessment
       - rankingPending
+      - quotes
       properties:
         assetId: *id001
         scopeId: *id001
@@ -2237,6 +2289,32 @@ components:
         rankingPending:
           description: True while new evidence, a host context change or a rules change waits to be ranked; the assessment shown is then the previous one.
           type: boolean
+        quotes:
+          description: >-
+            The text of every quote the assessment names (its exposureBasis and each
+            rating's basis, support and until), by quote id, with the publication it comes
+            from. Taken from the ruleset the assessment was made with; empty when that
+            ruleset is no longer loaded, and the finding then waits to be ranked again.
+          type: object
+          maxProperties: 64
+          propertyNames: {type: string, pattern: '^[0-9a-f]{16}$'}
+          additionalProperties:
+            $ref: '#/components/schemas/QuoteText'
+    QuoteText:
+      type: object
+      additionalProperties: false
+      required: [authority, authorityLabel, source, title, url, status, category, section, quote]
+      properties:
+        authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+        authorityLabel: {type: string, maxLength: 32}
+        source: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 300}
+        url: {type: string, maxLength: 300, format: uri}
+        status: {type: string, enum: [final, draft, withdrawn]}
+        category: {type: string, maxLength: 32}
+        note: {type: string, maxLength: 2400}
+        section: {type: string, maxLength: 320}
+        quote: {type: string, maxLength: 2400}
     AssetPage:
       type: object
       additionalProperties: false
@@ -2329,6 +2407,14 @@ components:
             type: string
             maxLength: 96
             pattern: ^[A-Za-z0-9_.:-]+$
+        scanHours:
+          type: integer
+          enum: [0, 1, 6, 12, 24, 168]
+          description: Omit or use zero for legacy scheduling. Otherwise freshnessHours must equal scanHours plus 25% rounded up to whole hours.
+        dailyUTC:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9])?$'
+          description: Optional UTC time for 24-hour schedules.
         freshnessHours:
           type: integer
           minimum: 0
@@ -2436,11 +2522,51 @@ components:
         by the published rules and the ranking policy from the finding's sanitized
         facts and its host's context. Deadlines are shown for information and never
         change the priority.
-      required: [priority, exposure, classical, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, contextRevision]
+      required: [priority, exposure, classical, headlineAuthority, ratings, exposureBasis, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, keyBitsFromName, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, purposeTableVersion, contextRevision]
       properties:
         priority: {type: string, enum: [high, medium, low, unknown]}
         exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
-        classical: {type: string, enum: [acceptable, deprecated, broken, unknown]}
+        classical:
+          description: The headline rating, the strictest of the authorities' ratings.
+          type: string
+          enum: [acceptable, deprecated, disallowed, broken, unknown]
+        headlineAuthority:
+          description: The authority whose rating sets the headline (on a tie, the first of NIST, IETF, BSI, NCSC), or empty when no authority gives a known rating.
+          type: string
+          enum: ['', NIST, IETF, BSI, NCSC]
+        ratings:
+          description: Each authority's own rating, in the order NIST, IETF, BSI, NCSC. An authority with no entry does not cover the subject. Quotes are named by id; the finding's quotes give their text.
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [authority, classical, basis]
+            properties:
+              authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+              classical: {type: string, enum: [acceptable, deprecated, disallowed, broken, unknown]}
+              basis: &quoteid {type: string, pattern: '^[0-9a-f]{16}$'}
+              support:
+                type: array
+                maxItems: 4
+                items: *quoteid
+              until:
+                type: object
+                additionalProperties: false
+                required: [date, quote]
+                properties:
+                  date: {type: string, format: date}
+                  quote: *quoteid
+              missingFacts:
+                type: array
+                maxItems: 4
+                items: *id002
+              note: {type: string, maxLength: 2400}
+        exposureBasis:
+          description: The id of the quote the exposure rests on, or empty.
+          oneOf:
+          - *quoteid
+          - {type: string, maxLength: 0}
         purposes:
           type: array
           maxItems: 9
@@ -2493,6 +2619,16 @@ components:
               code: *id002
               purpose: *id002
               date: {type: string, format: date}
+        keyBits:
+          description: >-
+            The key size assessed: the evidence's own, or the size its algorithm's name
+            states (keyBitsFromName). Absent when unknown, or when the size was refused
+            as conflicting or not a size of the algorithm.
+          type: integer
+          minimum: 1
+        keyBitsFromName:
+          description: True when the key size comes from the algorithm's name, such as aes128-ctr.
+          type: boolean
         context:
           type: object
           additionalProperties: false
@@ -2511,6 +2647,13 @@ components:
         rulesetVersion: *id002
         rulesetDigest: *id006
         policyVersion: *id002
+        purposeTableVersion:
+          description: >-
+            The table that converted the collector's purpose to the rules' purpose
+            (digest is hashing; RSA key establishment is key transport). Empty on an
+            assessment made before the table existed, until it is ranked again.
+          type: string
+          maxLength: 16
         contextRevision: {type: integer, minimum: 0, maximum: 100000000}
     Job:
       type: object
@@ -2801,7 +2944,7 @@ components:
       type: object
       additionalProperties: false
       description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
-      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, asOf]
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, byHeadline, asOf]
       properties:
         total: {type: integer, minimum: 0}
         new: {type: integer, minimum: 0}
@@ -2822,6 +2965,12 @@ components:
           type: array
           minItems: 5
           maxItems: 5
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byHeadline:
+          description: Current findings by headline rating, always in the order broken, disallowed, deprecated, acceptable, unknown, pending.
+          type: array
+          minItems: 6
+          maxItems: 6
           items: {$ref: '#/components/schemas/SummaryCount'}
         asOf: *id003
     FindingPage:

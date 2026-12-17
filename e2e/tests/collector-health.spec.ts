@@ -18,8 +18,7 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./helpers";
+import { api, expect, expectAccessible, test } from "./helpers";
 import { stateDir } from "../state";
 
 const run = promisify(execFile);
@@ -69,29 +68,6 @@ class Relay {
   }
 }
 
-// api calls the console's API from the signed-in page, as the console
-// itself does: same origin, session cookie and CSRF token.
-async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  const result = await page.evaluate(
-    async ({ method, path, body }) => {
-      const csrf = document.cookie
-        .split(";")
-        .map((c) => c.trim().split("="))
-        .find(([name]) => name === "__Host-qr_csrf")?.[1];
-      const resp = await fetch(path, {
-        method,
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": csrf ?? "" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      return { status: resp.status, text: await resp.text() };
-    },
-    { method, path, body },
-  );
-  if (result.status >= 300) throw new Error(`${method} ${path}: ${result.status} ${result.text}`);
-  return JSON.parse(result.text) as T;
-}
-
 test.describe.configure({ mode: "serial" });
 
 test("a collector's stuck and dropped scans show in the console with a next step", async ({ page }) => {
@@ -107,6 +83,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
   const root = join(work, "root");
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(root);
+  writeFileSync(join(root, "nginx.conf"), "ssl_protocols TLSv1;\n");
   writeFileSync(join(work, "policy.json"), JSON.stringify({ selectors: { [handle]: { root, exclude: [] } } }));
   const relay = new Relay(19443 + Math.floor(Math.random() * 500));
 
@@ -238,6 +215,24 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await warning.getByRole("link", { name: "Open Collectors" }).click();
     await expect(page.getByLabel("Show")).toHaveValue("dropping");
     await expect(page.getByRole("row").filter({ hasText: handle })).toBeVisible();
+
+    // This is the collector's real input, not an API-seeded finding. A
+    // regression in detection, projection or ranking must fail the journey.
+    await expect(async () => {
+      await page.goto(`/#/findings?assetId=${asset}&algorithm=TLSv1`);
+      await page.reload();
+      await expect(page.locator("td .priority")).toHaveText("High", { timeout: 2_000 });
+    }).toPass({ timeout: 45_000, intervals: [2_000] });
+    // The headline names the source that set it; NIST wins the tie with IETF.
+    await expect(page.locator('td[data-label="Rating"]')).toHaveText("Disallowed · NIST");
+    await page.getByRole("button", { name: /^Details: / }).click();
+    const decision = page.getByRole("dialog");
+    const badges = decision.getByRole("list", { name: "Rating by source" }).locator(".source-badge");
+    await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Not covered"]);
+    await expect(decision.getByRole("link", { name: "Read the source" }).first()).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
+    await expect(decision.getByText("Move to TLSv1.3 or TLSv1.2.")).toBeVisible();
+    await closeDrawer();
 
     // Home counts it among the collectors that need attention.
     await page.goto("/#/home");

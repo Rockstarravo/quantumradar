@@ -2,6 +2,7 @@ package inventory_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -310,6 +311,10 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 	if !slices.Equal(s.ByPriority, want) {
 		t.Fatalf("by priority before ranking: %+v", s.ByPriority)
 	}
+	wantHeadline := []inventory.Count{{Key: "broken"}, {Key: "disallowed"}, {Key: "deprecated"}, {Key: "acceptable"}, {Key: "unknown"}, {Key: "pending", Count: 12}}
+	if !slices.Equal(s.ByHeadline, wantHeadline) {
+		t.Fatalf("by headline before ranking: %+v", s.ByHeadline)
+	}
 
 	// Rank five, so one page holds both ranked and unranked findings.
 	_, err = f.store.AssessPending(ctx, baseline(t), 5)
@@ -336,13 +341,15 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 			t.Fatalf("position %d (%s %s) sorts after %d (%s %s)", i-1, a.AssetName, *a.Evidence.Algorithm, i, b.AssetName, *b.Evidence.Algorithm)
 		}
 	}
-	if ranked[0].Assessment.Priority != assessment.TierHigh || ranked[11].Assessment.Priority != assessment.TierMedium {
+	// SHA-1 on a certificate, its use unknown, cannot be ranked: it sorts
+	// last (owner's spec, N3; a guessed use would rate it).
+	if ranked[0].Assessment.Priority != assessment.TierHigh || ranked[11].Assessment.Priority != assessment.TierUnknown {
 		t.Fatalf("high first: %s … %s", ranked[0].Assessment.Priority, ranked[11].Assessment.Priority)
 	}
 
 	high := listAll(t, f, inventory.FindingQuery{Priority: "high"})
 	medium := listAll(t, f, inventory.FindingQuery{Priority: "medium"})
-	if len(high) != 6 || len(medium) != 6 {
+	if len(high) != 4 || len(medium) != 6 {
 		t.Fatalf("%d high, %d medium", len(high), len(medium))
 	}
 	for _, fd := range high {
@@ -360,9 +367,20 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 	must(t, err)
 	s, err = f.store.SummarizeFindings(ctx)
 	must(t, err)
-	want = []inventory.Count{{Key: "high", Count: 6}, {Key: "medium", Count: 5}, {Key: "low"}, {Key: "unknown"}, {Key: "pending"}}
+	want = []inventory.Count{{Key: "high", Count: 4}, {Key: "medium", Count: 5}, {Key: "low"}, {Key: "unknown", Count: 2}, {Key: "pending"}}
 	if !slices.Equal(s.ByPriority, want) {
 		t.Fatalf("by priority: %+v", s.ByPriority)
+	}
+	// The headline counts agree with the current findings' own headlines.
+	headlines := map[string]int64{}
+	for _, fd := range listAll(t, f, inventory.FindingQuery{State: "current"}) {
+		headlines[string(fd.Assessment.Classical)]++
+	}
+	wantHeadline = []inventory.Count{{Key: "broken", Count: headlines["broken"]}, {Key: "disallowed", Count: headlines["disallowed"]},
+		{Key: "deprecated", Count: headlines["deprecated"]}, {Key: "acceptable", Count: headlines["acceptable"]},
+		{Key: "unknown", Count: headlines["unknown"]}, {Key: "pending"}}
+	if !slices.Equal(s.ByHeadline, wantHeadline) || headlines["disallowed"] == 0 || headlines["acceptable"] == 0 {
+		t.Fatalf("by headline: %+v, listed %v", s.ByHeadline, headlines)
 	}
 
 	// A cursor belongs to its sort order.
@@ -513,5 +531,32 @@ func TestCorruptStoredAssessmentIsAnError(t *testing.T) {
 	}
 	if _, err := f.pool.Exec(ctx, `UPDATE finding_assessment SET assessment = '[]'`); err == nil {
 		t.Fatal("the database accepted an assessment that is not an object")
+	}
+}
+
+func TestStaleBatchPausesAndRestartReassesses(t *testing.T) {
+	f := queryFixture(t)
+	ctx := context.Background()
+	rules := baseline(t)
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil || !changed {
+		t.Fatalf("bootstrap: %v, %v", changed, err)
+	}
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); err != nil || changed {
+		t.Fatalf("restart: %v, %v", changed, err)
+	}
+	f.rankAll(t)
+	_, err := f.pool.Exec(ctx, `UPDATE assessment_basis SET ruleset_digest = 'sha256:' || repeat('a', 64)`)
+	must(t, err)
+	if n, err := f.store.AssessPending(ctx, rules, 3); n != 0 || !errors.Is(err, inventory.ErrInactiveBasis) {
+		t.Fatalf("stale batch: %d, %v", n, err)
+	}
+	if changed, err := f.store.RefreshAssessmentBasis(ctx, rules); !changed || err != nil {
+		t.Fatalf("digest change: %v, %v", changed, err)
+	}
+	if n := f.marked(t, ""); n != 12 {
+		t.Fatalf("restart left %d pending", n)
+	}
+	if n := f.rankAll(t); n != 12 {
+		t.Fatalf("active worker ranked %d", n)
 	}
 }

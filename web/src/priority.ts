@@ -23,6 +23,21 @@ export function priorityLabel(p: string): string {
   return priorities[p] ?? p;
 }
 
+// A protocol version alone is Low, but it says nothing of the keys the
+// protocol uses: its tooltip stays neutral.
+const versionOnlyHelp = "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.";
+
+// priorityHelpFor is the tooltip for one assessment's priority.
+export function priorityHelpFor(a: Assessment): string {
+  if (a.reasonCodes.includes("version_recorded_needs_verification")) return versionOnlyHelp;
+  return priorityHelp[a.priority] ?? a.priority;
+}
+
+// keySizeText says the key size assessed, and where it came from.
+export function keySizeText(bits: number, fromName: boolean): string {
+  return `${bits} bits${fromName ? ", as the algorithm's name states" : ""}`;
+}
+
 // What each priority asks of the reader, for tooltips and cards.
 export const priorityHelp: Record<string, string> = {
   high: "Move first: weak today, or open to a quantum computer where it matters most.",
@@ -35,7 +50,7 @@ export const priorityHelp: Record<string, string> = {
 const exposures: Record<string, string> = {
   vulnerable: "Vulnerable to a quantum computer",
   resistant: "Resistant under current NIST standards",
-  not_applicable: "A quantum computer does not change its strength",
+  not_applicable: "Quantum exposure does not apply to this observation",
   unknown: "Not known",
 };
 
@@ -46,6 +61,7 @@ export function exposureLabel(e: string): string {
 const classicals: Record<string, string> = {
   acceptable: "Acceptable today",
   deprecated: "Deprecated today",
+  disallowed: "Disallowed today",
   broken: "Broken today",
   unknown: "Not known",
 };
@@ -56,6 +72,9 @@ export function classicalLabel(c: string): string {
 
 const purposes: Record<string, string> = {
   signature: "signatures",
+  signature_generation: "signing",
+  signature_verification: "checking signatures",
+  decryption: "decryption only",
   key_transport: "key transport",
   key_establishment: "key exchange",
   key_exchange: "key exchange",
@@ -73,18 +92,24 @@ export function purposeLabel(p: string): string {
 
 // Reasons, from the ranking policy first, then from the rules.
 const reasons: Record<string, string> = {
-  weak_today: "Weak today: NIST already deprecates or disallows it, quantum computer or not.",
+  weak_today: "Weak today: a source already deprecates, disallows or rates it broken, quantum computer or not.",
   recorded_traffic_decryptable_later:
     "Its data must stay secret 5 years or more, so traffic recorded today could be decrypted once a quantum computer exists.",
   forgeable_on_critical_internet_host: "A quantum computer could forge its signatures, on a critical host the internet can reach.",
   quantum_vulnerable_signature: "A quantum computer could forge its signatures.",
   quantum_vulnerable_short_lived_secret: "A quantum computer could break its key exchange; the data must stay secret under 5 years.",
   quantum_vulnerable_other_use: "Vulnerable to a quantum computer, for a use that is not known.",
-  not_quantum_vulnerable: "Not vulnerable to a quantum computer under current NIST standards.",
+  not_quantum_vulnerable: "This observation alone does not establish quantum risk for the service.",
   not_enough_to_rank: "Not enough is known to rank it.",
+  version_recorded_needs_verification: "Version recorded. Key exchange and authentication still need verification.",
+  key_size_conflict: "The key size given differs from the size the algorithm's name states, so it is not rated.",
+  unsupported_key_size: "The key size is not one this algorithm has, so it is not rated.",
+  unrecognized_purpose: "The use reported is not one the rules know, so it is not rated.",
+  no_advice_for_purpose: "The rules hold no advice for this use; what the key is really used for is needed.",
   shor_factoring: "Shor's algorithm on a quantum computer breaks RSA.",
   shor_discrete_log: "Shor's algorithm on a quantum computer breaks discrete-logarithm and elliptic-curve keys.",
   transition_by_2035: "NIST plans to retire it by 2035 (IR 8547).",
+  deprecated_after_2030: "NIST deprecates it after 2030 and disallows it after 2035 (IR 8547).",
   weak_key_size: "The key is shorter than NIST allows today.",
   key_too_short: "Its key is too short to be safe today.",
   legacy_algorithm: "A legacy algorithm: MD5, SHA-1, DES, triple DES, RC2 or RC4.",
@@ -94,11 +119,16 @@ const reasons: Record<string, string> = {
   security_strength_112: "It gives 112 bits of security, below what NIST asks for after 2030.",
   dsa_signing_withdrawn: "NIST withdrew DSA for new signatures.",
   deprecated_protocol_version: "An old protocol version that should no longer be used.",
-  protocol_version_informational: "A current protocol version; the keys it uses are ranked on their own.",
+  protocol_version_informational: "Version recorded. Verify the negotiated key exchange and authentication separately.",
   protocol_version_unknown: "The protocol version is not known.",
   hash_no_transition: "No change is needed for this hash (IR 8547).",
   symmetric_no_transition: "No change is needed for this cipher at this strength (IR 8547).",
   not_covered_by_nist: "Not covered by NIST's publications.",
+  ietf_rfc_8439: "The IETF specifies it for its protocols (RFC 8439); NIST does not rate it.",
+  no_source_rates_it: "None of the sources used rates this algorithm.",
+  use_unknown: "How it is used is not known, and the sources rate it by use.",
+  direction_of_use_unknown: "Whether it signs or checks signatures is not known, and NIST rates the two differently.",
+  legacy_use_decryption_only: "Allowed only to decrypt existing data (legacy use).",
   nist_pqc_standard: "A NIST post-quantum standard.",
   hybrid_pq_key_exchange: "A hybrid key exchange that includes a NIST post-quantum algorithm.",
   hybrid_non_nist_pq: "A hybrid key exchange whose post-quantum half is not a NIST standard.",
@@ -126,6 +156,8 @@ const facts: Record<string, string> = {
   algorithm: "the algorithm",
   keyBits: "the key size",
   protocol_version: "the protocol version",
+  key_exchange: "the key exchange",
+  authentication: "the authentication",
 };
 
 export function factLabel(f: string): string {
@@ -153,7 +185,7 @@ export function deadlineText(code: string, purpose: string | undefined, date: st
     case "nist_disallowed_after":
       return `NIST disallows it after ${when}.`;
     case "us_federal_move_by":
-      return `US federal systems must move ${purpose ? purposeLabel(purpose) : "it"} by ${when}.`;
+      return `Designated US federal systems must move ${purpose ? purposeLabel(purpose) : "it"} by ${when}.`;
     default:
       return `${code}${purpose ? ` (${purpose})` : ""}: ${when}`;
   }
@@ -166,11 +198,17 @@ export function relevantRecommendations(a: Assessment): Recommendation[] {
   return a.recommendations.filter((r) => any || !r.purpose || a.purposes.includes(r.purpose));
 }
 
+// ML-KEM establishes a key; it never encrypts the data itself.
+const kemNote = "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256.";
+
 export function recommendationText(r: Recommendation): string {
   const algs = r.algorithms.join(" or ") + (r.keyBits ? ` with keys of ${r.keyBits} bits or more` : "");
   const use = r.purpose ? ` for ${purposeLabel(r.purpose)}` : "";
   switch (r.code) {
     case "replace_with":
+      if (r.algorithms.includes("ML-KEM") && (r.purpose === "encryption" || r.purpose === "key_transport")) {
+        return `Move ${purposeLabel(r.purpose)} to key establishment with ${algs}. ${kemNote}`;
+      }
       return `Move${use} to ${algs}.`;
     case "prefer_for_long_term_secrecy":
       return `For data that must stay secret for years, prefer ${algs}${use}.`;

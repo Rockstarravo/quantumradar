@@ -35,6 +35,7 @@ type OperatorService interface {
 	Health(ctx context.Context) []doctor.Check
 
 	RegisterAsset(ctx context.Context, p inventory.Principal, id string, in inventory.AssetInput) (bool, error)
+	RequestScan(ctx context.Context, p inventory.Principal, assetID, scopeID string) error
 	ReviseScope(ctx context.Context, p inventory.Principal, assetID, scopeID string, in inventory.ScopeInput) (bool, error)
 	SetHostContext(ctx context.Context, p inventory.Principal, assetID string, in inventory.HostContext) (bool, error)
 	CreateEnrollment(ctx context.Context, p inventory.Principal, assetID string) (inventory.Grant, error)
@@ -93,6 +94,7 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 	routes.Handle("GET /v1/audit", a.require(oidc.RoleAdministrator, "audit.list", a.listAudit))
 	routes.Handle("GET /v1/system/health", a.require(oidc.RoleAdministrator, "health.read", a.systemHealth))
 	routes.Handle("PUT /v1/assets/{assetId}", a.require(oidc.RoleOperator, "asset.register", a.registerAsset))
+	routes.Handle("POST /v1/assets/{assetId}/scopes/{scopeId}/scan", a.require(oidc.RoleOperator, "scan.request", a.requestScan))
 	routes.Handle("PUT /v1/assets/{assetId}/scopes/{scopeId}", a.require(oidc.RoleOperator, "scope.revise", a.reviseScope))
 	routes.Handle("PUT /v1/assets/{assetId}/context", a.require(oidc.RoleOperator, "asset.context", a.setHostContext))
 	routes.Handle("POST /v1/assets/{assetId}/enrollments", a.require(oidc.RoleOperator, "enrollment.create", a.createEnrollment))
@@ -420,6 +422,17 @@ func (a *operatorAPI) registerAsset(w http.ResponseWriter, r *http.Request, id s
 	})
 }
 
+func (a *operatorAPI) requestScan(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		writeError(w, http.StatusBadRequest, "unexpected_body", id)
+		return
+	}
+	a.write(w, r, id, p, "scan.request", http.StatusAccepted, func(pr inventory.Principal) (any, error) {
+		scopeID := r.PathValue("scopeId")
+		return ack(scopeID, false), a.svc.RequestScan(r.Context(), pr, r.PathValue("assetId"), scopeID)
+	})
+}
+
 func (a *operatorAPI) reviseScope(w http.ResponseWriter, r *http.Request, id string, p oidc.Principal) {
 	body, ok := readOperatorBody(w, r, id)
 	if !ok {
@@ -433,7 +446,7 @@ func (a *operatorAPI) reviseScope(w http.ResponseWriter, r *http.Request, id str
 		scopeID := r.PathValue("scopeId")
 		replayed, err := a.svc.ReviseScope(r.Context(), pr, r.PathValue("assetId"), scopeID, inventory.ScopeInput{
 			Revision: in.Revision, SelectorHandles: in.SelectorHandles, Detectors: in.Detectors,
-			FreshnessHours: int(in.FreshnessHours), Origin: "api"})
+			FreshnessHours: int(in.FreshnessHours), ScanHours: in.ScanHours, DailyUTC: in.DailyUTC, Origin: "api"})
 		return ack(scopeID, replayed), err
 	})
 }

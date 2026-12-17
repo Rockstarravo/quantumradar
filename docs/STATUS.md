@@ -13,6 +13,10 @@ V1 requirements approved in [Engineering baseline](ENGINEERING_BASELINE.md). M0 
 | Signed releases and reassessment | [Knowledge base](KNOWLEDGE_BASE.md) |
 | Deployment, acceptance and dependencies | [Operations and roadmap](OPERATIONS_AND_ROADMAP.md) |
 
+## 2026-12-16 · Operator review
+
+Host drafts keep their starting revision. When a newer revision arrives, the operator sees the saved values and can discard the draft. Sensitivity stays informational in policy 1. The console distinguishes migration priority from protocol assurance, scopes federal dates, shows evidence type, and links enrollment to host scans and findings. This covers U1 and parts of U2–U4, R4, R5 and R9. Tested conflict handling with an isolated React harness and simulated responses. Full browser verification remains in CI.
+
 ## Owner decisions
 
 | Decision | M0 recommendation | Dependency |
@@ -1580,6 +1584,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Dependabot alerts watch GitHub's advisories on `main` as well.
   - The first version tag will be the first real release run.
 
+## 2026-12-16 · Decision and migration checks
+
+C1 and C5. Use a synthetic nginx configuration in the real managed collector test. Check the exact priority, rule and advice through the browser. Verify the existing assessment basis survives an upgrade from schema 7 and a repeated migration. These tests are part of the ordinary CI stages.
+
 ## M4 piece 0: the testing standard and its gates
 
 - **Go coverage gate** (`tools/covergate`, run by `scripts/ci/coverage-gate.sh`):
@@ -1632,6 +1640,10 @@ The owner settled decision 6: `setup` and `doctor` go in a new `quantumradar` co
   - Console: statements 97.72%, branches 91.1%, functions 97.58%, lines 98.17%.
   - The tests pass race-enabled and shuffled, three times.
 - **The pull request summary** script now shows changed-lines and console coverage and the package table. That workflow runs the default branch's copy of the script, so the new lines appear only on pull requests opened after this one merges.
+
+## 2026-12-16 · Certificate metadata
+
+R8 first step. The standalone report now distinguishes the subject public key from the signature on the certificate. Only crypto/x509 signature names are accepted across the subprocess boundary. Unknown issuer signatures stay absent. Managed contract v1 still carries the subject only. A managed issuer field needs a compatible protocol and storage rollout. A signature name does not establish chain validity or active TLS use.
 
 ## M4 piece 1: rules as data (`internal/knowledge`)
 
@@ -1721,6 +1733,12 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - Fix: the wizard opens while rendering, only when the link changes to `#/fleet/add`, so nothing runs late.
   - A new test renders outside act and clicks Cancel the moment the wizard appears: it fails on the old code every time, and passes now. The existing test also checks that following the link again reopens the wizard.
 
+## 2026-12-16 · Release and browser safeguards
+
+C2–C6 first pass. Check tagged commit ancestry and successful main push CI and CodeQL before an environment gate for signing and image writes. Configure release reviewers and protected tags in repository settings. Use a narrow Chromium viewport for keyboard navigation. Run a separate weekly or manual synthetic ingestion and logical restore exercise. Its summary records the commit and timings. This is not a production disaster recovery test or a browser latency benchmark.
+
+The Chromium job now tries the installed libraries before requesting extra system packages. A Microsoft package index returned 403 during the unrelated browser dependency setup in CI run 49701351397.
+
 ## M4 piece 2: the assessment engine (`internal/assessment`)
 
 - **What it does**: `Assess(result, policy, context)` turns the rules' answer for one piece of evidence into a priority: High, Medium, Low or Unknown. It is a pure function: no I/O, clock, randomness or package state. There is no numeric score; tiers are only compared. README's "How priority is decided" explains it for users.
@@ -1779,6 +1797,10 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - each lookup names its ruleset.
 - **Standing direction** (owner, 2026-12-14): Claude may apply its own recommendations without waiting for the owner, whether or not the owner is present. Each is recorded here so the owner can review or reverse it. This does not cover approving or merging pull requests, which stay with the owner.
 
+## 2026-12-16 · Worker compatibility
+
+R6. Updated workers take a shared lock on the active assessment basis through batch commit and reject incompatible digests or policies. Startup permits initialization, the current basis and the reviewed 2026.12.1 to 2026.12.2 transition only. Stop all pre-guard worker binaries before switching, since those binaries cannot enforce the guard. Review allowed transitions with each future rules release. This does not implement signed activation or authorized rollback.
+
 ## M4 piece 3a: priorities in the database and the API
 
 - **What it does**: the worker ranks findings with the piece 2 engine and stores the result; operators describe each host; the API lists, filters, sorts and counts findings by priority. The console (piece 3b) comes next.
@@ -1813,6 +1835,13 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
   - mutation, `internal/assessment`: 44 killed, 1 survivor, 97.78%. A new test pins the year bounds on one row at a time, killing a mutant that policy v1's row order hid (at exactly 5 years the High row matches first). The survivor is piece 2's equivalent `Tier.above` mutant;
   - gremlins' `--diff` mode skipped every mutant here, so the runs cover whole packages.
   - mutation, `internal/inventory`, whole package, on GitHub's runners (Mutation workflow run 49246572484, on this branch): 451 killed, 29 survivors, 7 timed out, 58 not covered; efficacy 93.96% (floor 80%). A local run could not judge it: with three DB-heavy test runs at once on this machine, every mutant exceeded gremlins' time budget.
+
+## Host scan guidance and findings filters
+
+The first unfiltered page for one host explains the latest scan and links
+to that host's findings. Partial and empty reports call out coverage.
+Operators can reset individual filters and bookmark the existing fragment
+without writing a second copy of searches to browser storage.
 
 ## Item 17: stuck and dropped scans (collector health)
 
@@ -1881,6 +1910,31 @@ The owner ruled on the five flags from piece 1, and asked that every vulnerable 
 - **Tests**: console unit tests for the list, cards, filter, sort, drawer (including unknown codes, resistant wording and filtered advice), the Fleet form (revision, bounds, refusal) and every wording helper. The browser test against the real worker now waits for a ranked finding and checks the drawer's Priority section.
 - **Results**: console 86 tests pass; coverage 97.9% statements, 91.79% branches; typecheck, oxlint, Prettier and the production build pass.
 
+## Managed host schedules and on-demand scans
+
+- Owner requested selectable scan intervals and Scan now. Migration 0009 preserves the old timing for unspecified intervals. Fixed slots use server time and optional daily UTC. A manual request changes plan eligibility without adding remote commands.
+- Added validation, plan timing, operator access and console regression tests. The review workspace lacks the Go toolchain, PostgreSQL and Docker, and registry access is blocked. Full test execution and live enrollment remain pending.
+
+## 2026-12-16 · Discovery and assessment corrections
+
+The owner requested implementation of the enterprise review. R1–R3 and the first C1 fixture cover Go signing and RSA OAEP, digest normalization, explicit RSA establishment advice and AES alias sizes. Invalid or conflicting AES facts now return Unknown. An explicit zero is invalid. An absent AES size is recorded as missing evidence. Baseline 2026.12.2 changes the digest to request reassessment. Existing observations without call purpose need a fresh scan. Validate with Go CI before merging. No migration or automatic remediation.
+
+Projection distinguishes explicit signature and encryption uses within a source file. Repeated calls with the same purpose stay grouped. On upgrade the first complete scan may retire a previously unqualified call and create purpose-specific findings. Historical observations are unchanged.
+
+## Combined review of scheduling and enterprise fixes
+
+PR 67 includes the changes from PRs 68 through 74. Review migration 0009,
+fixed UTC slots, manual retries, and stale form protection together.
+Stop older worker binaries before starting the updated worker. Rescan
+source assets to collect purpose evidence. The weekly rehearsal and
+release environment protections require separate operational verification.
+
+### Review follow-up for PR #67
+
+- Keep check-ins separate from full scans. The managed collector drains queued uploads, fetches plans and reports health. Local policy skips future plans. A longer check-in interval delays manual requests and health updates.
+- Added coverage for invalid IDs and schedules, missing scopes, permissions, revision replay and conflict, repeated requests, incomplete results and missed 12-hour slots. Simplified Fleet submission and rendering.
+- Initial CI passed Go, console tests and quickstart. The title, formatting and changed-line coverage needed fixes. Local Go, PostgreSQL and Prettier were unavailable for the follow-up. Verify the new commit in CI before merging.
+
 ## Fix-first PR 1: CI (F1 fuzz on main, F2 daily vulnerability watch)
 
 Owner's list of 2026-12-14; grouping into four PRs per the owner's coding principle of 2026-12-15.
@@ -1898,3 +1952,140 @@ Owner's list of 2026-12-14; grouping into four PRs per the owner's coding princi
     - Semgrep's `mcp` (5 advisories) and `wcmatch` (1): semgrep 1.189.0, the newest, pins `mcp==1.29.0` and `wcmatch~=8.3`. The mcp advisories are in its HTTP transports and OAuth, which `semgrep --test` and `semgrep scan` do not start. The wcmatch one is slow matching of crafted file names; only this repository's own paths are matched, under a job time limit.
   - The workflow itself is unchanged.
 - **Tests run**: the regression seed fails before and passes after; `go test -race -shuffle=on -count=3 ./internal/contracts`; every fuzz target for 10 s, and `FuzzDecoders` for 30 s; `go mod tidy -diff` for every tool module; gofmt, go vet, golangci-lint. OSV-Scanner against the OSV offline database (api.osv.dev is not reachable from this environment): tools scan 45 advisories and exit 1 before, "No issues found" and exit 0 after; shipped scan clean.
+
+## Fix-first PR 2: purpose, key sizes and TLS wording (F3 to F6)
+
+Owner's list of 2026-12-14, grouped per the owner's coding principle of 2026-12-15. Each defect was reproduced on main (36351c1) before the fix.
+
+- **F3. The purpose a call shows reaches the advice** (review R1):
+  - **Old**: the Go detector reported `rsa.EncryptOAEP` and `rsa.SignPSS` as bare "RSA" calls. Both were ranked as "purpose unknown" and shown all four kinds of advice.
+  - **New**: the Go, Java and Python detectors report the purpose each call shows:
+    - RSA-OAEP, `Cipher`, `AESGCM`: encryption;
+    - PSS, PKCS #1 v1.5, `Signature`, ECDSA and Ed25519 sign or verify: signature;
+    - `hashlib`, `MessageDigest`, `md5`/`sha1`: digest;
+    - key generation, `KeyPairGenerator` and every import: none, so purpose stays unknown.
+  - The purpose is stored on the observation, used at ranking and at reranking, and shown in the console.
+  - With an internal host and the key size unknown:
+    - EncryptOAEP is High at 10 and 5 years of secrecy, Medium at 4;
+    - SignPSS is Medium;
+    - each gets only its own advice;
+    - an import alone stays "purpose unknown" (Medium, all advice, purpose named as missing).
+  - The console describes ML-KEM as key establishment: "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256."
+- **F4. One versioned purpose table at the wire boundary** (R2):
+  - `knowledge.PurposeTableVersion` "1" converts the wire's purposes to the rules' purposes:
+    - `digest` becomes hashing;
+    - `key_establishment` is key transport for RSA (SP 800-56B) and key agreement otherwise;
+    - the rest map to themselves.
+  - Old collectors send the same words, so they keep working. A word outside the table is Unknown with `unrecognized_purpose`.
+  - The table's version is recorded on each assessment. It is part of the ranking basis, so a table change re-ranks every finding.
+  - **Old**: RSA with purpose `key_establishment` or `other` got an empty advice panel.
+  - **New**: every algorithm, wire purpose and key size gets advice, or a stated reason. A vulnerable or weak use with no advice for its purpose says `no_advice_for_purpose` and names the purpose as missing.
+- **F5. AES keeps its key size** (R3):
+  - Rules release 2026.12.2, schema 2:
+    - an alias may state its key size (aes128-ctr is 128);
+    - `keySizes` lists AES's only sizes, 128, 192 and 256 (FIPS 197).
+  - One shared path in `Lookup` serves host configuration, repository configuration and reranking from stored facts.
+  - **Old**:
+    - aes128-ctr lost its size (rule `aes`, no advice);
+    - AES-255 and AES-64 were rated acceptable;
+    - aes128-ctr with 256 bits passed silently.
+  - **New**:
+    - aes128-ctr is 128 bits, "as the algorithm's name states", with the long-term-secrecy advice;
+    - 64 and 255 are Unknown, `unsupported_key_size`;
+    - a name and a size that disagree are Unknown, `key_size_conflict`;
+    - an AES of unknown size names the key size as missing.
+  - The golden test that accepted AES-255 now expects Unknown.
+- **F6. A TLS version alone is not called safe** (R4):
+  - **Old**: TLSv1.2 and TLSv1.3 were Low with "Not vulnerable to a quantum computer". Every vulnerable, still-acceptable use showed the US federal 2030 and 2031 dates.
+  - **New**:
+    - Low, with the reason "Version recorded. Key exchange and authentication still need verification." and a neutral tooltip;
+    - the key exchange and the authentication are named as missing.
+    - The federal dates are no longer given: they bind only designated US federal systems, and no host can be designated yet.
+    - NIST's 2030 and 2035 dates remain. Deadlines still never change the tier.
+- **Decisions** (applied under the standing direction; for the owner to review):
+  1. **Detector versions stay at 1.** The removal gate works per detector version. Bumping would leave every old, purpose-less finding unremovable. At version 1, the next complete full scan retires them, and the new findings, keyed by purpose, replace them.
+  2. **`key_bits` stored with an assessment stays the evidence's own size**, not the one from the name. Reranking after evidence retention then sees the same facts, including a conflict. Side effect: a size known only from the name sorts as "size unknown" within its tier.
+  3. **Policy stays version 1.** Tiers are unchanged; only the reason for a protocol version alone is new. The rules digest changed, so every finding is ranked again.
+- **Flagged for the owner (leans toward an assumption)**:
+  - Java `Cipher` is reported as encryption, although a `Cipher` in wrap mode transports a key. Both are in the same key-exchange group of Policy v1, so the tier is the same; only the advice wording differs.
+  - Adding a "designated US federal system" fact to the host description would bring the federal dates back where they apply. That is a new host field, so it is not done here.
+- **Tests**:
+  - new: rules (purpose table, the advice-or-reason sweep, AES sizes, TLS missing facts); engine (the F3 acceptance at 10, 5 and 4 years, size from the name, TLS, no federal dates); detectors (Go, Java and Python purposes, wire mapping); PostgreSQL (ingest, worker, read model and reranking with no rescan); console (ML-KEM wording, neutral Low, key size row, new reasons).
+  - A probe on main printed each old behavior above; the same probe on this branch prints the new.
+
+## PR #67 integration with #76
+
+Keep the schema 2 baseline and its checksum from #76. The rules resolve key sizes from aliases and retain the AES-256 recommendation for 128-bit and 192-bit keys. The console keeps separate guidance for TLS versions and key transport. Workers now compare the same policy and purpose table versions during activation and batch processing.
+
+## Fix-first PR 3: host details form (F7)
+
+Owner's list of 2026-12-14, PR 3 of 4. Console only: no server, rules, AES, purpose or golden-test code changes.
+
+- **After #67 merged** (merge of main into this branch): #67 had added a first version of this form's revision check (draft revision kept; Save disabled when the list shows a newer one; a one-line summary of the saved values; "Discard draft and load saved values"). This PR replaces it with the version below. The differences on main as merged: a refused save could be sent again before the list caught up (the server refused it again, so nothing was overwritten); the saved values were one summary line, not beside the draft; sensitivity read "Sensitivity does not affect priority under policy 1." instead of the owner's wording; defaults stayed in the paragraph. #67's link "Check updated priorities for this host" after a save is kept, and its console test now follows the new flow: no second save after a refusal, a reload before the list catches up keeps the draft and its revision.
+
+- **F7a. A draft is bound to the revision it started from**:
+  - **Old**: the form sent the list's *latest* revision plus one, not the revision the draft began at. The server refused the first stale save correctly (`context_revision_stale`), but the refusal reloaded the list, so the next click sent the new revision plus one and overwrote the other operator's values without showing them. A probe at a8eaa5f: draft at revision 0, another operator saves revision 1 (sensitivity high, 7 years, internal), the draft's save is refused, a second click sends revision 2 with sensitivity unknown, years empty, reach unknown, and is accepted.
+  - **New**:
+    - The save is the draft's starting revision plus one.
+    - When a newer description is saved (the server refuses with 409, or the list reloads with a newer revision before any save), the form shows a panel "Someone else saved this host's description": a table of the saved values (with their revision) beside the draft, changed rows in bold.
+    - Save is disabled and a submit sends nothing until "Reload the saved description", which replaces the draft with the saved values at that revision. The operator then makes the change again. There is no automatic or blind retry.
+    - If the list has not caught up with a refusal yet, the panel says so without values; reloading reads the list again.
+    - A refusal that is not a revision conflict (for example a failed security check) stays an ordinary error and may be retried at the same revision, which the server treats as a replay.
+  - The server's revision check is unchanged; it was already correct.
+- **F7b. Sensitivity and defaults in words**:
+  - **Old**: Sensitivity said "How sensitive is the data it handles?", though Policy v1 does not read it. The defaults were one paragraph above the form.
+  - **New**: Sensitivity says "Recorded for reference. Does not affect Policy v1." Each field states its default beside it, from Policy v1: reach "If not known, ranking assumes the internet can reach it"; years "If empty, ranking assumes 2 years"; criticality "If not known, nothing is assumed: internet-facing signatures stay Medium".
+- **Tests**:
+  - Console (written first; the three new tests failed at a8eaa5f and pass now): a stale save is refused, both versions are shown, Save is disabled, nothing more is sent, and after a reload the next save is revision 2 on the saved values; a newer revision noticed on a list reload blocks the save before any request; the sensitivity wording and inline defaults; a non-conflict refusal stays an error and retries at the same revision.
+  - Browser (`e2e/tests/host-details.spec.ts`, two browser contexts with separate sessions and CSRF tokens, in the required Stage 6 job): A saves; B's stale save is refused; B sees A's years beside its own; Save is disabled and exactly one PUT was sent; after reloading, B's second save is the refused revision plus one; A then sees B's value; axe checks the drawer with the panel open. Docker is not available here, so this test runs in CI only.
+  - Results: console 105 tests pass, three times shuffled; coverage 98.02% statements, 91.95% branches (FleetView 89.52% branches, up from 88.29%; its uncovered lines are outside this change); typecheck, oxlint, Prettier (console and e2e) and the production build pass.
+
+## Fix-first PR 4: golden fixture manifest (F8)
+
+Owner's list of 2026-12-14, PR 4 of 4. Started after #67 merged. Tests, test data, CI wiring and docs only: no product code changes.
+
+- **What it is**: `internal/golden/manifest.json`, 87 reviewed cases, one or more per rule in `internal/knowledge/baseline.json` (a test fails if a rule has none). Each case gives the evidence, the host description it is ranked under, the standards it rests on, a sentence saying why, and the expected rule ID, exposure, classical status, priority, purposes (and whether they were assumed), key size (and whether it came from the name), advice, missing facts and assumed facts. The expected values were written from NIST standards (FIPS 180-4, 186-5, 197, 202, 203, 204, 205; SP 800-52, 800-56B, 800-131A, 800-208; IR 8547), with IETF RFCs as pointers only, the owner's rulings and Policy v1; they were never generated from the code under test. `/internal/golden/` is in CODEOWNERS, so a change to an expected value needs the owner's review.
+- **Where it runs** (all in the required aggregate):
+  - Engine (`internal/golden/engine_test.go`): the rules' lookup and Policy v1 for every case.
+  - Detector (`internal/golden/detector_test.go`): a Git commit of `internal/golden/testdata/repo` (Go, OpenSSH and nginx files) is scanned with a locator key; each of the 14 fixture cases must be reported at its file and line with exactly its evidence, after the wire mapping.
+  - Server pipeline (`internal/httpapi/golden_test.go`, PostgreSQL): every case that can travel the wire (86; SHA-512/224 cannot, because of the `/` in its name) is uploaded over mutual TLS by an enrolled collector, projected and ranked by the worker's own steps, then each host description is set through the operator API (`PUT /v1/assets/{id}/context`) and the findings are read back through `GET /v1/findings`.
+  - Browser (`e2e/tests/golden.spec.ts`, Stage 6): the fixture commit is scanned by the scanner image (no network, read-only, only the scope's source key), uploaded with `collector source-upload`, and each fixture case is checked through the console's API and its drawer (rule, priority, key size). The workflow now builds the scanner image and passes `QR_E2E_SCANNER_IMAGE`; a missing image or collector fails the test, never skips it. Docker is not available here, so this layer runs in CI only.
+- **Guards proven by mutation** (each change made, the tests run, then reverted):
+  - Dropping the OAEP purpose (`EncryptOAEP` with no purpose in `internal/discovery/source/go.go`): the detector layer fails (`rsa.go:11: no observation of … Purpose:encryption`).
+  - Dropping the key size from the `AES-128`, `AES-192`, `AES-256` or `aes128-ctr` alias (with the ruleset digest re-pinned so the pin does not mask it): the engine and pipeline layers fail on rule, key size and advice. The first run found that no case named `AES-128` directly, so the gap went unnoticed; three by-name cases were added.
+- **Results**: engine, pipeline and detector layers pass every case. Race-enabled, shuffled, three runs. The golden package has 100% statement coverage, including a refusal test for each manifest rule. `make lint` passes except hadolint, which needs Docker; the Dockerfile is unchanged.
+- **Owner decisions and open items**:
+  1. **Hybrid key-establishment advice (interim ruling, issue #81).** The rules advise "ML-KEM, ML-KEM-768+X25519" for 13 key-establishment cases (DH, ECDH, X25519, X448 and EC of unknown use). ML-KEM-768+X25519 is an IETF hybrid, not a NIST standard, so the manifest first expected ML-KEM only and those 13 cases failed (CI run on e8f86d5: 13 Go cases, 2 of them also in the browser test). Owner, 2026-12-16: keep the hybrid for now and revisit. The 13 expected answers now include it, each citing the interim ruling; the final call is tracked in #81.
+  2. **sntrup761x25519** is rated resistant, but NIST does not cover sntrup761. Flagged, not changed: the manifest follows the current rule.
+  3. **nginx `ssl_protocols`** travels the wire with purpose `other`, because the wire has no protocol purpose. Flagged, not changed.
+  4. **Advice format**: rules for a single use (DSA, ECDSA, EdDSA, DH, ECDH, X25519, X448) give advice with no purpose tag, meaning any use; the manifest writes it the same way. A format convention, not a change of substance.
+
+## Rules PR 1: ratings from four sources (NIST and IETF data)
+
+Owner's spec "rules from four sources" (2026-12-15) and the quote ruling of 2026-12-16. PR 1 of 3: engine, NIST and IETF data, storage, API, scanner fixes and golden answers. The console (PR 2) starts after this merges; BSI and UK NCSC data are PR 3.
+
+- **Engine**: ruleset schema 3. Each rule lists one rating per authority (NIST, IETF, BSI, UK NCSC, in that tie-break order), each resting on an exact quote from a named source, with optional support quotes, a dated note (`until`) and a free `note`. The headline is the strictest known rating; on a tie the earlier authority names it; unknown ratings name their missing facts and never set the headline. New classical value `disallowed`. The loader refuses: an unknown authority, a URL off the authority's hosts, a draft as a basis, a quote not in plain text, an unknown rating without missing facts, an unused source, and a deprecated, disallowed or broken headline without advice.
+- **Policy v2**: row 1 ranks disallowed High, like deprecated and broken. The version bump, with the new ruleset digest, ranks every finding again.
+- **Storage and API**: migration 0011 adds a headline sort column (4 broken to 0 unknown) and its index; `sort=rating` sorts by it. Findings return headline, ratings and the text of every quote they cite, joined from the ruleset the assessment used (none when that ruleset is no longer loaded).
+- **docs/RULE_SOURCES.md** is generated from the data (`go run ./internal/knowledge/rulesources`); a test fails when it is stale. CODEOWNERS names it and the baseline files.
+- **Scanner (S1, S2)**: the OpenSSH Ciphers and KexAlgorithms allowlists and the nginx and OpenSSL protocol allowlists now hold the legacy names the rules rate (arcfour, 3des-cbc, aes*-cbc, diffie-hellman-group1-sha1 and the other RFC 9142 names, the NIST-curve ML-KEM hybrids, SSLv2, SSLv3). Before, a server allowing them looked clean. Still an allowlist: an unknown name only marks the file partial. Tests written first and seen failing.
+- **Golden answers**: 108 cases (21 new). Every changed answer matches the spec's table; the PR lists each, old and new. Each case now also checks headline, every authority's rating and the reasons the spec requires.
+- **Decisions taken here, for the owner's review**:
+  1. A SHA-1 with no use seen (rule `sha-1-use-unknown`) has purpose "unknown", not an assumed "hashing": its NIST rating is "can't tell: needs usage", and assuming a use would contradict it.
+  2. DSA and X25519/X448 rest their quantum exposure on IR 8547's general Shor sentences (sec. 2.1.1, 2.1.2), which name neither directly.
+  3. ML-KEM with P-256 and P-384 are rules of their own (beside ML-KEM-768+X25519), so each carries its own IETF basis.
+  4. The gss-* key-exchange names are in the rules but the scanner does not read GSSAPIKexAlgorithms yet.
+  5. SHA-1 (hashing) and the SHA-224 family keep their "move to SHA-256 or SHA-3" advice while rated acceptable.
+  6. The hybrid key combiner is not checked; the owner may choose "unknown, needs key combiner".
+  7. Every IETF title, category, section and quote was checked against the RFC text on 2026-12-17. One fix: RFC 10042's title is "Post-Quantum/Traditional Hybrid Key Exchange with the Module-Lattice-Based Key-Encapsulation Mechanism for Use in SSH". The RFC 6151 HMAC-MD5 phrase stays with its ellipses, as the owner asked; the whole sentence is "It is not urgent to stop using MD5 in other ways, such as HMAC-MD5; however, since MD5 must not be used for digital signatures, new protocol designs should not employ HMAC-MD5."
+
+## Rules PR 2: ratings in the console
+
+Owner's spec "rules from four sources", PR 2 of 3, started after #83 merged. Console only, plus one summary count it needs; the rules data is unchanged.
+
+- **Findings list**: a Rating column shows the headline and the source that set it ("Disallowed · NIST"). A finding whose sources need a fact shows "Can't tell" and names the fact; one no source rates shows "Not rated"; one not ranked yet shows "Not rated yet". The list now opens sorted by rating (most severe first, then priority); Priority stays a sort of its own and does not count as a filter.
+- **Finding details**: "Why this rating" shows one badge per source in tie-break order (NIST, IETF, BSI, UK NCSC): the rating, "Not covered" when the source is silent, or "Can't tell: needs …". The badge that set the headline says so. Under each badge: the exact quote, the publication title with its category (and status when not final), the section, a link to the source (opened with `noopener noreferrer`), support quotes, the date a source sets (shown for planning, never used to rank) and any note. When the ruleset the finding was ranked with is gone, the drawer says the quoted text returns once it is ranked again.
+- **Why this priority**: the panel keeps its reasons and now says the priority comes from the headline rating plus the host details. The old line calling "Broken" QuantumRadar's own assessment for MD5, RC2 and RC4 is removed: those ratings now rest on quoted sources.
+- **Home**: a "Findings by rating" card counts current findings by headline (broken, disallowed, deprecated, acceptable, can't tell; not-ranked-yet only while the worker catches up). Without the count Home still shows its checklist.
+- **Server addition (needed for the Home card)**: `GET /v1/findings/summary` gains `byHeadline`, always six counts in the order broken, disallowed, deprecated, acceptable, unknown, pending, read from the headline sort column added in #83. OpenAPI updated; test written first and seen failing.
+- **Tests**: unit tests for each badge state (rated and setting the headline, rated, not covered, can't tell with and without named facts), the Rating column, the default sort, the quotes-unavailable message and the Home card. The Stage 6 collector journey (real nginx `ssl_protocols TLSv1`) now also checks "Disallowed · NIST" and the four badges; desktop viewport. Docker is not available here, so that layer runs in CI only.

@@ -3,7 +3,7 @@
 // with `make tools`.
 module github.com/Rockstarravo/quantumradar/tools/lint
 
-go 1.26.12
+go 1.27.0
 
 tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 

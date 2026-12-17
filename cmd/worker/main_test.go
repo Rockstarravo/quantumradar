@@ -87,6 +87,22 @@ func TestRunRecordsTheRulesOnce(t *testing.T) {
 	if code != 0 || strings.Contains(out, "ranking every finding again") {
 		t.Fatalf("second start: exit %d, %q", code, out)
 	}
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE assessment_basis SET ruleset_digest = 'sha256:' || repeat('a', 64)`); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := knowledge.Baseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	if step(ctx, inventory.New(pool, nil, nil), rules, jobs.New(pool, nil), logger) || !strings.Contains(logs.String(), "ranking paused") {
+		t.Fatalf("inactive worker should pause: %q", logs.String())
+	}
+	if code, out := runFor(t, pool, 2*time.Second); code != 0 || !strings.Contains(out, "ranking every finding again") {
+		t.Fatalf("restart after digest change: exit %d, %q", code, out)
+	}
 }
 
 func TestRunRefusesWhatItCannotRankBy(t *testing.T) {

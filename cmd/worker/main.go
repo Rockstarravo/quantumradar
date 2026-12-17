@@ -141,7 +141,9 @@ func step(ctx context.Context, store *inventory.Store, rules *knowledge.Ruleset,
 		return true
 	}
 	ranked, err := store.AssessPending(ctx, rules, assessBatch)
-	if err != nil && ctx.Err() == nil {
+	if errors.Is(err, inventory.ErrInactiveBasis) {
+		logger.Error("ranking paused until worker version matches active rules and policy")
+	} else if err != nil && ctx.Err() == nil {
 		logger.Error("ranking findings failed; will retry")
 	}
 	return ranked > 0

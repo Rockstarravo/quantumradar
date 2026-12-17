@@ -26,6 +26,14 @@ The roots' private keys are not kept. Each service gets only its own files, and 
 
 To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z docker compose up -d --no-build`. Each release also publishes `server`, `worker`, `collector` and `quantumradar` binaries for Linux amd64 and arm64, with a signed `SHA256SUMS` file; see [Releases](#releases).
 
+### Scan schedules
+
+In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12, 24 and 168 hours (weekly) give freshness limits of 2, 8, 15, 30 and 210 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. Partial and failed scans do not postpone a due scan.
+
+**Scan now** queues a request for an assigned collector. The collector checks for due work on its existing timer (15 minutes by default). Offline hosts wait until they reconnect. Requests coalesce until a complete full scan is sealed. An extra scan preserves fixed slots. Existing legacy scopes retain their rolling schedule until you select a frequency. Keep the check-in interval shorter than the scan interval.
+
+Operators can include `scanHours` and optional `dailyUTC` (HH:MM for 24 hours) with the corresponding `freshnessHours` in a scope revision. Omitting the interval uses legacy timing. To queue an existing plan, send an empty POST to `/v1/assets/{assetId}/scopes/{scopeId}/scan`. HTTP 202 acknowledges queuing only. The usual collector assignments and local policy still apply.
+
 ### Add a host
 
 The quickest way is the console: Fleet → "Add a host". Its last step shows a command to paste on the host, already filled in with the server's address, its CA certificate, the release and the host's folders. It also issues an enrollment and waits, live, until the collector enrolls; the server then assigns that collector to the host. The command downloads `collector-install.sh` and checks it against the release's `SHA256SUMS` before running it. The installer then asks for the enrollment authorization at the terminal, without showing it, so it never appears on a command line, on screen or in the shell history. The console clears the authorization from the page once you copy it, or after 60 seconds.
@@ -149,7 +157,7 @@ With a local policy, the collector can follow the server's plans instead of bein
 ./collector managed-run -state /var/lib/quantumradar -server https://server:9443 -ca server-ca.pem -policy /etc/quantumradar/policy.json
 ```
 
-The policy maps the selector handles a scope may name to roots on this host, for example `{"selectors":{"etc":{"root":"/etc","exclude":[]}}}`. The server never sees these paths. The policy file must not be writable by group or others, and must belong to root or the collector's user. `managed-run` fetches plans from `GET /v1/collector/plans`, one per active scope revision of each host asset the collector is assigned to. It runs each plan that is due. A plan is skipped, and reported on its own output line, when it is not yet due (`not_due`), names any handle the policy does not list (`selector_not_permitted`), names roots that are the same directory or lie inside one another, also through symbolic links (`overlapping_selectors`), or asks for a detector this build lacks (`detector_unsupported`). A scope that names several handles is scanned across all their roots as one scan. The roots share the scan's time limit and its 10,000-observation budget, and coverage counts add up only where every root's count is known. Each root's locators are keyed by its handle as well, so the same relative path under two roots is two findings. A single-handle scope keys locators as before. Only the detectors a scope asks for are uploaded. A plan is due at once for a new revision, and otherwise half the scope's freshness window after the last complete full scan. Exclusions in the policy still make a scan partial. Exit status is as for `managed-scan`, plus 1 when a plan was skipped for any reason other than `not_due`. Run it from a timer; it runs each due plan once and exits.
+The policy maps the selector handles a scope may name to roots on this host, for example `{"selectors":{"etc":{"root":"/etc","exclude":[]}}}`. The server never sees these paths. The policy file must not be writable by group or others, and must belong to root or the collector's user. `managed-run` fetches plans from `GET /v1/collector/plans`, one per active scope revision of each host asset the collector is assigned to. It runs each plan that is due. A plan is skipped, and reported on its own output line, when it is not yet due (`not_due`), names any handle the policy does not list (`selector_not_permitted`), names roots that are the same directory or lie inside one another, also through symbolic links (`overlapping_selectors`), or asks for a detector this build lacks (`detector_unsupported`). A scope that names several handles is scanned across all their roots as one scan. The roots share the scan's time limit and its 10,000-observation budget, and coverage counts add up only where every root's count is known. Each root's locators are keyed by its handle as well, so the same relative path under two roots is two findings. A single-handle scope keys locators as before. Only the detectors a scope asks for are uploaded. A new revision is due immediately. Legacy scopes without a scan interval become due half a freshness window after the last complete full scan. See [Scan schedules](#scan-schedules). Exclusions in the policy still make a scan partial. Exit status is as for `managed-scan`, plus 1 when a plan was skipped for any reason other than `not_due`. Run it from a timer; it runs each due plan once and exits.
 
 Both commands keep every finished scan in a spool under the state directory (`spool/`, mode `0700`) until the server acknowledges it, so a scan taken while the server is down is not lost. Each run first delivers what earlier runs left, oldest first, then scans. A restart resumes after the last acknowledged step, and anything resent carries the same bytes, so the server sees a replay. Each stored step is checked against a SHA-256 recorded when it was spooled, and strictly validated, before anything of that scan is sent.
 - **Discarded and reported**: a scan the server can never accept (any other `4xx`, or `asset_not_assigned` once the asset's assignment has ended), one that is damaged, and one older than seven days, the server's own expiry for open scans.
@@ -265,14 +273,15 @@ Each finding gets one priority: **High**, **Medium**, **Low** or **Unknown**. Th
 4. Any other vulnerable signature: **Medium**.
 5. Vulnerable key exchange or encryption, for data that must stay secret under 5 years: **Medium**.
 6. Vulnerable, for an unknown or other use: **Medium**.
-7. Not vulnerable to a quantum computer: **Low**.
+7. Not vulnerable to a quantum computer: **Low**. A TLS version on its own is also Low, and says "Version recorded. Key exchange and authentication still need verification.": the version alone is not a sign of safety.
 8. Not enough to rank: **Unknown**. It is shown, never counted as safe.
 
 So a vulnerable RSA certificate on a host you have not described is **Medium**. Set the host's data to need 5 or more years of secrecy and it becomes **High**.
 
 **Deadlines** are shown on every vulnerable use that is still acceptable today. They come from NIST IR 8547:
 - NIST deprecates quantum-vulnerable algorithms after 2030 and disallows them after 2035.
-- US federal high-impact systems must move key exchange by 31 December 2030 and signatures by 31 December 2031.
+
+The earlier US federal dates (key exchange by 31 December 2030, signatures by 31 December 2031) bind only designated US federal systems. QuantumRadar cannot yet record that a host is one, so it does not show them.
 
 Deadlines never change the priority: the same facts give the same priority on any day.
 
