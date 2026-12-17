@@ -403,6 +403,14 @@ group("console", () => {
       { key: "unknown", count: 0 },
       { key: "pending", count: 0 },
     ],
+    byHeadline: [
+      { key: "broken", count: 1 },
+      { key: "disallowed", count: 4 },
+      { key: "deprecated", count: 2 },
+      { key: "acceptable", count: 5 },
+      { key: "unknown", count: 0 },
+      { key: "pending", count: 0 },
+    ],
     asOf: "2026-12-09T12:00:00Z",
   };
   const findingsQuery = () =>
@@ -425,8 +433,8 @@ group("console", () => {
     expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
     expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
     expectLabelledByColumn(screen.getByRole("table"));
-    // Current findings, by priority, are the default.
-    expect(findingsQuery()?.toString()).toBe("limit=50&sort=priority&state=current");
+    // Current findings, most severe rating first, are the default.
+    expect(findingsQuery()?.toString()).toBe("limit=50&sort=rating&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
     expect(screen.getByText("no longer kept")).toBeTruthy();
@@ -480,7 +488,7 @@ group("console", () => {
       window.location.hash = "#/findings?concern=legacy_algorithm";
     });
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("legacy_algorithm"));
-    expect(findingsQuery()?.get("sort")).toBe("priority");
+    expect(findingsQuery()?.get("sort")).toBe("rating");
     expect((screen.getByLabelText("Concern") as HTMLSelectElement).value).toBe("legacy_algorithm");
   });
 
@@ -529,7 +537,7 @@ group("console", () => {
     await screen.findByText("No findings match these filters.");
     const q = findingsQuery()!;
     expect(q.get("concern")).toBe("legacy_algorithm");
-    expect(q.get("sort")).toBe("priority");
+    expect(q.get("sort")).toBe("rating");
     expect(q.has("x")).toBe(false);
     expect(q.get("q")).toHaveLength(100);
     // The summary failing leaves the list usable, with a retry.
@@ -775,6 +783,199 @@ group("console", () => {
     fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
     d = within(screen.getByRole("dialog"));
     expect(d.getByText("128 bits, as the algorithm's name states")).toBeTruthy();
+  });
+
+  // TLS 1.0 on nginx, as PR 1's rules rate it: NIST and IETF both
+  // disallow it, and NIST, first on the tie, names the headline.
+  const q = { nist: "1111aaaa1111aaaa", ietf: "2222bbbb2222bbbb", support: "3333cccc3333cccc", until: "4444dddd4444dddd" };
+  const tlsv1 = {
+    ...rsaAssessment,
+    priority: "high",
+    exposure: "not_applicable",
+    classical: "disallowed",
+    headlineAuthority: "NIST",
+    ratings: [
+      {
+        authority: "NIST",
+        classical: "disallowed",
+        basis: q.nist,
+        support: [q.support],
+        until: { date: "2030-12-31", quote: q.until },
+        note: "A note shown with the rating.",
+      },
+      { authority: "IETF", classical: "disallowed", basis: q.ietf },
+    ],
+    exposureBasis: "",
+    purposes: ["other"],
+    assumed: false,
+    assumedFacts: [],
+    reasonCodes: ["weak_today"],
+    ruleId: "tlsv1",
+  };
+  const quote = (authority: string, over: Record<string, string>) => ({
+    authority,
+    authorityLabel: authority,
+    source: "s",
+    title: "T",
+    url: "https://csrc.nist.gov/pubs/sp/800/52/r2/final",
+    status: "final",
+    category: "SP",
+    section: "Sec. 1",
+    quote: "Q",
+    ...over,
+  });
+  const tlsQuotes = {
+    [q.nist]: quote("NIST", {
+      title: "Guidelines for TLS Implementations",
+      category: "SP",
+      section: "Sec. 3.1",
+      quote: "These servers shall not use TLS 1.0.",
+      note: "A note on the source.",
+    }),
+    [q.ietf]: quote("IETF", {
+      title: "Deprecating TLS 1.0 and TLS 1.1",
+      url: "https://www.rfc-editor.org/rfc/rfc8996.html",
+      category: "BCP",
+      section: "Sec. 4",
+      quote: "TLS 1.0 MUST NOT be used.",
+    }),
+    [q.support]: quote("NIST", { title: "Supporting text", section: "Sec. 2", quote: "A supporting sentence.", url: "javascript:alert(1)" }),
+    [q.until]: quote("NIST", { title: "A dated draft", status: "draft", section: "Table 9", quote: "Deprecated through 2030." }),
+  };
+
+  it("shows each finding's headline rating with its source, and sorts by it first", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    const unknown = {
+      ...tlsv1,
+      classical: "unknown",
+      headlineAuthority: "",
+      ratings: [{ authority: "NIST", classical: "unknown", basis: q.nist, missingFacts: ["usage"] }],
+    };
+    const unrated = { ...tlsv1, classical: "unknown", headlineAuthority: "", ratings: [] };
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(1, { assessment: tlsv1, rankingPending: false, quotes: tlsQuotes }),
+        finding(2, { assessment: unknown, rankingPending: false, fingerprint: "2".repeat(64), quotes: tlsQuotes }),
+        finding(3, { assessment: unrated, rankingPending: false, fingerprint: "3".repeat(64), quotes: {} }),
+        finding(4, { fingerprint: "4".repeat(64) }),
+        finding(5, {
+          assessment: { ...unknown, ratings: [{ authority: "NIST", classical: "unknown", basis: q.nist }] },
+          rankingPending: false,
+          fingerprint: "5".repeat(64),
+          quotes: tlsQuotes,
+        }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    expect(findingsQuery()?.get("sort")).toBe("rating");
+    expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("rating");
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[0]!).getAllByRole("columnheader")[0]!.textContent).toBe("Rating");
+    expect(within(rows[1]!).getByText("Disallowed · NIST").className).toBe("rating rating-disallowed");
+    expect(within(rows[2]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but needs what the key is used for.");
+    expect(within(rows[3]!).getByText("Not rated").getAttribute("title")).toBe("No source used by the rules rates it.");
+    expect(rows[4]!.querySelector('td[data-label="Rating"]')?.textContent).toBe("Not rated yet");
+    expect(within(rows[5]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but cannot rate it from what is known.");
+    fireEvent.click(within(rows[5]!).getByRole("button", { name: /^Details/ }));
+    const badge = within(screen.getByRole("dialog")).getAllByRole("listitem")[0]!.querySelector(".source-badge");
+    expect(badge?.textContent).toBe("NIST: Can't tell");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expectLabelledByColumn(table);
+    // Priority stays a sort of its own.
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "priority" } });
+    await waitFor(() => expect(findingsQuery()?.get("sort")).toBe("priority"));
+    expect(window.location.hash).toBe("#/findings?sort=priority");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("shows a badge per source, marks the one that sets the headline, and says why", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: tlsv1, rankingPending: false, quotes: tlsQuotes })], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    const d = within(screen.getByRole("dialog"));
+    const badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
+    expect(badges.map((b) => b.querySelector(".source-badge")!.textContent)).toEqual([
+      "NIST: Disallowed · sets the headline",
+      "IETF: Disallowed",
+      "BSI: Not covered",
+      "UK NCSC: Not covered",
+    ]);
+    expect(badges[0]!.querySelector(".source-badge")!.className).toBe("source-badge rating-disallowed headline");
+    expect(badges[2]!.querySelector(".source-badge")!.className).toBe("source-badge rating-none");
+
+    // Why this rating: each source's own words, with where they come from.
+    const nist = within(badges[0]!);
+    expect(nist.getByText("These servers shall not use TLS 1.0.").tagName).toBe("BLOCKQUOTE");
+    expect(nist.getByText("Guidelines for TLS Implementations (SP), Sec. 3.1")).toBeTruthy();
+    const link = nist.getAllByRole("link", { name: "Read the source" })[0]!;
+    expect(link.getAttribute("href")).toBe("https://csrc.nist.gov/pubs/sp/800/52/r2/final");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(nist.getByText("A note on the source.")).toBeTruthy();
+    expect(nist.getByText("A note shown with the rating.")).toBeTruthy();
+    expect(nist.getByText("Supported by")).toBeTruthy();
+    // Only https links are drawn: the supporting quote's other scheme is not.
+    expect(nist.getAllByRole("link", { name: "Read the source" }).map((l) => l.getAttribute("href"))).toEqual([
+      "https://csrc.nist.gov/pubs/sp/800/52/r2/final",
+      "https://csrc.nist.gov/pubs/sp/800/52/r2/final",
+    ]);
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(nist.getByText("A supporting sentence.")).toBeTruthy();
+    expect(nist.getByText("Date set by the source: 31 December 2030")).toBeTruthy();
+    expect(nist.getByText("Shown for planning. It does not change the rating.")).toBeTruthy();
+    expect(nist.getByText("Deprecated through 2030.")).toBeTruthy();
+    expect(nist.getByText("A dated draft (SP, draft), Table 9")).toBeTruthy();
+    const ietf = within(badges[1]!);
+    expect(ietf.getByText("TLS 1.0 MUST NOT be used.")).toBeTruthy();
+    expect(ietf.getByText("Deprecating TLS 1.0 and TLS 1.1 (BCP), Sec. 4")).toBeTruthy();
+    expect(within(badges[2]!).getByText("BSI does not rate it.")).toBeTruthy();
+
+    // The priority panel says where the priority comes from.
+    expect(d.getByRole("heading", { name: "Why this rating" })).toBeTruthy();
+    expect(d.getByRole("heading", { name: "Why this priority" })).toBeTruthy();
+    expect(d.getByText("The priority comes from the headline rating plus the host details.")).toBeTruthy();
+    expect(d.getByText("Disallowed today")).toBeTruthy();
+    expect(d.queryByText(/is QuantumRadar’s assessment/)).toBeNull();
+  });
+
+  it("says what a source needs to rate it, and when the quotes are not at hand", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    const sha1 = {
+      ...tlsv1,
+      classical: "unknown",
+      headlineAuthority: "",
+      ratings: [{ authority: "NIST", classical: "unknown", basis: q.nist, missingFacts: ["usage", "made_up_fact"] }],
+    };
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(1, { assessment: sha1, rankingPending: false, quotes: tlsQuotes }),
+        finding(2, { assessment: tlsv1, rankingPending: true, fingerprint: "2".repeat(64), quotes: {} }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const rows = within(await screen.findByRole("table")).getAllByRole("row");
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    let d = within(screen.getByRole("dialog"));
+    let badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
+    expect(badges[0]!.querySelector(".source-badge")!.textContent).toBe("NIST: Can't tell: needs what the key is used for, made_up_fact");
+    expect(badges[0]!.querySelector(".source-badge")!.className).toBe("source-badge rating-unknown");
+    expect(d.getByText("No source gives a known rating, so the headline is not known.")).toBeTruthy();
+    fireEvent.click(d.getByRole("button", { name: "Close" }));
+
+    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    d = within(screen.getByRole("dialog"));
+    badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
+    expect(badges[0]!.querySelector(".source-badge")!.textContent).toBe("NIST: Disallowed · sets the headline");
+    expect(d.getAllByText("The quoted text returns once this finding is ranked again.")).toHaveLength(2);
   });
 
   it("says when a finding has not been ranked yet", async () => {
@@ -3011,6 +3212,43 @@ group("collector health", () => {
     expect((await screen.findByRole("link", { name: "Open Collectors" })).parentElement?.textContent).toBe(
       "1 collector needs attention. Open Collectors",
     );
+  });
+
+  it("counts current findings by headline rating on Home", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    const byHeadline = (pending: number) => [
+      { key: "broken", count: 1 },
+      { key: "disallowed", count: 4 },
+      { key: "deprecated", count: 0 },
+      { key: "acceptable", count: 1200 },
+      { key: "unknown", count: 2 },
+      { key: "pending", count: pending },
+    ];
+    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(0) });
+    render(<App />);
+    let card = await screen.findByRole("region", { name: "Findings by rating" });
+    expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "1 Broken",
+      "4 Disallowed",
+      "0 Deprecated",
+      "1,200 Acceptable",
+      "2 Can't tell",
+    ]);
+    expect(within(card).getByRole("link", { name: "Open findings" }).getAttribute("href")).toBe("#/findings");
+    cleanup();
+    // Pending shows only while the worker catches up.
+    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(3) });
+    render(<App />);
+    card = await screen.findByRole("region", { name: "Findings by rating" });
+    expect(card.querySelectorAll("li")[5]?.textContent).toBe("3 Not ranked yet");
+    cleanup();
+    // The count is a hint: without it Home still shows the checklist.
+    replies["/v1/findings/summary"] = json(503, { code: "unavailable", requestId: "r" });
+    render(<App />);
+    await screen.findByText(/steps done/);
+    expect(screen.queryByRole("region", { name: "Findings by rating" })).toBeNull();
   });
 
   it("shows no count when none need attention or the count cannot be read", async () => {

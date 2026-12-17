@@ -44,6 +44,38 @@ export interface Finding {
   assessment: Assessment | null;
   // True while a newer ranking is on its way; assessment is the previous one.
   rankingPending: boolean;
+  // The text of each quote the assessment names, by quote id; empty when
+  // the ruleset it was ranked with is no longer loaded.
+  quotes?: Record<string, QuoteText>;
+}
+
+// Authority is a publisher the rules quote, in tie-break order.
+export type Authority = "NIST" | "IETF" | "BSI" | "NCSC";
+export const authorities: Authority[] = ["NIST", "IETF", "BSI", "NCSC"];
+
+// Rating is one authority's own rating of a finding; quotes are named by id.
+export interface Rating {
+  authority: Authority;
+  classical: string;
+  basis: string;
+  support?: string[];
+  until?: { date: string; quote: string };
+  missingFacts?: string[];
+  note?: string;
+}
+
+// QuoteText is a quote's words and the publication they come from.
+export interface QuoteText {
+  authority: Authority;
+  authorityLabel: string;
+  source: string;
+  title: string;
+  url: string;
+  status: string;
+  category: string;
+  note?: string;
+  section: string;
+  quote: string;
 }
 
 export type Priority = "high" | "medium" | "low" | "unknown";
@@ -54,7 +86,12 @@ export type Priority = "high" | "medium" | "low" | "unknown";
 export interface Assessment {
   priority: Priority;
   exposure: string;
+  // The headline rating, the strictest of the authorities' ratings, and the
+  // authority that set it ("" when none gives a known rating).
   classical: string;
+  headlineAuthority: Authority | "";
+  ratings: Rating[];
+  exposureBasis: string;
   purposes: string[];
   assumed: boolean;
   assumedFacts: string[];
@@ -116,12 +153,14 @@ export interface FindingSummary {
   byAsset: SummaryCount[];
   // Always high, medium, low, unknown, pending, in that order.
   byPriority: SummaryCount[];
+  // Always broken, disallowed, deprecated, acceptable, unknown, pending.
+  byHeadline: SummaryCount[];
   asOf: string;
 }
 
 // FindingFilters narrow and order the findings list; empty values are left out.
 export interface FindingFilters {
-  sort: "" | "priority" | "asset" | "recent" | "oldest";
+  sort: "" | "rating" | "priority" | "asset" | "recent" | "oldest";
   state: string;
   priority: string;
   assetId: string;

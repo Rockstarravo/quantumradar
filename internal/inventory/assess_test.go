@@ -311,6 +311,10 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 	if !slices.Equal(s.ByPriority, want) {
 		t.Fatalf("by priority before ranking: %+v", s.ByPriority)
 	}
+	wantHeadline := []inventory.Count{{Key: "broken"}, {Key: "disallowed"}, {Key: "deprecated"}, {Key: "acceptable"}, {Key: "unknown"}, {Key: "pending", Count: 12}}
+	if !slices.Equal(s.ByHeadline, wantHeadline) {
+		t.Fatalf("by headline before ranking: %+v", s.ByHeadline)
+	}
 
 	// Rank five, so one page holds both ranked and unranked findings.
 	_, err = f.store.AssessPending(ctx, baseline(t), 5)
@@ -366,6 +370,17 @@ func TestPriorityFilterSortAndSummary(t *testing.T) {
 	want = []inventory.Count{{Key: "high", Count: 4}, {Key: "medium", Count: 5}, {Key: "low"}, {Key: "unknown", Count: 2}, {Key: "pending"}}
 	if !slices.Equal(s.ByPriority, want) {
 		t.Fatalf("by priority: %+v", s.ByPriority)
+	}
+	// The headline counts agree with the current findings' own headlines.
+	headlines := map[string]int64{}
+	for _, fd := range listAll(t, f, inventory.FindingQuery{State: "current"}) {
+		headlines[string(fd.Assessment.Classical)]++
+	}
+	wantHeadline = []inventory.Count{{Key: "broken", Count: headlines["broken"]}, {Key: "disallowed", Count: headlines["disallowed"]},
+		{Key: "deprecated", Count: headlines["deprecated"]}, {Key: "acceptable", Count: headlines["acceptable"]},
+		{Key: "unknown", Count: headlines["unknown"]}, {Key: "pending"}}
+	if !slices.Equal(s.ByHeadline, wantHeadline) || headlines["disallowed"] == 0 || headlines["acceptable"] == 0 {
+		t.Fatalf("by headline: %+v, listed %v", s.ByHeadline, headlines)
 	}
 
 	// A cursor belongs to its sort order.

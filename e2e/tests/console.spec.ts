@@ -34,7 +34,7 @@ test("the demo collector's findings arrive and open in a drawer", async ({ page 
   const drawer = page.getByRole("dialog", { name });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name })).toBeFocused();
-  await expect(drawer.getByRole("heading", { name: "Priority" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Priority", exact: true })).toBeVisible();
   const tier = await page.locator("td .priority").first().innerText();
   await expect(drawer.locator(".priority").first()).toHaveText(tier);
   await expect(drawer.getByText(/^Ranked by rule /)).toBeVisible();

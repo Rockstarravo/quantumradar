@@ -2944,7 +2944,7 @@ components:
       type: object
       additionalProperties: false
       description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
-      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, asOf]
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, byHeadline, asOf]
       properties:
         total: {type: integer, minimum: 0}
         new: {type: integer, minimum: 0}
@@ -2965,6 +2965,12 @@ components:
           type: array
           minItems: 5
           maxItems: 5
+          items: {$ref: '#/components/schemas/SummaryCount'}
+        byHeadline:
+          description: Current findings by headline rating, always in the order broken, disallowed, deprecated, acceptable, unknown, pending.
+          type: array
+          minItems: 6
+          maxItems: 6
           items: {$ref: '#/components/schemas/SummaryCount'}
         asOf: *id003
     FindingPage:

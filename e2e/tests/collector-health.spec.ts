@@ -223,8 +223,13 @@ test("a collector's stuck and dropped scans show in the console with a next step
       await page.reload();
       await expect(page.locator("td .priority")).toHaveText("High", { timeout: 2_000 });
     }).toPass({ timeout: 45_000, intervals: [2_000] });
+    // The headline names the source that set it; NIST wins the tie with IETF.
+    await expect(page.locator('td[data-label="Rating"]')).toHaveText("Disallowed · NIST");
     await page.getByRole("button", { name: /^Details: / }).click();
     const decision = page.getByRole("dialog");
+    const badges = decision.getByRole("list", { name: "Rating by source" }).locator(".source-badge");
+    await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Not covered"]);
+    await expect(decision.getByRole("link", { name: "Read the source" }).first()).toHaveAttribute("rel", "noopener noreferrer");
     await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
     await expect(decision.getByText("Move to TLSv1.3 or TLSv1.2.")).toBeVisible();
     await closeDrawer();

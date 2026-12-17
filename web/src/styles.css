@@ -1122,3 +1122,75 @@ dl.advice dd + dd {
 .conflict tr.changed td {
   font-weight: 600;
 }
+
+/* Ratings: the headline with its source, a badge per source, and the
+   quotes that say why. Colour follows severity; the words carry the meaning. */
+.rating,
+.source-badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rating-broken,
+.rating-disallowed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.rating-deprecated {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.rating-acceptable {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.rating-unknown,
+.rating-none,
+.rating-pending {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.source-badge {
+  white-space: normal;
+}
+
+.source-badge.headline {
+  border-width: 2px;
+}
+
+.source-badges {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+}
+
+.source-badges > li {
+  margin: 0 0 0.9rem;
+}
+
+.quote blockquote {
+  margin: 0.4rem 0 0.2rem;
+  padding: 0.2rem 0 0.2rem 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.quote p {
+  margin: 0 0 0.4rem;
+}
+
+.rating-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  list-style: none;
+  padding: 0;
+}
