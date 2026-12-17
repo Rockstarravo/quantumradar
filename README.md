@@ -9,6 +9,8 @@ An open-source, vendor-agnostic platform for cryptographic discovery, inventory,
 
 ## Quickstart
 
+**Upgrading an existing quickstart** — The quickstart now uses PostgreSQL 19. A PostgreSQL 16 data directory needs a major-version upgrade. Before switching versions, back up your database using the old image. Restore the backup into a fresh PostgreSQL 19 volume or use [pg_upgrade](https://www.postgresql.org/docs/19/pgupgrade.html). Keep the old volume until you have verified the restore.
+
 With Docker and Compose v2, one command starts everything: PostgreSQL, the server with the console, a worker, Keycloak and a demo collector.
 
 ```sh

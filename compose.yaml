@@ -43,14 +43,14 @@ services:
     network_mode: none
 
   postgres:
-    image: docker.io/library/postgres:16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    image: docker.io/library/postgres:19-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_USER: quantumradar
       POSTGRES_DB: quantumradar
       POSTGRES_PASSWORD_FILE: /config/postgres/password
     volumes:
       - qr-config:/config:ro
-      - qr-database:/var/lib/postgresql/data
+      - qr-database:/var/lib/postgresql
     healthcheck:
       test: [CMD, pg_isready, -U, quantumradar, -d, quantumradar]
       interval: 2s
