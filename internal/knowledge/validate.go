@@ -1,6 +1,8 @@
 package knowledge
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -43,28 +45,9 @@ func (r *Ruleset) index(doc document) error {
 	used := map[string]bool{}
 	ids := map[string]bool{}
 	for i, rule := range doc.Rules {
-		if err := checkRule(rule); err != nil {
+		if err := r.indexRule(rule, ids, used); err != nil {
 			return invalid("rule %d: %v", i, err)
 		}
-		if err := r.checkRuleSources(rule, used); err != nil {
-			return invalid("rule %d: %v", i, err)
-		}
-		if ids[rule.ID] {
-			return invalid("rule %d: id is used twice", i)
-		}
-		ids[rule.ID] = true
-		kind, name := rule.subject()
-		if have, ok := r.canonical[kind][fold(name)]; ok && have != name {
-			return invalid("rule %d: %s name differs from another rule's only by case", i, kind)
-		}
-		r.canonical[kind][fold(name)] = name
-		key := subjectKey(kind, name)
-		for _, other := range r.bySubject[key] {
-			if overlap(rule, other) {
-				return invalid("rules %q and %q match the same evidence at the same precedence", other.ID, rule.ID)
-			}
-		}
-		r.bySubject[key] = append(r.bySubject[key], rule)
 	}
 	for i, src := range doc.Sources {
 		if !used[src.ID] {
@@ -86,6 +69,34 @@ func (r *Ruleset) index(doc document) error {
 		return err
 	}
 	return r.checkRecommendations()
+}
+
+// indexRule checks one rule, its sources and its ID, and files it under
+// its subject. ids and used collect the rule IDs and sources seen so far.
+func (r *Ruleset) indexRule(rule Rule, ids, used map[string]bool) error {
+	if err := checkRule(rule); err != nil {
+		return err
+	}
+	if err := r.checkRuleSources(rule, used); err != nil {
+		return err
+	}
+	if ids[rule.ID] {
+		return errors.New("id is used twice")
+	}
+	ids[rule.ID] = true
+	kind, name := rule.subject()
+	if have, ok := r.canonical[kind][fold(name)]; ok && have != name {
+		return fmt.Errorf("%s name differs from another rule's only by case", kind)
+	}
+	r.canonical[kind][fold(name)] = name
+	key := subjectKey(kind, name)
+	for _, other := range r.bySubject[key] {
+		if overlap(rule, other) {
+			return fmt.Errorf("rules %q and %q match the same evidence at the same precedence", other.ID, rule.ID)
+		}
+	}
+	r.bySubject[key] = append(r.bySubject[key], rule)
+	return nil
 }
 
 // maxKeySizeLists bounds the keySizes list; each names at most 8 sizes.

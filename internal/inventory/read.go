@@ -317,17 +317,9 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 			}
 			p.headline, rest = rest[0], rest[1:]
 		}
-		if len(rest) < 12 || rest[4]&0x80 != 0 || !contracts.ValidDisplayName(string(rest[12:])) {
+		if !p.decodeRanked(rest) {
 			return findingPosition{}, bad
 		}
-		for i := range p.positions {
-			if rest[i] > maxPositions[i] {
-				return findingPosition{}, bad
-			}
-			p.positions[i] = rest[i]
-		}
-		p.keyBits = int64(binary.BigEndian.Uint64(rest[4:12])) //nolint:gosec // the top bit is checked above.
-		p.name = string(rest[12:])
 	default:
 		if len(rest) != 8 || rest[0]&0x80 != 0 {
 			return findingPosition{}, bad
@@ -335,6 +327,23 @@ func decodeCursor(sort, c string) (findingPosition, error) {
 		p.at = time.UnixMicro(int64(binary.BigEndian.Uint64(rest))) //nolint:gosec // the top bit is checked above.
 	}
 	return p, nil
+}
+
+// decodeRanked reads a priority cursor's positions, key size and name,
+// reporting false for any value a cursor this server wrote cannot hold.
+func (p *findingPosition) decodeRanked(rest []byte) bool {
+	if len(rest) < 12 || rest[4]&0x80 != 0 || !contracts.ValidDisplayName(string(rest[12:])) {
+		return false
+	}
+	for i := range p.positions {
+		if rest[i] > maxPositions[i] {
+			return false
+		}
+		p.positions[i] = rest[i]
+	}
+	p.keyBits = int64(binary.BigEndian.Uint64(rest[4:12])) //nolint:gosec // the top bit is checked above.
+	p.name = string(rest[12:])
+	return true
 }
 
 func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

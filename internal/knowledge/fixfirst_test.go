@@ -163,8 +163,7 @@ func TestAESKeySizes(t *testing.T) {
 			t.Errorf("%s advice: %+v", name, got.Recommendations)
 		}
 	}
-	got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("aes128-ctr")})
-	got = r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("AES")})
+	got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("AES")})
 	if !slices.Equal(got.MissingFacts, []string{"keyBits"}) {
 		t.Errorf("AES of unknown size: missing %v", got.MissingFacts)
 	}

@@ -136,7 +136,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc7465.html",
       "status": "final",
       "category": "Standards Track",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-8758",
@@ -145,7 +145,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc8758.html",
       "status": "final",
       "category": "BCP",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-6151",
@@ -154,7 +154,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc6151.html",
       "status": "final",
       "category": "Informational",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-9155",
@@ -163,7 +163,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9155.html",
       "status": "final",
       "category": "Standards Track",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-8996",
@@ -172,7 +172,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc8996.html",
       "status": "final",
       "category": "BCP",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-9325",
@@ -181,7 +181,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9325.html",
       "status": "final",
       "category": "BCP",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-8439",
@@ -190,7 +190,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc8439.html",
       "status": "final",
       "category": "IRTF",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-9142",
@@ -199,16 +199,16 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9142.html",
       "status": "final",
       "category": "Standards Track",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-10042",
       "authority": "IETF",
-      "title": "PQ/T Hybrid Key Exchange with ML-KEM in SSH",
+      "title": "Post-Quantum/Traditional Hybrid Key Exchange with the Module-Lattice-Based Key-Encapsulation Mechanism for Use in SSH",
       "url": "https://www.rfc-editor.org/rfc/rfc10042.html",
       "status": "final",
       "category": "Informational",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     },
     {
       "id": "rfc-9941",
@@ -217,7 +217,7 @@
       "url": "https://www.rfc-editor.org/rfc/rfc9941.html",
       "status": "final",
       "category": "Informational",
-      "checkedOn": "2026-12-15"
+      "checkedOn": "2026-12-17"
     }
   ],
   "keySizes": [

@@ -2077,4 +2077,4 @@ Owner's spec "rules from four sources" (2026-12-15) and the quote ruling of 2026
   4. The gss-* key-exchange names are in the rules but the scanner does not read GSSAPIKexAlgorithms yet.
   5. SHA-1 (hashing) and the SHA-224 family keep their "move to SHA-256 or SHA-3" advice while rated acceptable.
   6. The hybrid key combiner is not checked; the owner may choose "unknown, needs key combiner".
-  7. RFC 9941 and RFC 10042 titles and quotes could not be fetched here (the network blocks rfc-editor.org); they are to be checked before merge.
+  7. Every IETF title, category, section and quote was checked against the RFC text on 2026-12-17. One fix: RFC 10042's title is "Post-Quantum/Traditional Hybrid Key Exchange with the Module-Lattice-Based Key-Encapsulation Mechanism for Use in SSH". The RFC 6151 HMAC-MD5 phrase stays with its ellipses, as the owner asked; the whole sentence is "It is not urgent to stop using MD5 in other ways, such as HMAC-MD5; however, since MD5 must not be used for digital signatures, new protocol designs should not employ HMAC-MD5."
