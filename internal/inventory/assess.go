@@ -15,7 +15,7 @@ import (
 
 // The policy findings are ranked by. A change of policy, ruleset or
 // purpose table ranks every finding again (RefreshAssessmentBasis).
-var rankingPolicy = assessment.PolicyV1()
+var rankingPolicy = assessment.PolicyV2()
 
 // MaxAssessBatch bounds one AssessPending call.
 const MaxAssessBatch = 1000
@@ -229,18 +229,20 @@ func storeAssessment(ctx context.Context, tx pgx.Tx, rules *knowledge.Ruleset, p
 	pos := a.SortKey(p.evidence.KeyBits, "", "").Positions()
 	if _, err := tx.Exec(ctx, `INSERT INTO finding_assessment AS fa (asset_id, scope_id, fingerprint, priority,
 			tier_position, reach_position, critical_position, purpose_position, key_bits, assumed, assessment,
-			artifact_kind, algorithm, library, purpose, ruleset_digest, policy_version, context_revision, assessed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			artifact_kind, algorithm, library, purpose, ruleset_digest, policy_version, context_revision, assessed_at,
+			headline_severity)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		ON CONFLICT (asset_id, scope_id, fingerprint) DO UPDATE SET
 			priority = EXCLUDED.priority, tier_position = EXCLUDED.tier_position, reach_position = EXCLUDED.reach_position,
 			critical_position = EXCLUDED.critical_position, purpose_position = EXCLUDED.purpose_position,
 			key_bits = EXCLUDED.key_bits, assumed = EXCLUDED.assumed, assessment = EXCLUDED.assessment,
 			artifact_kind = EXCLUDED.artifact_kind, algorithm = EXCLUDED.algorithm, library = EXCLUDED.library,
 			purpose = EXCLUDED.purpose, ruleset_digest = EXCLUDED.ruleset_digest, policy_version = EXCLUDED.policy_version,
-			context_revision = EXCLUDED.context_revision, assessed_at = EXCLUDED.assessed_at`,
+			context_revision = EXCLUDED.context_revision, assessed_at = EXCLUDED.assessed_at,
+			headline_severity = EXCLUDED.headline_severity`,
 		p.assetID, p.scopeID, p.fingerprint, string(a.Priority), pos[0], pos[1], pos[2], pos[3], p.evidence.KeyBits, a.Assumed, doc,
 		p.evidence.ArtifactKind, p.evidence.Algorithm, p.evidence.Library, p.evidence.Purpose,
-		a.RulesetDigest, a.PolicyVersion, a.ContextRevision, now); err != nil {
+		a.RulesetDigest, a.PolicyVersion, a.ContextRevision, now, knowledge.Severity(a.Classical)); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE finding SET needs_assessment = false WHERE asset_id = $1 AND scope_id = $2 AND fingerprint = $3`,

@@ -907,10 +907,10 @@ paths:
           default: 50
       - name: sort
         in: query
-        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last.
+        description: asset orders by host name; recent by last seen, newest first; oldest by first seen, oldest first; priority puts high first, then by reach, criticality and purpose, with findings not yet ranked last; rating puts the most severe headline rating first (broken, disallowed, deprecated, acceptable, unknown), then orders as priority, with findings not yet ranked last.
         schema:
           type: string
-          enum: [asset, recent, oldest, priority]
+          enum: [asset, recent, oldest, priority, rating]
           default: asset
       - name: state
         in: query
@@ -2231,6 +2231,7 @@ components:
       - evidence
       - assessment
       - rankingPending
+      - quotes
       properties:
         assetId: *id001
         scopeId: *id001
@@ -2288,6 +2289,32 @@ components:
         rankingPending:
           description: True while new evidence, a host context change or a rules change waits to be ranked; the assessment shown is then the previous one.
           type: boolean
+        quotes:
+          description: >-
+            The text of every quote the assessment names (its exposureBasis and each
+            rating's basis, support and until), by quote id, with the publication it comes
+            from. Taken from the ruleset the assessment was made with; empty when that
+            ruleset is no longer loaded, and the finding then waits to be ranked again.
+          type: object
+          maxProperties: 64
+          propertyNames: {type: string, pattern: '^[0-9a-f]{16}$'}
+          additionalProperties:
+            $ref: '#/components/schemas/QuoteText'
+    QuoteText:
+      type: object
+      additionalProperties: false
+      required: [authority, authorityLabel, source, title, url, status, category, section, quote]
+      properties:
+        authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+        authorityLabel: {type: string, maxLength: 32}
+        source: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 300}
+        url: {type: string, maxLength: 300, format: uri}
+        status: {type: string, enum: [final, draft, withdrawn]}
+        category: {type: string, maxLength: 32}
+        note: {type: string, maxLength: 2400}
+        section: {type: string, maxLength: 320}
+        quote: {type: string, maxLength: 2400}
     AssetPage:
       type: object
       additionalProperties: false
@@ -2495,11 +2522,51 @@ components:
         by the published rules and the ranking policy from the finding's sanitized
         facts and its host's context. Deadlines are shown for information and never
         change the priority.
-      required: [priority, exposure, classical, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, keyBitsFromName, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, purposeTableVersion, contextRevision]
+      required: [priority, exposure, classical, headlineAuthority, ratings, exposureBasis, purposes, assumed, assumedFacts, reasonCodes, missingFacts, citations, recommendations, deadlines, keyBitsFromName, context, ruleId, rulesetVersion, rulesetDigest, policyVersion, purposeTableVersion, contextRevision]
       properties:
         priority: {type: string, enum: [high, medium, low, unknown]}
         exposure: {type: string, enum: [vulnerable, resistant, not_applicable, unknown]}
-        classical: {type: string, enum: [acceptable, deprecated, broken, unknown]}
+        classical:
+          description: The headline rating, the strictest of the authorities' ratings.
+          type: string
+          enum: [acceptable, deprecated, disallowed, broken, unknown]
+        headlineAuthority:
+          description: The authority whose rating sets the headline (on a tie, the first of NIST, IETF, BSI, NCSC), or empty when no authority gives a known rating.
+          type: string
+          enum: ['', NIST, IETF, BSI, NCSC]
+        ratings:
+          description: Each authority's own rating, in the order NIST, IETF, BSI, NCSC. An authority with no entry does not cover the subject. Quotes are named by id; the finding's quotes give their text.
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [authority, classical, basis]
+            properties:
+              authority: {type: string, enum: [NIST, IETF, BSI, NCSC]}
+              classical: {type: string, enum: [acceptable, deprecated, disallowed, broken, unknown]}
+              basis: &quoteid {type: string, pattern: '^[0-9a-f]{16}$'}
+              support:
+                type: array
+                maxItems: 4
+                items: *quoteid
+              until:
+                type: object
+                additionalProperties: false
+                required: [date, quote]
+                properties:
+                  date: {type: string, format: date}
+                  quote: *quoteid
+              missingFacts:
+                type: array
+                maxItems: 4
+                items: *id002
+              note: {type: string, maxLength: 2400}
+        exposureBasis:
+          description: The id of the quote the exposure rests on, or empty.
+          oneOf:
+          - *quoteid
+          - {type: string, maxLength: 0}
         purposes:
           type: array
           maxItems: 9

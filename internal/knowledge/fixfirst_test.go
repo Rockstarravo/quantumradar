@@ -24,7 +24,7 @@ func show(p *string) string {
 // and RSA "key establishment" is RSA key transport (SP 800-56B).
 func TestWirePurposesAreConvertedByOneTable(t *testing.T) {
 	r := baseline(t)
-	if knowledge.PurposeTableVersion != "1" {
+	if knowledge.PurposeTableVersion != "2" {
 		t.Fatalf("purpose table version %q", knowledge.PurposeTableVersion)
 	}
 	cases := []struct {
@@ -37,6 +37,9 @@ func TestWirePurposesAreConvertedByOneTable(t *testing.T) {
 		{"curve25519-sha256", "key_establishment", []string{"key_establishment"}},
 		{"RSA", "encryption", []string{"encryption"}},
 		{"RSA", "signature", []string{"signature"}},
+		{"SHA-1", "signature_generation", []string{"signature_generation"}},
+		{"SHA-1", "signature_verification", []string{"signature_verification"}},
+		{"3DES", "decryption", []string{"decryption"}},
 		{"ECDSA", "authentication", []string{"authentication"}},
 		{"AES", "other", []string{"other"}},
 	}
@@ -45,7 +48,7 @@ func TestWirePurposesAreConvertedByOneTable(t *testing.T) {
 		if !slices.Equal(got.Purposes, c.want) || got.PurposesAssumed {
 			t.Errorf("%s %s: %v assumed=%v, want %v", c.algorithm, c.wire, got.Purposes, got.PurposesAssumed, c.want)
 		}
-		if got.PurposeTableVersion != "1" {
+		if got.PurposeTableVersion != "2" {
 			t.Errorf("%s %s: purpose table %q", c.algorithm, c.wire, got.PurposeTableVersion)
 		}
 	}
@@ -153,12 +156,14 @@ func TestAESKeySizes(t *testing.T) {
 			t.Errorf("%s %v: key bits %v from name %v", c.name, c.bits, got.KeyBits, got.KeyBitsFromName)
 		}
 	}
-	// 128 and 192 bits keep the advice for long-term secrecy; 256 needs none.
-	got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("aes128-ctr")})
-	if len(got.Recommendations) != 1 || got.Recommendations[0].KeyBits == nil || *got.Recommendations[0].KeyBits != 256 {
-		t.Errorf("aes128-ctr advice: %+v", got.Recommendations)
+	// No source asks to move from AES-128 or AES-192 to AES-256, so no size
+	// gets advice (owner, 2026-12-16).
+	for _, name := range []string{"aes128-ctr", "aes192-ctr", "aes256-ctr"} {
+		if got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr(name)}); len(got.Recommendations) != 0 {
+			t.Errorf("%s advice: %+v", name, got.Recommendations)
+		}
 	}
-	got = r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("AES")})
+	got := r.Lookup(knowledge.Evidence{ArtifactKind: "config", Algorithm: ptr("AES")})
 	if !slices.Equal(got.MissingFacts, []string{"keyBits"}) {
 		t.Errorf("AES of unknown size: missing %v", got.MissingFacts)
 	}

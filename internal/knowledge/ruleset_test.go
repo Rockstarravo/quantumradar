@@ -10,32 +10,62 @@ import (
 	"testing"
 )
 
-const nist = "https://csrc.nist.gov/pubs/ir/8547/final"
+const (
+	nist  = "https://csrc.nist.gov/pubs/ir/8547/final"
+	draft = "https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd"
+	bcp   = "https://www.rfc-editor.org/rfc/rfc8996.html"
+)
 
-// toMLDSA is the fixture's recommendation: every vulnerable, deprecated or
-// broken rating needs one.
+// toMLDSA is the fixture's recommendation: every vulnerable, deprecated,
+// disallowed or broken headline needs one.
 func toMLDSA() []any {
 	return []any{map[string]any{"code": "replace_with", "algorithms": []any{"ML-DSA"}}}
 }
 
+func quote(source, section, text string) map[string]any {
+	return map[string]any{"source": source, "section": section, "quote": text}
+}
+
+func source(id, authority, url, status, category string) map[string]any {
+	return map[string]any{"id": id, "authority": authority, "title": "A publication", "url": url,
+		"status": status, "category": category, "checkedOn": "2026-12-15"}
+}
+
+func rating(authority, classical, src string) map[string]any {
+	return map[string]any{"authority": authority, "classical": classical, "basis": quote(src, "Table 2", "Deprecated after 2030")}
+}
+
 // fixture is a small valid ruleset as plain data, so a test can damage
-// one field and expect exactly that refusal.
+// one field and expect exactly that refusal. rsa-small is rated by NIST
+// (deprecated, with a dated note from a draft) and by the IETF
+// (disallowed), so its headline is the IETF's.
 func fixture() map[string]any {
+	small := rule("rsa-small", "RSA", map[string]any{"below": 2048}, "not_applicable", "deprecated")
+	nistSmall := small["ratings"].([]any)[0].(map[string]any)
+	nistSmall["until"] = map[string]any{"date": "2030-12-31", "source": "nist-sp-800-131a-r3", "section": "Table 4", "quote": "Deprecated through 2030"}
+	small["ratings"] = append(small["ratings"].([]any), rating("IETF", "disallowed", "rfc-8996"))
 	return map[string]any{
-		"schemaVersion":  2,
+		"schemaVersion":  3,
 		"releaseVersion": "2026.12.0",
 		"releasedAt":     "2026-12-13T00:00:00Z",
+		"sources": []any{
+			source("nist-ir-8547", "NIST", nist, "final", "IR"),
+			source("nist-sp-800-131a-r3", "NIST", draft, "draft", "SP"),
+			source("rfc-8996", "IETF", bcp, "final", "BCP"),
+		},
 		"aliases": []any{
 			map[string]any{"kind": "algorithm", "name": "rsaEncryption", "canonical": "RSA"},
 		},
 		"rules": []any{
-			rule("rsa-small", "RSA", map[string]any{"below": 2048}, "not_applicable", "deprecated"),
+			small,
 			rule("rsa-large", "RSA", map[string]any{"atLeast": 2048}, "vulnerable", "acceptable"),
 			map[string]any{"id": "rsa-signing", "algorithm": "RSA", "purpose": "signature",
-				"keyBits": map[string]any{"atLeast": 2048}, "exposure": "vulnerable", "classical": "acceptable",
+				"keyBits": map[string]any{"atLeast": 2048}, "exposure": "vulnerable",
+				"exposureBasis":   quote("nist-ir-8547", "Table 2", "Disallowed after 2035"),
+				"ratings":         []any{rating("NIST", "acceptable", "nist-ir-8547")},
 				"defaultPurposes": map[string]any{"otherwise": []any{"signature"}},
-				"reasonCodes":     []any{"shor_vulnerable"}, "citations": []any{nist}, "recommendations": toMLDSA()},
-			map[string]any{"id": "openssl", "library": "OpenSSL", "exposure": "unknown", "classical": "unknown",
+				"reasonCodes":     []any{"shor_vulnerable"}, "recommendations": toMLDSA()},
+			map[string]any{"id": "openssl", "library": "OpenSSL", "exposure": "unknown",
 				"defaultPurposes": map[string]any{"otherwise": []any{"unknown"}},
 				"reasonCodes":     []any{"library_presence_only"}, "missingFacts": []any{"usage"}},
 			rule("ml-dsa", "ML-DSA", nil, "resistant", "acceptable"),
@@ -43,14 +73,22 @@ func fixture() map[string]any {
 	}
 }
 
+// rule builds an algorithm rule rated by NIST alone, quoting IR 8547;
+// classical "unknown" gives it no rating.
 func rule(id, algorithm string, bits map[string]any, exposure, classical string) map[string]any {
-	r := map[string]any{"id": id, "algorithm": algorithm, "exposure": exposure, "classical": classical,
+	r := map[string]any{"id": id, "algorithm": algorithm, "exposure": exposure,
 		"defaultPurposes": map[string]any{"certificate": []any{"signature", "key_transport"}, "otherwise": []any{"unknown"}},
-		"reasonCodes":     []any{"shor_vulnerable"}, "citations": []any{nist}}
+		"reasonCodes":     []any{"shor_vulnerable"}}
+	if exposure == "vulnerable" || exposure == "resistant" {
+		r["exposureBasis"] = quote("nist-ir-8547", "Sec. 4.1.3", "Category 1 security")
+	}
+	if classical != "unknown" {
+		r["ratings"] = []any{rating("NIST", classical, "nist-ir-8547")}
+	}
 	if bits != nil {
 		r["keyBits"] = bits
 	}
-	if exposure == "vulnerable" || classical == "deprecated" || classical == "broken" {
+	if exposure == "vulnerable" || (classical != "acceptable" && classical != "unknown") {
 		r["recommendations"] = toMLDSA()
 	}
 	return r
@@ -83,7 +121,7 @@ func TestFixtureLoads(t *testing.T) {
 
 func TestLoadRefuses(t *testing.T) {
 	cases := map[string]func(map[string]any){
-		"schema version":           func(d map[string]any) { d["schemaVersion"] = 1 },
+		"schema version":           func(d map[string]any) { d["schemaVersion"] = 2 },
 		"release version":          func(d map[string]any) { d["releaseVersion"] = "latest" },
 		"long release version":     func(d map[string]any) { d["releaseVersion"] = "2026.12." + strings.Repeat("1", 40) },
 		"release time not UTC":     func(d map[string]any) { d["releasedAt"] = "2026-12-13T00:00:00+01:00" },
@@ -150,7 +188,9 @@ func TestLoadRefuses(t *testing.T) {
 		"library with a purpose":  func(d map[string]any) { ruleAt(d, 3)["purpose"] = "signature" },
 		"library with a key size": func(d map[string]any) { ruleAt(d, 3)["keyBits"] = map[string]any{"below": 10} },
 		"unknown exposure":        func(d map[string]any) { ruleAt(d, 0)["exposure"] = "safe" },
-		"unknown classical":       func(d map[string]any) { ruleAt(d, 0)["classical"] = "fine" },
+		"unknown classical":       func(d map[string]any) { ratingAt(d, 0, 0)["classical"] = "fine" },
+		"old classical field":     func(d map[string]any) { ruleAt(d, 0)["classical"] = "deprecated" },
+		"old citations field":     func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{nist} },
 		"empty band":              func(d map[string]any) { ruleAt(d, 0)["keyBits"] = map[string]any{} },
 		"inverted band":           func(d map[string]any) { ruleAt(d, 0)["keyBits"] = map[string]any{"atLeast": 10, "below": 10} },
 		"band too large":          func(d map[string]any) { ruleAt(d, 0)["keyBits"] = map[string]any{"below": 70000} },
@@ -169,14 +209,7 @@ func TestLoadRefuses(t *testing.T) {
 		"too many reasons": func(d map[string]any) {
 			ruleAt(d, 0)["reasonCodes"] = []any{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
 		},
-		"unknown missing fact":       func(d map[string]any) { ruleAt(d, 0)["missingFacts"] = []any{"weather"} },
-		"no citation":                func(d map[string]any) { delete(ruleAt(d, 0), "citations") },
-		"citation from another host": func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{"https://example.com/pubs/ir/8547"} },
-		"citation by http":           func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{"http://csrc.nist.gov/pubs/ir/8547/ipd"} },
-		"citation host lookalike":    func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{"https://csrc.nist.gov.example/pubs/x"} },
-		"citation with a query":      func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{nist + "?x=1"} },
-		"citation climbs out":        func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{"https://csrc.nist.gov/pubs/../x"} },
-		"repeated citation":          func(d map[string]any) { ruleAt(d, 0)["citations"] = []any{nist, nist} },
+		"unknown missing fact": func(d map[string]any) { ruleAt(d, 0)["missingFacts"] = []any{"weather"} },
 		"overlapping bands": func(d map[string]any) {
 			ruleAt(d, 1)["keyBits"] = map[string]any{"atLeast": 1024}
 		},
@@ -214,6 +247,14 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
+func ratingAt(d map[string]any, rule, i int) map[string]any {
+	return ruleAt(d, rule)["ratings"].([]any)[i].(map[string]any)
+}
+
+func sourceAt(d map[string]any, i int) map[string]any {
+	return d["sources"].([]any)[i].(map[string]any)
+}
+
 func alias(kind, name, canonical string) map[string]any {
 	return map[string]any{"kind": kind, "name": name, "canonical": canonical}
 }
@@ -221,13 +262,13 @@ func alias(kind, name, canonical string) map[string]any {
 func TestLoadRefusesUnstrictJSON(t *testing.T) {
 	good := encode(t, fixture())
 	cases := map[string][]byte{
-		"duplicate key": bytes.Replace(good, []byte(`{"aliases"`), []byte(`{"schemaVersion":2,"aliases"`), 1),
+		"duplicate key": bytes.Replace(good, []byte(`{"aliases"`), []byte(`{"schemaVersion":3,"aliases"`), 1),
 		"trailing data": append(slices.Clone(good), []byte(`{}`)...),
 		"not an object": []byte(`[]`),
 		"empty":         nil,
 		"too deep":      []byte(strings.Repeat("[", 40) + strings.Repeat("]", 40)),
 		"too large":     append(slices.Clone(good), bytes.Repeat([]byte(" "), MaxBytes)...),
-		"wrong type":    bytes.Replace(good, []byte(`"schemaVersion":2`), []byte(`"schemaVersion":"2"`), 1),
+		"wrong type":    bytes.Replace(good, []byte(`"schemaVersion":3`), []byte(`"schemaVersion":"3"`), 1),
 		"invalid UTF-8": bytes.Replace(good, []byte("rsaEncryption"), []byte("rsa\xffEncryption"), 1),
 		"null rules":    bytes.Replace(good, []byte(`"rules":[`), []byte(`"rules":null,"x":[`), 1),
 	}
@@ -341,6 +382,7 @@ func TestLoadAcceptsTheLimits(t *testing.T) {
 			}
 			d["rules"] = list
 			d["aliases"] = []any{}
+			d["sources"] = d["sources"].([]any)[:1]
 		},
 		"most aliases": func(d map[string]any) {
 			list := make([]any, MaxAliases)

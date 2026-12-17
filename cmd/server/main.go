@@ -172,7 +172,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 			return usageError("serve requires issuer, TLS and client CA files")
 		}
 	}
-	if _, err := loadRules(); err != nil {
+	rules, err := loadRules()
+	if err != nil {
 		return fmt.Errorf("the built-in assessment rules cannot be used: %w", err)
 	}
 	chainPEM, err := os.ReadFile(*c.IssuerChain)
@@ -234,6 +235,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	defer pool.Close()
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	store := inventory.New(pool, issuer, nil)
+	store.UseRules(rules)
 	limits := httpapi.DefaultLimits(nil)
 	operators := operatorStore{Store: store, pool: pool, now: time.Now, certs: []namedCertificate{
 		{"collector issuer", issuer.Certificate()}, {"TLS certificate", serverCert.Leaf}}}

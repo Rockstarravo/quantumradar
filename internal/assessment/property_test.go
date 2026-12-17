@@ -65,7 +65,7 @@ func samples(t *testing.T, n int) []sample {
 
 func mustAssess(t *testing.T, res knowledge.Result, c assessment.HostContext) assessment.Assessment {
 	t.Helper()
-	a, err := assessment.Assess(res, assessment.PolicyV1(), c)
+	a, err := assessment.Assess(res, assessment.PolicyV2(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

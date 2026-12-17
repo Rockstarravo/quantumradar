@@ -29,6 +29,26 @@ func Compare(x Expect, a assessment.Assessment) []string {
 	field("advice", adviceSet(x.Advice), recommendationSet(a.Recommendations))
 	field("missingFacts", set(x.MissingFacts), set(a.MissingFacts))
 	field("assumedFacts", set(x.AssumedFacts), set(a.AssumedFacts))
+	headline := a.HeadlineAuthority
+	if headline == "" {
+		headline = NoHeadline
+	}
+	field("headline", x.Headline, headline)
+	want := make([]string, len(x.Ratings))
+	for i, r := range x.Ratings {
+		want[i] = r.Authority + ":" + r.Classical
+	}
+	got := make([]string, len(a.Ratings))
+	for i, r := range a.Ratings {
+		got[i] = r.Authority + ":" + string(r.Classical)
+	}
+	field("ratings", set(want), set(got))
+	for _, code := range x.ReasonsInclude {
+		if !slices.Contains(a.ReasonCodes, code) {
+			field("reasonsInclude", set(x.ReasonsInclude), set(a.ReasonCodes))
+			break
+		}
+	}
 	return diffs
 }
 

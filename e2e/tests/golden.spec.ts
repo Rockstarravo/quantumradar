@@ -44,6 +44,9 @@ type Expect = {
   advice: Advice[];
   missingFacts: string[];
   assumedFacts: string[];
+  headline: string;
+  ratings: { authority: string; classical: string }[];
+  reasonsInclude: string[];
 };
 type Case = {
   id: string;
@@ -53,8 +56,10 @@ type Case = {
   expect: Expect;
 };
 type Manifest = { contexts: Record<string, Record<string, unknown>>; cases: Case[] };
-type Assessment = Omit<Expect, "tier" | "advice" | "keyBits"> & {
+type Assessment = Omit<Expect, "tier" | "advice" | "keyBits" | "headline" | "reasonsInclude"> & {
   priority: string;
+  headlineAuthority: string;
+  reasonCodes: string[];
   keyBits?: number;
   recommendations: Advice[];
   contextRevision: number;
@@ -86,6 +91,10 @@ function differences(x: Expect, a: Assessment): string[] {
   field("advice", advice(x.advice), advice(a.recommendations ?? []));
   field("missingFacts", sorted(x.missingFacts), sorted(a.missingFacts));
   field("assumedFacts", sorted(x.assumedFacts), sorted(a.assumedFacts));
+  field("headline", x.headline, a.headlineAuthority || "none");
+  const ratings = (list: { authority: string; classical: string }[]) => sorted(list.map((r) => `${r.authority}:${r.classical}`));
+  field("ratings", ratings(x.ratings), ratings(a.ratings ?? []));
+  if (!x.reasonsInclude.every((code) => a.reasonCodes.includes(code))) field("reasonsInclude", sorted(x.reasonsInclude), sorted(a.reasonCodes));
   return out;
 }
 

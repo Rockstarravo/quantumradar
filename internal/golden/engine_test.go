@@ -35,7 +35,7 @@ func TestEngineGivesTheReviewedAnswers(t *testing.T) {
 	for _, c := range m.Cases {
 		t.Run(c.ID, func(t *testing.T) {
 			res := r.Lookup(c.LookupEvidence())
-			a, err := assessment.Assess(res, assessment.PolicyV1(), m.Contexts[c.Context].HostContext())
+			a, err := assessment.Assess(res, assessment.PolicyV2(), m.Contexts[c.Context].HostContext())
 			if err != nil {
 				t.Fatal(err)
 			}

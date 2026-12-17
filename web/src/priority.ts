@@ -61,6 +61,7 @@ export function exposureLabel(e: string): string {
 const classicals: Record<string, string> = {
   acceptable: "Acceptable today",
   deprecated: "Deprecated today",
+  disallowed: "Disallowed today",
   broken: "Broken today",
   unknown: "Not known",
 };
@@ -71,6 +72,9 @@ export function classicalLabel(c: string): string {
 
 const purposes: Record<string, string> = {
   signature: "signatures",
+  signature_generation: "signing",
+  signature_verification: "checking signatures",
+  decryption: "decryption only",
   key_transport: "key transport",
   key_establishment: "key exchange",
   key_exchange: "key exchange",
@@ -88,7 +92,7 @@ export function purposeLabel(p: string): string {
 
 // Reasons, from the ranking policy first, then from the rules.
 const reasons: Record<string, string> = {
-  weak_today: "Weak today: NIST already deprecates or disallows it, quantum computer or not.",
+  weak_today: "Weak today: a source already deprecates, disallows or rates it broken, quantum computer or not.",
   recorded_traffic_decryptable_later:
     "Its data must stay secret 5 years or more, so traffic recorded today could be decrypted once a quantum computer exists.",
   forgeable_on_critical_internet_host: "A quantum computer could forge its signatures, on a critical host the internet can reach.",
@@ -105,6 +109,7 @@ const reasons: Record<string, string> = {
   shor_factoring: "Shor's algorithm on a quantum computer breaks RSA.",
   shor_discrete_log: "Shor's algorithm on a quantum computer breaks discrete-logarithm and elliptic-curve keys.",
   transition_by_2035: "NIST plans to retire it by 2035 (IR 8547).",
+  deprecated_after_2030: "NIST deprecates it after 2030 and disallows it after 2035 (IR 8547).",
   weak_key_size: "The key is shorter than NIST allows today.",
   key_too_short: "Its key is too short to be safe today.",
   legacy_algorithm: "A legacy algorithm: MD5, SHA-1, DES, triple DES, RC2 or RC4.",
@@ -119,6 +124,11 @@ const reasons: Record<string, string> = {
   hash_no_transition: "No change is needed for this hash (IR 8547).",
   symmetric_no_transition: "No change is needed for this cipher at this strength (IR 8547).",
   not_covered_by_nist: "Not covered by NIST's publications.",
+  ietf_rfc_8439: "The IETF specifies it for its protocols (RFC 8439); NIST does not rate it.",
+  no_source_rates_it: "None of the sources used rates this algorithm.",
+  use_unknown: "How it is used is not known, and the sources rate it by use.",
+  direction_of_use_unknown: "Whether it signs or checks signatures is not known, and NIST rates the two differently.",
+  legacy_use_decryption_only: "Allowed only to decrypt existing data (legacy use).",
   nist_pqc_standard: "A NIST post-quantum standard.",
   hybrid_pq_key_exchange: "A hybrid key exchange that includes a NIST post-quantum algorithm.",
   hybrid_non_nist_pq: "A hybrid key exchange whose post-quantum half is not a NIST standard.",

@@ -27,15 +27,18 @@ type configurationRule struct {
 
 var configurationRules = map[string]map[string]configurationRule{
 	"nginx": {
-		"ssl_protocols": {"ssl_protocols", "TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
+		"ssl_protocols": {"ssl_protocols", "SSLv2 SSLv3 TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
 	},
 	"openssh": {
-		"ciphers":       {"Ciphers", "aes128-ctr aes192-ctr aes256-ctr aes128-gcm@openssh.com aes256-gcm@openssh.com chacha20-poly1305@openssh.com"},
-		"kexalgorithms": {"KexAlgorithms", "curve25519-sha256 ecdh-sha2-nistp256 ecdh-sha2-nistp384 diffie-hellman-group14-sha256 sntrup761x25519-sha512@openssh.com mlkem768x25519-sha256"},
+		"ciphers": {"Ciphers", "aes128-ctr aes192-ctr aes256-ctr aes128-gcm@openssh.com aes256-gcm@openssh.com chacha20-poly1305@openssh.com" +
+			" aes128-cbc aes192-cbc aes256-cbc 3des-cbc arcfour arcfour128 arcfour256"},
+		"kexalgorithms": {"KexAlgorithms", "curve25519-sha256 ecdh-sha2-nistp256 ecdh-sha2-nistp384 diffie-hellman-group14-sha256 sntrup761x25519-sha512@openssh.com mlkem768x25519-sha256" +
+			" diffie-hellman-group1-sha1 diffie-hellman-group14-sha1 diffie-hellman-group-exchange-sha1 diffie-hellman-group-exchange-sha256" +
+			" rsa1024-sha1 rsa2048-sha256 mlkem768nistp256-sha256 mlkem1024nistp384-sha384"},
 	},
 	"openssl": {
-		"minprotocol": {"MinProtocol", "TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
-		"maxprotocol": {"MaxProtocol", "TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
+		"minprotocol": {"MinProtocol", "SSLv2 SSLv3 TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
+		"maxprotocol": {"MaxProtocol", "SSLv2 SSLv3 TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"},
 	},
 }
 
