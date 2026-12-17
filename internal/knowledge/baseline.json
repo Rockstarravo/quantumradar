@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "releaseVersion": "2026.12.3",
+  "releaseVersion": "2026.12.4",
   "releasedAt": "2026-12-17T00:00:00Z",
   "sources": [
     {
@@ -218,6 +218,16 @@
       "status": "final",
       "category": "Informational",
       "checkedOn": "2026-12-17"
+    },
+    {
+      "id": "bsi-tr-02102-1",
+      "authority": "BSI",
+      "title": "Cryptographic Mechanisms: Recommendations and Key Lengths (TR-02102-1, Version 2026-01, January 23, 2026)",
+      "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile&v=15",
+      "status": "final",
+      "category": "Technical Guideline",
+      "checkedOn": "2026-12-16",
+      "note": "English translation; the German version takes precedence."
     }
   ],
   "keySizes": [
@@ -714,14 +724,24 @@
               "quote": "SP 800-56B Key Agreement and Key Transport schemes | len(n) < 2048 | Disallowed"
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          }
         }
       ]
     },
     {
-      "id": "rsa-2048-and-up",
+      "id": "rsa-2048-to-2999",
       "algorithm": "RSA",
       "keyBits": {
-        "atLeast": 2048
+        "atLeast": 2048,
+        "below": 3000
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -796,8 +816,402 @@
             "section": "Table 2, RSA",
             "quote": "Deprecated after 2030"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          }
         }
       ]
+    },
+    {
+      "id": "rsa-3000-and-up",
+      "algorithm": "RSA",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          }
+        }
+      ]
+    },
+    {
+      "id": "rsa-3000-and-up-signature",
+      "algorithm": "RSA",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 52",
+            "quote": "The length of the modulus n should be at least 3000 bits. … Signatures with RSA are expected to be recommended until 2035"
+          },
+          "until": {
+            "date": "2035-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 28, Sec. 2.1",
+            "quote": "Based on current knowledge, the use of classic signature mechanisms is therefore only recommended until the end of 2035."
+          }
+        }
+      ],
+      "purpose": "signature"
+    },
+    {
+      "id": "rsa-3000-and-up-encryption",
+      "algorithm": "RSA",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
+          }
+        }
+      ],
+      "purpose": "encryption"
+    },
+    {
+      "id": "rsa-3000-and-up-key-transport",
+      "algorithm": "RSA",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature",
+          "key_transport"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "source": [
+          "unknown"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_factoring",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_transport",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "ML-KEM"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, RSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
+          }
+        }
+      ],
+      "purpose": "key_transport"
     },
     {
       "id": "rsa-size-unknown",
@@ -874,6 +1288,18 @@
           "missingFacts": [
             "keyBits"
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 33",
+            "quote": "The length of the modulus n should be at least 3000 bit."
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
         }
       ]
     },
@@ -931,14 +1357,24 @@
               "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 53",
+            "quote": "The length of the prime number p should be at least 3000 bits."
+          }
         }
       ]
     },
     {
-      "id": "dsa-2048-and-up",
+      "id": "dsa-2048-to-2999",
       "algorithm": "DSA",
       "keyBits": {
-        "atLeast": 2048
+        "atLeast": 2048,
+        "below": 3000
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -980,6 +1416,80 @@
             "source": "nist-fips-186-5",
             "section": "Sec. 4",
             "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 53",
+            "quote": "The length of the prime number p should be at least 3000 bits."
+          }
+        }
+      ]
+    },
+    {
+      "id": "dsa-3000-and-up",
+      "algorithm": "DSA",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "dsa_signing_withdrawn",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "deprecated",
+          "basis": {
+            "source": "nist-fips-186-5",
+            "section": "Sec. 4",
+            "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 53",
+            "quote": "The length of the prime number p should be at least 3000 bits."
+          },
+          "until": {
+            "date": "2029-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 51, footnote",
+            "quote": "is in this Technical Guideline only recommended until 2029"
           }
         }
       ]
@@ -1027,6 +1537,18 @@
             "section": "Sec. 4",
             "quote": "This standard no longer approves the DSA for digital signature generation. However, the DSA may be used to verify signatures generated prior to the implementation date of this standard."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 53",
+            "quote": "The length of the prime number p should be at least 3000 bits."
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
         }
       ]
     },
@@ -1070,14 +1592,24 @@
             "section": "Sec. 5",
             "quote": "The use of finite field schemes that support a security strength less than 112 bits is disallowed"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 36",
+            "quote": "The length of p should be at least 3000 bits."
+          }
         }
       ]
     },
     {
-      "id": "dh-2048-and-up",
+      "id": "dh-2048-to-2999",
       "algorithm": "DH",
       "keyBits": {
-        "atLeast": 2048
+        "atLeast": 2048,
+        "below": 3000
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -1118,6 +1650,79 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Finite Field DH and MQV",
             "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 36",
+            "quote": "The length of p should be at least 3000 bits."
+          }
+        }
+      ]
+    },
+    {
+      "id": "dh-3000-and-up",
+      "algorithm": "DH",
+      "keyBits": {
+        "atLeast": 3000
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Finite Field DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 36",
+            "quote": "The length of p should be at least 3000 bits."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
           }
         }
       ]
@@ -1160,6 +1765,18 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Finite Field DH and MQV",
             "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 36",
+            "quote": "The length of p should be at least 3000 bits."
           },
           "missingFacts": [
             "keyBits"
@@ -1209,6 +1826,15 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Finite Field DH and MQV",
             "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 36",
+            "quote": "The length of p should be at least 3000 bits."
           }
         }
       ]
@@ -1656,14 +2282,24 @@
             "section": "Sec. 3",
             "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 54",
+            "quote": "It is recommended to choose q ≥ 2^250."
+          }
         }
       ]
     },
     {
-      "id": "ecdsa-224-and-up",
+      "id": "ecdsa-224-to-249",
       "algorithm": "ECDSA",
       "keyBits": {
-        "atLeast": 224
+        "atLeast": 224,
+        "below": 250
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -1710,6 +2346,85 @@
             "source": "nist-ir-8547",
             "section": "Table 2, ECDSA",
             "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 54",
+            "quote": "It is recommended to choose q ≥ 2^250."
+          }
+        }
+      ]
+    },
+    {
+      "id": "ecdsa-250-and-up",
+      "algorithm": "ECDSA",
+      "keyBits": {
+        "atLeast": 250
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "signature"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 54",
+            "quote": "It is recommended to choose q ≥ 2^250."
+          },
+          "until": {
+            "date": "2035-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 28, Sec. 2.1",
+            "quote": "Based on current knowledge, the use of classic signature mechanisms is therefore only recommended until the end of 2035."
           }
         }
       ]
@@ -1758,6 +2473,18 @@
             "source": "nist-ir-8547",
             "section": "Table 2, ECDSA",
             "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 54",
+            "quote": "It is recommended to choose q ≥ 2^250."
           },
           "missingFacts": [
             "keyBits"
@@ -1828,14 +2555,31 @@
             "section": "Sec. 3",
             "quote": "Private-key lengths providing less than 112 bits of security shall not be used to generate digital signatures."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 54",
+              "quote": "It is recommended to choose q ≥ 2^250."
+            }
+          ]
         }
       ]
     },
     {
-      "id": "ec-224-and-up",
+      "id": "ec-224-to-249",
       "algorithm": "EC",
       "keyBits": {
-        "atLeast": 224
+        "atLeast": 224,
+        "below": 250
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -1900,6 +2644,110 @@
             "section": "Table 2, ECDSA",
             "quote": "Deprecated after 2030"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 54",
+              "quote": "It is recommended to choose q ≥ 2^250."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ec-250-and-up",
+      "algorithm": "EC",
+      "keyBits": {
+        "atLeast": 250
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "certificate": [
+          "signature"
+        ],
+        "public_key": [
+          "authentication"
+        ],
+        "otherwise": [
+          "unknown"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "signature",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "authentication",
+          "algorithms": [
+            "ML-DSA",
+            "SLH-DSA"
+          ]
+        },
+        {
+          "code": "replace_with",
+          "purpose": "key_establishment",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.1",
+        "quote": "These algorithms are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 2, ECDSA",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 54",
+              "quote": "It is recommended to choose q ≥ 2^250."
+            }
+          ]
         }
       ]
     },
@@ -1968,6 +2816,25 @@
           "missingFacts": [
             "keyBits"
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 54",
+              "quote": "It is recommended to choose q ≥ 2^250."
+            }
+          ],
+          "missingFacts": [
+            "keyBits"
+          ]
         }
       ]
     },
@@ -2011,14 +2878,24 @@
             "section": "Sec. 5",
             "quote": "The use of elliptic curve schemes that support a security strength less than 112 bits is disallowed"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          }
         }
       ]
     },
     {
-      "id": "ecdh-224-and-up",
+      "id": "ecdh-224-to-249",
       "algorithm": "ECDH",
       "keyBits": {
-        "atLeast": 224
+        "atLeast": 224,
+        "below": 250
       },
       "exposure": "vulnerable",
       "defaultPurposes": {
@@ -2059,6 +2936,79 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Elliptic Curve DH and MQV",
             "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          }
+        }
+      ]
+    },
+    {
+      "id": "ecdh-250-and-up",
+      "algorithm": "ECDH",
+      "keyBits": {
+        "atLeast": 250
+      },
+      "exposure": "vulnerable",
+      "defaultPurposes": {
+        "otherwise": [
+          "key_establishment"
+        ]
+      },
+      "reasonCodes": [
+        "shor_discrete_log",
+        "transition_by_2035",
+        "deprecated_after_2030"
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "ML-KEM",
+            "ML-KEM-768+X25519"
+          ]
+        }
+      ],
+      "exposureBasis": {
+        "source": "nist-ir-8547",
+        "section": "Sec. 2.1.2",
+        "quote": "The key-establishment algorithms in both of these Special Publications are vulnerable to Shor’s Algorithm on a cryptanalytically relevant quantum computer."
+      },
+      "ratings": [
+        {
+          "authority": "NIST",
+          "classical": "acceptable",
+          "basis": {
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "≥ 112 bits of classical security strength"
+          },
+          "until": {
+            "date": "2030-12-31",
+            "source": "nist-ir-8547",
+            "section": "Table 4, Elliptic Curve DH and MQV",
+            "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
           }
         }
       ]
@@ -2101,6 +3051,18 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Elliptic Curve DH and MQV",
             "quote": "≥ 112 bits of classical security strength"
+          },
+          "missingFacts": [
+            "keyBits"
+          ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
           },
           "missingFacts": [
             "keyBits"
@@ -2151,6 +3113,21 @@
             "section": "Table 4, Elliptic Curve DH and MQV",
             "quote": "Deprecated after 2030"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
+          }
         }
       ]
     },
@@ -2197,6 +3174,21 @@
             "section": "Table 4, Elliptic Curve DH and MQV",
             "quote": "Deprecated after 2030"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
+          }
         }
       ]
     },
@@ -2242,6 +3234,21 @@
             "source": "nist-ir-8547",
             "section": "Table 4, Elliptic Curve DH and MQV",
             "quote": "Deprecated after 2030"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37",
+            "quote": "The length of q should be at least 250 bits."
+          },
+          "until": {
+            "date": "2031-12-31",
+            "source": "bsi-tr-02102-1",
+            "section": "p. 30, Sec. 2.3",
+            "quote": "the sole use of the mechanisms in this section is only recommended until the end of 2031."
           }
         }
       ]
@@ -2527,6 +3534,26 @@
               "quote": "This standard specifies three parameter sets for ML-KEM."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37, Sec. 2.4",
+            "quote": "It is recommended to use quantum-safe KEMs in a hybrid manner"
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 38, Table 2.7",
+              "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 … is considered cryptographically suitable for the long-term protection of confidential information"
+            }
+          ],
+          "missingFacts": [
+            "usage"
+          ],
+          "note": "The scanner cannot establish hybrid use or the ML-KEM parameter set."
         }
       ]
     },
@@ -2563,6 +3590,31 @@
               "quote": "The digital signature scheme approved in this standard is the Module-Lattice-Based Digital Signature Algorithm (ML-DSA), which is based on the Module Learning With Errors problem [4]."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 54, Sec. 5.3.4",
+            "quote": "This Technical Guideline recommends the use of a quantum-safe signature scheme only in combination with a classic signature scheme."
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 55, Table 5.7",
+              "quote": "ML-DSA-65"
+            },
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 55, Table 5.7",
+              "quote": "ML-DSA-87"
+            }
+          ],
+          "missingFacts": [
+            "usage"
+          ],
+          "note": "The scanner cannot establish hybrid use or the ML-DSA parameter set."
         }
       ]
     },
@@ -2592,6 +3644,19 @@
             "section": "Announcement, item 3",
             "quote": "This standard specifies several parameter sets for SLH-DSA that are approved for use."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 55, Table 5.6",
+            "quote": "all parameter sets corresponding to NIST Security Strength Categories 3 and 5"
+          },
+          "missingFacts": [
+            "usage"
+          ],
+          "note": "The scanner cannot establish the SLH-DSA parameter set."
         }
       ]
     },
@@ -2622,6 +3687,15 @@
             "quote": "This Special Publication approves the use of LMS and HSS with four different hash functions: SHA-256, SHA-256/192, SHAKE256/256, and SHAKE256/192 (see Section 2.3)."
           },
           "note": "SP 800-208 Sec. 1.1: \"Stateful HBS schemes are not suitable for general use because they require careful state management that is often difficult to assure, as summarized in Section 1.2 and described in detail in [8].\" The scanner cannot see how state is managed."
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 56, Table 5.8",
+            "quote": "LMS/HSS, all parameter sets"
+          }
         }
       ]
     },
@@ -2652,6 +3726,15 @@
             "quote": "This Special Publication approves the use of XMSS and XMSSMT with four different hash functions: SHA-256, SHA-256/192, SHAKE256/256, and SHAKE256/192 (see Section 2.3)."
           },
           "note": "SP 800-208 Sec. 1.1: \"Stateful HBS schemes are not suitable for general use because they require careful state management that is often difficult to assure, as summarized in Section 1.2 and described in detail in [8].\" The scanner cannot see how state is managed."
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 56, Table 5.8",
+            "quote": "XMSS/XMSS^MT, all parameter sets"
+          }
         }
       ]
     },
@@ -2708,6 +3791,22 @@
             "section": "Sec. 1",
             "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37, Sec. 2.4",
+            "quote": "It is recommended to use quantum-safe KEMs in a hybrid manner"
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 38, Table 2.7",
+              "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 … is considered cryptographically suitable for the long-term protection of confidential information"
+            }
+          ]
         }
       ]
     },
@@ -2764,6 +3863,22 @@
             "section": "Sec. 1",
             "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37, Sec. 2.4",
+            "quote": "It is recommended to use quantum-safe KEMs in a hybrid manner"
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 38, Table 2.7",
+              "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 … is considered cryptographically suitable for the long-term protection of confidential information"
+            }
+          ]
         }
       ]
     },
@@ -2820,6 +3935,22 @@
             "section": "Sec. 1",
             "quote": "… the PQ/T Hybrid key exchange method will always be at least as secure as the most secure key exchange scheme …"
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 37, Sec. 2.4",
+            "quote": "It is recommended to use quantum-safe KEMs in a hybrid manner"
+          },
+          "support": [
+            {
+              "source": "bsi-tr-02102-1",
+              "section": "p. 38, Table 2.7",
+              "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 … is considered cryptographically suitable for the long-term protection of confidential information"
+            }
+          ]
         }
       ]
     },
@@ -2895,6 +4026,15 @@
               "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 40, Table 3.1",
+            "quote": "AES-128, AES-192, AES-256"
+          }
         }
       ]
     },
@@ -2935,6 +4075,15 @@
               "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 40, Table 3.1",
+            "quote": "AES-128, AES-192, AES-256"
+          }
         }
       ]
     },
@@ -2984,6 +4133,15 @@
               "quote": "The AES algorithm is capable of using cryptographic keys of 128, 192, and 256 bits to encrypt and decrypt data in blocks of 128 bits."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 40, Table 3.1",
+            "quote": "AES-128, AES-192, AES-256"
+          }
         }
       ]
     },
@@ -3014,6 +4172,25 @@
             "section": "Sec. 4",
             "quote": "The ChaCha20 cipher is designed to provide 256-bit security."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 44, Sec. 3.2",
+            "quote": "At the moment, no dedicated stream ciphers are recommended, but AES in counter mode (AES-CTR) can be considered a stream cipher."
+          }
+        }
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "AES"
+          ],
+          "keyBits": 256
         }
       ]
     },
@@ -3044,6 +4221,25 @@
             "section": "Sec. 4",
             "quote": "The ChaCha20 cipher is designed to provide 256-bit security."
           }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 44, Sec. 3.2",
+            "quote": "At the moment, no dedicated stream ciphers are recommended, but AES in counter mode (AES-CTR) can be considered a stream cipher."
+          }
+        }
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "purpose": "encryption",
+          "algorithms": [
+            "AES"
+          ],
+          "keyBits": 256
         }
       ]
     },
@@ -3080,6 +4276,15 @@
               "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Table 4.1",
+            "quote": "SHA-256, SHA-512/256, SHA-384 and SHA-512"
+          }
         }
       ]
     },
@@ -3116,6 +4321,15 @@
               "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Table 4.1",
+            "quote": "SHA-256, SHA-512/256, SHA-384 and SHA-512"
+          }
         }
       ]
     },
@@ -3152,6 +4366,15 @@
               "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Table 4.1",
+            "quote": "SHA-256, SHA-512/256, SHA-384 and SHA-512"
+          }
         }
       ]
     },
@@ -3188,6 +4411,15 @@
               "quote": "This Standard specifies the Secure Hash Algorithm-3 (SHA-3) family of functions on binary data."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "acceptable",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Table 4.1",
+            "quote": "SHA3-256, SHA3-384, SHA3-512"
+          }
         }
       ]
     },
@@ -3454,6 +4686,15 @@
               "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "disallowed",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          }
         }
       ],
       "purpose": "signature_generation"
@@ -3496,6 +4737,15 @@
               "quote": "This Standard specifies secure hash algorithms, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "disallowed",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          }
         }
       ],
       "purpose": "signature_verification"
@@ -3542,6 +4792,15 @@
           "missingFacts": [
             "usage"
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "disallowed",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          }
         }
       ],
       "purpose": "signature"
@@ -3591,6 +4850,15 @@
             "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Legacy use after 2030"
           },
           "note": "A NIST draft (SP 800-131A Rev. 3) deprecates SHA-1 for these uses through 2030."
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          }
         }
       ],
       "purpose": "authentication"
@@ -3640,6 +4908,15 @@
             "quote": "SHA-1, SHA-224, SHA-512/224, and SHA3-224 | Deprecated through 2030, Legacy use after 2030"
           },
           "note": "A NIST draft (SP 800-131A Rev. 3) deprecates SHA-1 for these uses through 2030."
+        },
+        {
+          "authority": "BSI",
+          "classical": "disallowed",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          }
         }
       ],
       "purpose": "hashing"
@@ -3691,6 +4968,19 @@
           "missingFacts": [
             "usage"
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "unknown",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 47, Remark 4.2",
+            "quote": "SHA1 should therefore never be used as a secure cryptographic hash function. This does not rule out its use in other cryptographic applications, for example as part of an HMAC construction, but this should also be avoided."
+          },
+          "missingFacts": [
+            "usage"
+          ],
+          "note": "The scanner cannot distinguish HMAC from other SHA-1 uses."
         }
       ]
     },
@@ -3723,6 +5013,15 @@
             "source": "nist-fips-46-3",
             "section": "Publication status",
             "quote": "Withdrawn"
+          }
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 41",
+            "quote": "the present version of this Technical Guideline does not recommend any other block ciphers besides AES."
           }
         }
       ]
@@ -3764,6 +5063,15 @@
               "quote": "Two-key TDEA | Decryption | Legacy use"
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 41",
+            "quote": "the present version of this Technical Guideline does not recommend any other block ciphers besides AES."
+          }
         }
       ],
       "purpose": "decryption"
@@ -3805,6 +5113,15 @@
               "quote": "Two-key TDEA | Encryption | Disallowed"
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 41",
+            "quote": "the present version of this Technical Guideline does not recommend any other block ciphers besides AES."
+          }
         }
       ]
     },
@@ -3818,8 +5135,26 @@
         ]
       },
       "reasonCodes": [
-        "legacy_algorithm",
-        "no_source_rates_it"
+        "legacy_algorithm"
+      ],
+      "ratings": [
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 41",
+            "quote": "the present version of this Technical Guideline does not recommend any other block ciphers besides AES."
+          }
+        }
+      ],
+      "recommendations": [
+        {
+          "code": "replace_with",
+          "algorithms": [
+            "AES"
+          ]
+        }
       ]
     },
     {
@@ -3869,6 +5204,15 @@
               "quote": "TLS servers MUST NOT select an RC4 cipher suite when a TLS client sends such a cipher suite in the ClientHello message."
             }
           ]
+        },
+        {
+          "authority": "BSI",
+          "classical": "deprecated",
+          "basis": {
+            "source": "bsi-tr-02102-1",
+            "section": "p. 44, Sec. 3.2",
+            "quote": "At the moment, no dedicated stream ciphers are recommended, but AES in counter mode (AES-CTR) can be considered a stream cipher."
+          }
         }
       ]
     },
