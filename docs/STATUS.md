@@ -2059,3 +2059,22 @@ Owner's list of 2026-12-14, PR 4 of 4. Started after #67 merged. Tests, test dat
   2. **sntrup761x25519** is rated resistant, but NIST does not cover sntrup761. Flagged, not changed: the manifest follows the current rule.
   3. **nginx `ssl_protocols`** travels the wire with purpose `other`, because the wire has no protocol purpose. Flagged, not changed.
   4. **Advice format**: rules for a single use (DSA, ECDSA, EdDSA, DH, ECDH, X25519, X448) give advice with no purpose tag, meaning any use; the manifest writes it the same way. A format convention, not a change of substance.
+
+## Rules PR 1: ratings from four sources (NIST and IETF data)
+
+Owner's spec "rules from four sources" (2026-12-15) and the quote ruling of 2026-12-16. PR 1 of 3: engine, NIST and IETF data, storage, API, scanner fixes and golden answers. The console (PR 2) starts after this merges; BSI and UK NCSC data are PR 3.
+
+- **Engine**: ruleset schema 3. Each rule lists one rating per authority (NIST, IETF, BSI, UK NCSC, in that tie-break order), each resting on an exact quote from a named source, with optional support quotes, a dated note (`until`) and a free `note`. The headline is the strictest known rating; on a tie the earlier authority names it; unknown ratings name their missing facts and never set the headline. New classical value `disallowed`. The loader refuses: an unknown authority, a URL off the authority's hosts, a draft as a basis, a quote not in plain text, an unknown rating without missing facts, an unused source, and a deprecated, disallowed or broken headline without advice.
+- **Policy v2**: row 1 ranks disallowed High, like deprecated and broken. The version bump, with the new ruleset digest, ranks every finding again.
+- **Storage and API**: migration 0011 adds a headline sort column (4 broken to 0 unknown) and its index; `sort=rating` sorts by it. Findings return headline, ratings and the text of every quote they cite, joined from the ruleset the assessment used (none when that ruleset is no longer loaded).
+- **docs/RULE_SOURCES.md** is generated from the data (`go run ./internal/knowledge/rulesources`); a test fails when it is stale. CODEOWNERS names it and the baseline files.
+- **Scanner (S1, S2)**: the OpenSSH Ciphers and KexAlgorithms allowlists and the nginx and OpenSSL protocol allowlists now hold the legacy names the rules rate (arcfour, 3des-cbc, aes*-cbc, diffie-hellman-group1-sha1 and the other RFC 9142 names, the NIST-curve ML-KEM hybrids, SSLv2, SSLv3). Before, a server allowing them looked clean. Still an allowlist: an unknown name only marks the file partial. Tests written first and seen failing.
+- **Golden answers**: 108 cases (21 new). Every changed answer matches the spec's table; the PR lists each, old and new. Each case now also checks headline, every authority's rating and the reasons the spec requires.
+- **Decisions taken here, for the owner's review**:
+  1. A SHA-1 with no use seen (rule `sha-1-use-unknown`) has purpose "unknown", not an assumed "hashing": its NIST rating is "can't tell: needs usage", and assuming a use would contradict it.
+  2. DSA and X25519/X448 rest their quantum exposure on IR 8547's general Shor sentences (sec. 2.1.1, 2.1.2), which name neither directly.
+  3. ML-KEM with P-256 and P-384 are rules of their own (beside ML-KEM-768+X25519), so each carries its own IETF basis.
+  4. The gss-* key-exchange names are in the rules but the scanner does not read GSSAPIKexAlgorithms yet.
+  5. SHA-1 (hashing) and the SHA-224 family keep their "move to SHA-256 or SHA-3" advice while rated acceptable.
+  6. The hybrid key combiner is not checked; the owner may choose "unknown, needs key combiner".
+  7. RFC 9941 and RFC 10042 titles and quotes could not be fetched here (the network blocks rfc-editor.org); they are to be checked before merge.

@@ -110,7 +110,7 @@ func TestOldBasisIsRankedAgain(t *testing.T) {
 		t.Fatalf("ranked under an inactive basis: %v", err)
 	}
 	old := listAll(t, f, inventory.FindingQuery{Sort: inventory.SortRating})
-	if len(old) != 12 || old[0].Assessment == nil || old[0].Assessment.Ratings != nil {
+	if len(old) != 12 || old[0].Assessment == nil || len(old[0].Assessment.Ratings) != 0 {
 		t.Fatalf("old assessments: %d %+v", len(old), old[0].Assessment)
 	}
 	changed, err := f.store.RefreshAssessmentBasis(ctx, rules)

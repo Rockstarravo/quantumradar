@@ -84,7 +84,24 @@ type Expect struct {
 	Advice          []Advice `json:"advice"`
 	MissingFacts    []string `json:"missingFacts"`
 	AssumedFacts    []string `json:"assumedFacts"`
+	// Headline is the authority whose rating sets the headline, or
+	// "none" when no authority rates the case.
+	Headline string `json:"headline"`
+	// Ratings are every authority's own rating, compared as a set.
+	Ratings []RatingExpect `json:"ratings"`
+	// ReasonsInclude are reason codes the answer must give; it may give
+	// others.
+	ReasonsInclude []string `json:"reasonsInclude"`
 }
+
+// RatingExpect is one authority's expected rating.
+type RatingExpect struct {
+	Authority string `json:"authority"`
+	Classical string `json:"classical"`
+}
+
+// NoHeadline is Expect.Headline when no authority rates the case.
+const NoHeadline = "none"
 
 // Advice is one recommendation.
 type Advice struct {
@@ -104,8 +121,11 @@ var (
 	idPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,96}$`)
 	kinds        = []string{"certificate", "public_key", "package", "library", "config", "source", "manifest"}
-	purposes     = []string{"", "signature", "key_establishment", "encryption", "digest", "authentication", "other"}
-	tiers        = []string{"high", "medium", "low", "unknown"}
+	wirePurposes = []string{"", "signature", "key_establishment", "encryption", "digest", "authentication", "other"}
+	// enginePurposes are purposes the rules know but the wire does not
+	// carry: a case using one is engine-only.
+	enginePurposes = []string{"signature_generation", "signature_verification", "decryption"}
+	tiers          = []string{"high", "medium", "low", "unknown"}
 )
 
 // Parse decodes a manifest strictly and checks it: unknown fields, unique
@@ -143,14 +163,16 @@ func check(m Manifest, c Case) error {
 		return errors.New("why and sources are required")
 	case c.Rule != x.RuleID:
 		return errors.New("rule and expect.ruleId differ")
-	case !slices.Contains(kinds, e.Kind) || !slices.Contains(purposes, e.Purpose):
+	case !slices.Contains(kinds, e.Kind) || !slices.Contains(slices.Concat(wirePurposes, enginePurposes), e.Purpose):
 		return errors.New("evidence kind or purpose")
 	case (e.Algorithm == "") == (e.Library == ""):
 		return errors.New("evidence needs exactly one of algorithm and library")
 	case !slices.Contains(tiers, x.Tier) || x.Exposure == "" || x.Classical == "" || len(x.Purposes) == 0:
 		return errors.New("expect is incomplete")
-	case x.Advice == nil || x.MissingFacts == nil || x.AssumedFacts == nil:
-		return errors.New("expect lists advice, missingFacts and assumedFacts, even when empty")
+	case x.Advice == nil || x.MissingFacts == nil || x.AssumedFacts == nil || x.Ratings == nil || x.ReasonsInclude == nil:
+		return errors.New("expect lists advice, missingFacts, assumedFacts, ratings and reasonsInclude, even when empty")
+	case x.Headline == "":
+		return errors.New("expect names the headline authority, or none")
 	case c.Fixture != nil && (c.Fixture.File == "" || c.Fixture.Line < 1 || c.Context != FixtureContext):
 		return errors.New("a fixture needs a file, a line and the fixture context")
 	}
@@ -158,7 +180,7 @@ func check(m Manifest, c Case) error {
 		return errors.New("unknown context")
 	}
 	// A case either travels the wire or says why it cannot.
-	wire := e.Algorithm == "" || tokenPattern.MatchString(e.Algorithm)
+	wire := (e.Algorithm == "" || tokenPattern.MatchString(e.Algorithm)) && slices.Contains(wirePurposes, e.Purpose)
 	if wire == (c.EngineOnly != "") {
 		return errors.New("engineOnly must be set exactly when the evidence cannot travel the wire")
 	}

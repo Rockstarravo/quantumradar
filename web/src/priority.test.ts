@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Assessment } from "./api";
 import {
@@ -25,7 +27,25 @@ describe("priority words", () => {
     }
     expect(priorityLabel("pending")).toBe("Not ranked yet");
     expect(classicalLabel("broken")).toBe("Broken today");
+    expect(classicalLabel("disallowed")).toBe("Disallowed today");
     expect(exposureLabel("not_applicable")).toBe("Quantum exposure does not apply to this observation");
+  });
+
+  // Every word the shipped rules can send has its own text, so a finding
+  // never shows a raw code.
+  it("has text for every reason and use the rules give", () => {
+    type Rule = { reasonCodes?: string[]; purpose?: string; defaultPurposes?: Record<string, string[]> };
+    const rules = (JSON.parse(readFileSync(resolve(process.cwd(), "../internal/knowledge/baseline.json"), "utf8")) as { rules: Rule[] }).rules;
+    const raw: string[] = [];
+    for (const r of rules) {
+      raw.push(...(r.reasonCodes ?? []).filter((code) => reasonText(code) === code));
+      raw.push(...[r.purpose ?? "hashing", ...Object.values(r.defaultPurposes ?? {}).flat()].filter((p) => purposeLabel(p).includes("_")));
+    }
+    expect(raw).toEqual([]);
+    expect(purposeLabel("signature_generation")).toBe("signing");
+    expect(purposeLabel("signature_verification")).toBe("checking signatures");
+    expect(purposeLabel("decryption")).toBe("decryption only");
+    expect(reasonText("deprecated_after_2030")).toBe("NIST deprecates it after 2030 and disallows it after 2035 (IR 8547).");
   });
 
   it("writes deadlines as calendar dates, whatever the time zone", () => {

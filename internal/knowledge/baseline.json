@@ -3650,7 +3650,7 @@
       "exposure": "not_applicable",
       "defaultPurposes": {
         "otherwise": [
-          "hashing"
+          "unknown"
         ]
       },
       "reasonCodes": [
