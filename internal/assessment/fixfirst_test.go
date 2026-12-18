@@ -81,7 +81,7 @@ func TestTLSVersionAloneIsNotCalledSafe(t *testing.T) {
 // host can be designated yet, so none is shown; NIST's dates remain, and
 // deadlines never change the tier.
 func TestNoFederalDatesWithoutDesignation(t *testing.T) {
-	a := assess(t, evidence("certificate", "RSA", 2048, ""), ctx(yrs(10), assessment.ReachInternet, assessment.CriticalityHigh))
+	a := assess(t, evidence("certificate", "RSA", 3072, ""), ctx(yrs(10), assessment.ReachInternet, assessment.CriticalityHigh))
 	for _, d := range a.Deadlines {
 		if d.Code == "us_federal_move_by" {
 			t.Errorf("federal date shown: %+v", d)

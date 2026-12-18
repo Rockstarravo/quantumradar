@@ -56,7 +56,7 @@ func assess(t *testing.T, e knowledge.Evidence, c assessment.HostContext) assess
 
 // The owner's acceptance cases, against the embedded rules.
 func TestAcceptance(t *testing.T) {
-	rsaCert := evidence("certificate", "RSA", 2048, "")
+	rsaCert := evidence("certificate", "RSA", 3072, "")
 	for _, tc := range []struct {
 		name    string
 		e       knowledge.Evidence
@@ -65,11 +65,11 @@ func TestAcceptance(t *testing.T) {
 		assumed []string
 		reason  string
 	}{
-		{"RSA-2048 certificate, host with no context", rsaCert, assessment.HostContext{},
+		{"RSA-3072 certificate, host with no context", rsaCert, assessment.HostContext{},
 			assessment.TierMedium, []string{"confidentialityYears", "exposure", "purpose"}, assessment.ReasonVulnerableShortLived},
-		{"RSA-2048 certificate, 5 years", rsaCert, ctx(yrs(5), "", ""),
+		{"RSA-3072 certificate, 5 years", rsaCert, ctx(yrs(5), "", ""),
 			assessment.TierHigh, []string{"purpose"}, assessment.ReasonDecryptableLater},
-		{"RSA-2048 certificate, 4 years", rsaCert, ctx(yrs(4), "", ""),
+		{"RSA-3072 certificate, 4 years", rsaCert, ctx(yrs(4), "", ""),
 			assessment.TierMedium, []string{"exposure", "purpose"}, assessment.ReasonVulnerableShortLived},
 		{"RSA-1024 on a host with no context", evidence("certificate", "RSA", 1024, ""), assessment.HostContext{},
 			assessment.TierHigh, []string{}, assessment.ReasonWeakToday},
@@ -112,8 +112,8 @@ func TestAcceptance(t *testing.T) {
 // from.
 func TestAssessmentRecordsItsSources(t *testing.T) {
 	r := rules(t)
-	a := assess(t, evidence("certificate", "RSA", 2048, ""), assessment.HostContext{Revision: 7})
-	if a.RuleID != "rsa-2048-and-up" || a.RulesetVersion != r.ReleaseVersion() || a.RulesetDigest != r.Digest() ||
+	a := assess(t, evidence("certificate", "RSA", 3072, ""), assessment.HostContext{Revision: 7})
+	if a.RuleID != "rsa-3000-and-up" || a.RulesetVersion != r.ReleaseVersion() || a.RulesetDigest != r.Digest() ||
 		a.PolicyVersion != "2" || a.ContextRevision != 7 {
 		t.Errorf("sources: %+v", a)
 	}
@@ -334,7 +334,8 @@ func TestDeadlines(t *testing.T) {
 		e    knowledge.Evidence
 		want []d
 	}{
-		{"RSA-2048 certificate signs and carries keys", evidence("certificate", "RSA", 2048, ""), nist},
+		{"RSA-2048 already deprecated by BSI", evidence("certificate", "RSA", 2048, ""), []d{}},
+		{"RSA-3072 certificate signs and carries keys", evidence("certificate", "RSA", 3072, ""), nist},
 		{"X25519 exchanges keys", evidence("source", "X25519", 0, ""), nist},
 		{"Ed25519 signs", evidence("source", "Ed25519", 0, ""), nist},
 		{"RSA in source, purpose unknown", evidence("source", "RSA", 3072, ""), nist},

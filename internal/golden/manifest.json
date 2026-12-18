@@ -38,7 +38,8 @@
         "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -82,6 +83,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -89,14 +94,15 @@
     },
     {
       "id": "rsa-2048-certificate",
-      "rule": "rsa-2048-and-up",
-      "why": "RSA 2048 is acceptable today but quantum-vulnerable; key transport for data secret 10 years is High (Policy v2 row 2), resting on the assumed purpose.",
+      "rule": "rsa-2048-to-2999",
+      "why": "The modulus is below the BSI 3000-bit minimum. Policy v2 row 1 sets High regardless of context.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -105,9 +111,9 @@
         "keyBits": 2048
       },
       "expect": {
-        "ruleId": "rsa-2048-and-up",
+        "ruleId": "rsa-2048-to-2999",
         "exposure": "vulnerable",
-        "classical": "acceptable",
+        "classical": "deprecated",
         "tier": "high",
         "purposes": [
           "signature",
@@ -134,14 +140,16 @@
           }
         ],
         "missingFacts": [],
-        "assumedFacts": [
-          "purpose"
-        ],
-        "headline": "NIST",
+        "assumedFacts": [],
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -151,12 +159,13 @@
     },
     {
       "id": "rsa-2048-certificate-internet-critical",
-      "rule": "rsa-2048-and-up",
-      "why": "A forgeable signature on a critical internet host is High (row 3); key transport for 2-year secrets would be Medium, so the signature sets the tier.",
+      "rule": "rsa-2048-to-2999",
+      "why": "The modulus is below the BSI 3000-bit minimum. Policy v2 row 1 sets High regardless of context.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internet-critical",
       "evidence": {
@@ -165,9 +174,9 @@
         "keyBits": 2048
       },
       "expect": {
-        "ruleId": "rsa-2048-and-up",
+        "ruleId": "rsa-2048-to-2999",
         "exposure": "vulnerable",
-        "classical": "acceptable",
+        "classical": "deprecated",
         "tier": "high",
         "purposes": [
           "signature",
@@ -194,14 +203,16 @@
           }
         ],
         "missingFacts": [],
-        "assumedFacts": [
-          "purpose"
-        ],
-        "headline": "NIST",
+        "assumedFacts": [],
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -211,13 +222,14 @@
     },
     {
       "id": "rsa-3072-public-key-undescribed",
-      "rule": "rsa-2048-and-up",
+      "rule": "rsa-3000-and-up",
       "why": "An SSH-style public key authenticates; on an undescribed host (assumed internet, criticality unknown) a vulnerable signature is Medium and criticality is missing (row 4).",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed"
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "BSI TR-02102-1 (2026-01), pp.33, 52"
       ],
       "context": "undescribed",
       "evidence": {
@@ -226,7 +238,7 @@
         "keyBits": 3072
       },
       "expect": {
-        "ruleId": "rsa-2048-and-up",
+        "ruleId": "rsa-3000-and-up",
         "exposure": "vulnerable",
         "classical": "acceptable",
         "tier": "medium",
@@ -258,6 +270,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -273,7 +289,8 @@
         "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -314,6 +331,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -326,7 +347,8 @@
       "sources": [
         "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -363,6 +385,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -376,7 +402,8 @@
         "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -418,6 +445,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -429,7 +460,8 @@
       "why": "Generating a key shows no purpose: the purpose stays unknown and is named missing; Medium (row 6) with every replacement listed.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -495,6 +527,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -508,7 +544,8 @@
         "NIST SP 800-56B Rev. 2: RSA establishes keys only by key transport",
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -545,6 +582,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -559,7 +600,8 @@
         "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.53"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -594,6 +636,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -601,13 +647,14 @@
     },
     {
       "id": "dsa-3072-certificate",
-      "rule": "dsa-2048-and-up",
+      "rule": "dsa-3000-and-up",
       "why": "DSA is deprecated at every size (FIPS 186-5): High.",
       "sources": [
         "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.51, 53"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -616,7 +663,7 @@
         "keyBits": 3072
       },
       "expect": {
-        "ruleId": "dsa-2048-and-up",
+        "ruleId": "dsa-3000-and-up",
         "exposure": "vulnerable",
         "classical": "deprecated",
         "tier": "high",
@@ -642,6 +689,10 @@
           {
             "authority": "NIST",
             "classical": "deprecated"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -657,7 +708,8 @@
         "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.53"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -684,13 +736,19 @@
             ]
           }
         ],
-        "missingFacts": [],
+        "missingFacts": [
+          "keyBits"
+        ],
         "assumedFacts": [],
         "headline": "NIST",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "deprecated"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -705,7 +763,8 @@
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.36"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -740,6 +799,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -747,13 +810,14 @@
     },
     {
       "id": "dh-2048-config",
-      "rule": "dh-2048-and-up",
-      "why": "DH 2048 is quantum-vulnerable key establishment; secrets of 10 years make it High, resting on the assumed purpose.",
+      "rule": "dh-2048-to-2999",
+      "why": "BSI requires at least 3000 bits for p. Policy v2 row 1 sets High even for short-lived data.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.36"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -762,9 +826,9 @@
         "keyBits": 2048
       },
       "expect": {
-        "ruleId": "dh-2048-and-up",
+        "ruleId": "dh-2048-to-2999",
         "exposure": "vulnerable",
-        "classical": "acceptable",
+        "classical": "deprecated",
         "tier": "high",
         "purposes": [
           "key_establishment"
@@ -782,14 +846,16 @@
           }
         ],
         "missingFacts": [],
-        "assumedFacts": [
-          "purpose"
-        ],
-        "headline": "NIST",
+        "assumedFacts": [],
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -805,7 +871,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.36"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -843,6 +910,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -851,12 +922,13 @@
     {
       "id": "dh-group14-ssh-4-years",
       "rule": "dh-modp-2048",
-      "why": "SSH's diffie-hellman-group14-sha256 is 2048-bit MODP DH; for 4-year secrets it is Medium (row 5).",
+      "why": "BSI requires at least 3000 bits for p. Policy v2 row 1 sets High even for short-lived data.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.36"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -867,8 +939,8 @@
       "expect": {
         "ruleId": "dh-modp-2048",
         "exposure": "vulnerable",
-        "classical": "acceptable",
-        "tier": "medium",
+        "classical": "deprecated",
+        "tier": "high",
         "purposes": [
           "key_establishment"
         ],
@@ -886,11 +958,15 @@
         ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "NIST",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -906,7 +982,8 @@
         "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.54"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -941,6 +1018,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -948,12 +1029,13 @@
     },
     {
       "id": "ecdsa-256-certificate",
-      "rule": "ecdsa-224-and-up",
+      "rule": "ecdsa-250-and-up",
       "why": "ECDSA P-256 signs; on an internal host a vulnerable signature is Medium.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.28, 54"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -962,7 +1044,7 @@
         "keyBits": 256
       },
       "expect": {
-        "ruleId": "ecdsa-224-and-up",
+        "ruleId": "ecdsa-250-and-up",
         "exposure": "vulnerable",
         "classical": "acceptable",
         "tier": "medium",
@@ -990,6 +1072,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -1004,7 +1090,8 @@
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.54"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1041,6 +1128,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1054,7 +1145,8 @@
         "NIST SP 800-131A Rev. 2: under 112 bits of security (RSA, DSA, DH under 2048 bits; EC under 224 bits) shall not be used",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.37, 54"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1090,6 +1182,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -1097,13 +1193,14 @@
     },
     {
       "id": "ec-256-certificate-undescribed",
-      "rule": "ec-224-and-up",
+      "rule": "ec-250-and-up",
       "why": "An EC certificate key signs; on an undescribed host (assumed internet, criticality unknown) it is Medium and criticality is missing.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed"
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "BSI TR-02102-1 (2026-01), pp.37, 54"
       ],
       "context": "undescribed",
       "evidence": {
@@ -1112,7 +1209,7 @@
         "keyBits": 256
       },
       "expect": {
-        "ruleId": "ec-224-and-up",
+        "ruleId": "ec-250-and-up",
         "exposure": "vulnerable",
         "classical": "acceptable",
         "tier": "medium",
@@ -1144,6 +1241,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -1160,7 +1261,8 @@
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.37, 54"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1216,6 +1318,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1230,7 +1336,8 @@
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.37"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1265,6 +1372,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -1272,13 +1383,14 @@
     },
     {
       "id": "ecdh-256-config-4-years",
-      "rule": "ecdh-224-and-up",
+      "rule": "ecdh-250-and-up",
       "why": "ECDH 256 for 4-year secrets: Medium (row 5), resting on the assumed purpose.",
       "sources": [
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 37"
       ],
       "context": "internal-4y",
       "evidence": {
@@ -1287,7 +1399,7 @@
         "keyBits": 256
       },
       "expect": {
-        "ruleId": "ecdh-224-and-up",
+        "ruleId": "ecdh-250-and-up",
         "exposure": "vulnerable",
         "classical": "acceptable",
         "tier": "medium",
@@ -1315,6 +1427,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -1330,7 +1446,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), p.37"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1368,6 +1485,10 @@
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1381,7 +1502,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 37"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1420,6 +1542,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -1436,7 +1562,8 @@
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
         "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 37"
       ],
       "context": "undescribed",
       "evidence": {
@@ -1473,6 +1600,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": [
@@ -1488,7 +1619,8 @@
         "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided"
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 37"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1522,6 +1654,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
             "classical": "acceptable"
           }
         ],
@@ -1793,7 +1929,8 @@
       "why": "ML-KEM is the NIST post-quantum KEM: resistant, Low, no advice.",
       "sources": [
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.37–38"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1813,13 +1950,19 @@
         "keyBits": null,
         "keyBitsFromName": false,
         "advice": [],
-        "missingFacts": [],
+        "missingFacts": [
+          "usage"
+        ],
         "assumedFacts": [],
         "headline": "NIST",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1831,7 +1974,8 @@
       "why": "ML-DSA is the NIST post-quantum signature: resistant, Low.",
       "sources": [
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.54–55"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1850,13 +1994,19 @@
         "keyBits": null,
         "keyBitsFromName": false,
         "advice": [],
-        "missingFacts": [],
+        "missingFacts": [
+          "usage"
+        ],
         "assumedFacts": [],
         "headline": "NIST",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1868,7 +2018,8 @@
       "why": "SLH-DSA (FIPS 205) is resistant: Low.",
       "sources": [
         "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.54–55"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1887,13 +2038,19 @@
         "keyBits": null,
         "keyBitsFromName": false,
         "advice": [],
-        "missingFacts": [],
+        "missingFacts": [
+          "usage"
+        ],
         "assumedFacts": [],
         "headline": "NIST",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "unknown"
           }
         ],
         "reasonsInclude": []
@@ -1905,7 +2062,8 @@
       "why": "HSS is the multi-tree form of LMS (SP 800-208): resistant, Low.",
       "sources": [
         "NIST SP 800-208: LMS and XMSS are approved stateful hash-based signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.56"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1931,6 +2089,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -1942,7 +2104,8 @@
       "why": "XMSS (SP 800-208) is resistant: Low.",
       "sources": [
         "NIST SP 800-208: LMS and XMSS are approved stateful hash-based signatures",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.56"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -1968,6 +2131,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -1982,7 +2149,8 @@
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "RFC 10042 (Informational): hybrid ML-KEM key exchange in SSH",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.37–38"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2016,6 +2184,10 @@
           },
           {
             "authority": "IETF",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
             "classical": "acceptable"
           }
         ],
@@ -2069,7 +2241,8 @@
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's ruling (2026-12-16): the 'prefer AES-256' advice is dropped, as no quoted source gives it",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2100,6 +2273,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2113,7 +2290,8 @@
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's ruling (2026-12-16): the 'prefer AES-256' advice is dropped, as no quoted source gives it",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2140,6 +2318,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2153,7 +2335,8 @@
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's ruling (2026-12-16): the 'prefer AES-256' advice is dropped, as no quoted source gives it",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2181,6 +2364,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2193,7 +2380,8 @@
       "sources": [
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2224,6 +2412,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2237,7 +2429,8 @@
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's ruling (2026-12-16): the 'prefer AES-256' advice is dropped, as no quoted source gives it",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2264,6 +2457,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2277,7 +2474,8 @@
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's ruling (2026-12-16): the 'prefer AES-256' advice is dropped, as no quoted source gives it",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2304,6 +2502,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2316,7 +2518,8 @@
       "sources": [
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2343,6 +2546,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2355,7 +2562,8 @@
       "sources": [
         "NIST FIPS 197: AES has exactly three key sizes, 128, 192 and 256 bits",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.40"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2387,6 +2595,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
             "classical": "acceptable"
           }
         ],
@@ -2468,12 +2680,13 @@
     {
       "id": "chacha20-poly1305-ssh",
       "rule": "chacha20-poly1305",
-      "why": "ChaCha20-Poly1305: IETF acceptable (RFC 8439); resistant on IR 8547's symmetric statement; NIST gives no rating (I5). Low.",
+      "why": "BSI recommends no dedicated stream cipher. Its rating overrides IETF acceptable and gives High.",
       "sources": [
         "RFC 8439: ChaCha20 and Poly1305 for IETF protocols",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.44"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2484,22 +2697,35 @@
       "expect": {
         "ruleId": "chacha20-poly1305",
         "exposure": "resistant",
-        "classical": "acceptable",
-        "tier": "low",
+        "classical": "deprecated",
+        "tier": "high",
         "purposes": [
           "encryption"
         ],
         "purposesAssumed": false,
         "keyBits": null,
         "keyBitsFromName": false,
-        "advice": [],
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ],
+            "purpose": "encryption",
+            "keyBits": 256
+          }
+        ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "IETF",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "IETF",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -2510,12 +2736,13 @@
     {
       "id": "chacha20-source",
       "rule": "chacha20",
-      "why": "ChaCha20: IETF acceptable (RFC 8439); NIST gives no rating (I5). Low.",
+      "why": "BSI recommends no dedicated stream cipher. Its rating overrides IETF acceptable and gives High.",
       "sources": [
         "RFC 8439: ChaCha20 and Poly1305 for IETF protocols",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.44"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2526,22 +2753,35 @@
       "expect": {
         "ruleId": "chacha20",
         "exposure": "resistant",
-        "classical": "acceptable",
-        "tier": "low",
+        "classical": "deprecated",
+        "tier": "high",
         "purposes": [
           "encryption"
         ],
         "purposesAssumed": false,
         "keyBits": null,
         "keyBitsFromName": false,
-        "advice": [],
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ],
+            "purpose": "encryption",
+            "keyBits": 256
+          }
+        ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "IETF",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "IETF",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -2556,7 +2796,8 @@
       "sources": [
         "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
         "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2583,6 +2824,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2594,7 +2839,8 @@
       "why": "SHA-384 with no purpose seen: a hash hashes, so hashing is assumed; Low.",
       "sources": [
         "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2620,6 +2866,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2631,7 +2881,8 @@
       "why": "SHA-512: Low.",
       "sources": [
         "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2658,6 +2909,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -2669,7 +2924,8 @@
       "why": "SHA3-256: Low.",
       "sources": [
         "NIST FIPS 180-4 and FIPS 202: SHA-2 and SHA-3",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2695,6 +2951,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
             "classical": "acceptable"
           }
         ],
@@ -2900,11 +3160,12 @@
     {
       "id": "sha1-sum-source",
       "rule": "sha-1",
-      "why": "SHA-1 for a non-signature use (hashing) is acceptable to NIST (N3): Low. The replace advice stays. PR 3 adds the UK NCSC rating.",
+      "why": "BSI rules out SHA-1 as a secure hash. This use is outside the HMAC exception and ranks High.",
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2919,8 +3180,8 @@
       "expect": {
         "ruleId": "sha-1",
         "exposure": "not_applicable",
-        "classical": "acceptable",
-        "tier": "low",
+        "classical": "disallowed",
+        "tier": "high",
         "purposes": [
           "hashing"
         ],
@@ -2938,11 +3199,15 @@
         ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "NIST",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -2955,7 +3220,8 @@
       "sources": [
         "NIST FIPS 46-3 (DES): withdrawn",
         "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.41"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2989,6 +3255,10 @@
           {
             "authority": "NIST",
             "classical": "broken"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -3001,7 +3271,8 @@
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 1: three-key TDEA encryption disallowed after 2023, decryption legacy use",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.41"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3035,6 +3306,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -3043,10 +3318,11 @@
     {
       "id": "rc2-source",
       "rule": "rc2",
-      "why": "No NIST or IETF text rates RC2: no rating, Unknown, no advice (spec RC2). PR 3 adds BSI's rating.",
+      "why": "BSI recommends only AES among block ciphers. RC2 is deprecated and ranks High.",
       "sources": [
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.41"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3057,21 +3333,33 @@
       "expect": {
         "ruleId": "rc2",
         "exposure": "not_applicable",
-        "classical": "unknown",
-        "tier": "unknown",
+        "classical": "deprecated",
+        "tier": "high",
         "purposes": [
           "encryption"
         ],
         "purposesAssumed": false,
         "keyBits": null,
         "keyBitsFromName": false,
-        "advice": [],
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "AES"
+            ]
+          }
+        ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "none",
-        "ratings": [],
+        "headline": "BSI",
+        "ratings": [
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
         "reasonsInclude": [
-          "no_source_rates_it"
+          "legacy_algorithm"
         ]
       }
     },
@@ -3082,7 +3370,8 @@
       "sources": [
         "RFC 7465 and RFC 8758: RC4 MUST NOT be used (TLS, SSH)",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.44"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3116,6 +3405,10 @@
           {
             "authority": "IETF",
             "classical": "broken"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -3502,7 +3795,8 @@
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3538,6 +3832,10 @@
           {
             "authority": "NIST",
             "classical": "disallowed"
+          },
+          {
+            "authority": "BSI",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3546,11 +3844,12 @@
     {
       "id": "sha1-signature-verification",
       "rule": "sha-1-signature-verification",
-      "why": "SHA-1 for signature verification is legacy use, deprecated by NIST (N3): High.",
+      "why": "BSI rules out SHA-1 as a secure hash. This use is outside the HMAC exception and ranks High.",
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3562,7 +3861,7 @@
       "expect": {
         "ruleId": "sha-1-signature-verification",
         "exposure": "not_applicable",
-        "classical": "deprecated",
+        "classical": "disallowed",
         "tier": "high",
         "purposes": [
           "signature_verification"
@@ -3581,11 +3880,15 @@
         ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "NIST",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "deprecated"
+          },
+          {
+            "authority": "BSI",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3594,11 +3897,12 @@
     {
       "id": "sha1-signature-wire",
       "rule": "sha-1-signature",
-      "why": "SHA-1 for a signature, side unknown: NIST rates generation and verification differently, so it can't tell (owner's ruling): Unknown, usage missing.",
+      "why": "BSI rules out SHA-1 as a secure hash. This use is outside the HMAC exception and ranks High.",
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3609,8 +3913,8 @@
       "expect": {
         "ruleId": "sha-1-signature",
         "exposure": "not_applicable",
-        "classical": "unknown",
-        "tier": "unknown",
+        "classical": "disallowed",
+        "tier": "high",
         "purposes": [
           "signature"
         ],
@@ -3630,11 +3934,15 @@
           "usage"
         ],
         "assumedFacts": [],
-        "headline": "none",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3643,11 +3951,12 @@
     {
       "id": "sha1-hmac",
       "rule": "sha-1-authentication",
-      "why": "SHA-1 in HMAC is a non-signature use, acceptable to NIST (N3): Low.",
+      "why": "BSI advises avoiding SHA-1 even in HMAC, giving a deprecated headline and High priority.",
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3658,8 +3967,8 @@
       "expect": {
         "ruleId": "sha-1-authentication",
         "exposure": "not_applicable",
-        "classical": "acceptable",
-        "tier": "low",
+        "classical": "deprecated",
+        "tier": "high",
         "purposes": [
           "authentication"
         ],
@@ -3677,11 +3986,15 @@
         ],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "NIST",
+        "headline": "BSI",
         "ratings": [
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -3694,7 +4007,8 @@
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 8: SHA-1 for signature generation disallowed, verification legacy use, non-signature applications acceptable; SHA-2 and SHA-3 acceptable for all hash function applications",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.47 Remark 4.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3729,6 +4043,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "unknown"
+          },
+          {
+            "authority": "BSI",
             "classical": "unknown"
           }
         ],
@@ -3789,7 +4107,8 @@
       "sources": [
         "NIST SP 800-131A Rev. 2, Table 1: three-key TDEA encryption disallowed after 2023, decryption legacy use",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.41"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3823,6 +4142,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "deprecated"
+          },
+          {
+            "authority": "BSI",
             "classical": "deprecated"
           }
         ],
@@ -4294,7 +4617,8 @@
       "sources": [
         "RFC 7465 and RFC 8758: RC4 MUST NOT be used (TLS, SSH)",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.44"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -4328,6 +4652,10 @@
           {
             "authority": "IETF",
             "classical": "broken"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
           }
         ],
         "reasonsInclude": []
@@ -4342,7 +4670,8 @@
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "RFC 10042 (Informational): hybrid ML-KEM key exchange in SSH",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.37–38"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -4373,6 +4702,10 @@
           {
             "authority": "IETF",
             "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -4387,7 +4720,8 @@
         "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
         "RFC 10042 (Informational): hybrid ML-KEM key exchange in SSH",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.37–38"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -4417,6 +4751,10 @@
           },
           {
             "authority": "IETF",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
             "classical": "acceptable"
           }
         ],
@@ -4949,6 +5287,645 @@
         "headline": "none",
         "ratings": [],
         "reasonsInclude": []
+      }
+    },
+    {
+      "id": "rsa-2999-certificate",
+      "rule": "rsa-2048-to-2999",
+      "why": "The modulus is below the BSI 3000-bit minimum. Policy v2 row 1 sets High regardless of context.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), p.33"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "RSA",
+        "keyBits": 2999
+      },
+      "expect": {
+        "ruleId": "rsa-2048-to-2999",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature",
+          "key_transport"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 2999,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "BSI",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "rsa-3000-certificate",
+      "rule": "rsa-3000-and-up",
+      "why": "RSA meets the BSI minimum at 3000 bits. Assumed key transport with ten years of secrecy gives High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "RFC 5280 sec. 4.2.1.3 (pointer): a certificate key may be for signatures or key transport; the certificate alone does not say which is used",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.33, 52"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "RSA",
+        "keyBits": 3000
+      },
+      "expect": {
+        "ruleId": "rsa-3000-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "signature",
+          "key_transport"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 3000,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          },
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "ec-249-certificate",
+      "rule": "ec-224-to-249",
+      "why": "249 bits falls below both BSI thresholds. Policy v2 row 1 sets High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "BSI TR-02102-1 (2026-01), pp.37, 54"
+      ],
+      "context": "undescribed",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "EC",
+        "keyBits": 249
+      },
+      "expect": {
+        "ruleId": "ec-224-to-249",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 249,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "BSI",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "ec-250-certificate",
+      "rule": "ec-250-and-up",
+      "why": "250 bits meets both BSI thresholds. With no host details the assumed signature is Medium.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "Owner's default context: an undescribed host faces the internet and its data must stay secret 2 years; both are marked assumed",
+        "BSI TR-02102-1 (2026-01), pp.37, 54"
+      ],
+      "context": "undescribed",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "EC",
+        "keyBits": 250
+      },
+      "expect": {
+        "ruleId": "ec-250-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 250,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "criticality"
+        ],
+        "assumedFacts": [
+          "exposure",
+          "purpose"
+        ],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "dh-3072-config",
+      "rule": "dh-3000-and-up",
+      "why": "DH meets the BSI minimum. Assumed key establishment with ten years of secrecy gives High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 36"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "DH",
+        "keyBits": 3072
+      },
+      "expect": {
+        "ruleId": "dh-3000-and-up",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 3072,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [
+          "purpose"
+        ],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "rsa-3000-encryption",
+      "rule": "rsa-3000-and-up-encryption",
+      "why": "The explicit RSA use selects the BSI 2031 confidentiality date. NIST wins the acceptable tie.",
+      "sources": [
+        "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.30, 33"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "encryption",
+        "keyBits": 3000
+      },
+      "expect": {
+        "ruleId": "rsa-3000-and-up-encryption",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "encryption"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 3000,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "encryption",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "rsa-3000-key-transport",
+      "rule": "rsa-3000-and-up-key-transport",
+      "why": "The explicit RSA use selects the BSI 2031 confidentiality date. NIST wins the acceptable tie.",
+      "sources": [
+        "NIST SP 800-56B Rev. 2: RSA establishes keys only by key transport",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.30, 33"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "key_establishment",
+        "keyBits": 3000
+      },
+      "expect": {
+        "ruleId": "rsa-3000-and-up-key-transport",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "high",
+        "purposes": [
+          "key_transport"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 3000,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "key_transport",
+            "algorithms": [
+              "ML-KEM"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "rsa-3000-signature",
+      "rule": "rsa-3000-and-up-signature",
+      "why": "The explicit RSA use selects the BSI 2035 signature date. NIST wins the acceptable tie.",
+      "sources": [
+        "RFC 8017 sec. 7.1 (pointer): RSAES-OAEP is an encryption scheme; sec. 8.1 RSASSA-PSS is a signature scheme",
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.28, 52"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "source",
+        "algorithm": "RSA",
+        "purpose": "signature",
+        "keyBits": 3000
+      },
+      "expect": {
+        "ruleId": "rsa-3000-and-up-signature",
+        "exposure": "vulnerable",
+        "classical": "acceptable",
+        "tier": "medium",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": false,
+        "keyBits": 3000,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "purpose": "signature",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "dsa-2999-certificate",
+      "rule": "dsa-2048-to-2999",
+      "why": "BSI and NIST both deprecate this DSA key. NIST wins the tie.",
+      "sources": [
+        "NIST FIPS 186-5: DSA no longer approved for signature generation, at any size",
+        "Owner's rulings, M4 rules decisions (docs/STATUS.md)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.51, 53"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "DSA",
+        "keyBits": 2999
+      },
+      "expect": {
+        "ruleId": "dsa-2048-to-2999",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 2999,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "deprecated"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "ecdsa-249-certificate",
+      "rule": "ecdsa-224-to-249",
+      "why": "249 bits is below the BSI threshold. The deprecated headline gives High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 204 and FIPS 205: ML-DSA and SLH-DSA replace RSA, DSA, ECDSA and EdDSA signatures",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "BSI TR-02102-1 (2026-01), pp.28, 54"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "certificate",
+        "algorithm": "ECDSA",
+        "keyBits": 249
+      },
+      "expect": {
+        "ruleId": "ecdsa-224-to-249",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "signature"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 249,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-DSA",
+              "SLH-DSA"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "BSI",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
+      }
+    },
+    {
+      "id": "ecdh-249-config",
+      "rule": "ecdh-224-to-249",
+      "why": "249 bits is below the BSI threshold. The deprecated headline gives High.",
+      "sources": [
+        "NIST IR 8547 final, Table 2: RSA, ECDSA, EdDSA, DH and ECDH are deprecated after 2030 and disallowed after 2035 (quantum-vulnerable)",
+        "NIST FIPS 203: ML-KEM replaces RSA key transport, DH, ECDH and X25519",
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "Owner's interim ruling (2026-12-16): keep the IETF hybrid ML-KEM-768+X25519 beside ML-KEM in key-establishment advice until the open issue is decided",
+        "BSI TR-02102-1 (2026-01), pp.30, 37"
+      ],
+      "context": "internal-4y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "ECDH",
+        "keyBits": 249
+      },
+      "expect": {
+        "ruleId": "ecdh-224-to-249",
+        "exposure": "vulnerable",
+        "classical": "deprecated",
+        "tier": "high",
+        "purposes": [
+          "key_establishment"
+        ],
+        "purposesAssumed": true,
+        "keyBits": 249,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "ML-KEM",
+              "ML-KEM-768+X25519"
+            ]
+          }
+        ],
+        "missingFacts": [],
+        "assumedFacts": [],
+        "headline": "BSI",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "BSI",
+            "classical": "deprecated"
+          }
+        ],
+        "reasonsInclude": [
+          "deprecated_after_2030"
+        ]
       }
     }
   ]

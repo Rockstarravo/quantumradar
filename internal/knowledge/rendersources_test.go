@@ -22,7 +22,7 @@ func TestRuleSourcesDocumentIsGenerated(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is out of date: run go run ./internal/knowledge/rulesources", RuleSourcesPath)
 	}
-	for _, s := range []string{"## NIST", "## IETF", "## BSI", "## UK NCSC", "No rule quotes this authority yet.", "`rc2`",
+	for _, s := range []string{"## NIST", "## IETF", "## BSI", "## UK NCSC", "No rule quotes this authority yet.", "rc2: deprecated",
 		`SHA-1 \| Digital signature generation \| Disallowed`, "(https://www.rfc-editor.org/rfc/rfc8996.html)"} {
 		if !bytes.Contains(got, []byte(s)) {
 			t.Errorf("missing %q", s)

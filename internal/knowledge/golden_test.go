@@ -36,7 +36,7 @@ var goldenAlgorithms = map[string]golden{
 	"0":                                    {"x509-unknown-key", unk, cunk},
 	"3DES":                                 {"3des", na, dis},
 	"AES":                                  {"aes-size-unknown", res, ok},
-	"ChaCha20-Poly1305":                    {"chacha20-poly1305", res, ok},
+	"ChaCha20-Poly1305":                    {"chacha20-poly1305", res, dep},
 	"DSA":                                  {"dsa-size-unknown", vuln, dep},
 	"EC":                                   {"ec-size-unknown", vuln, cunk},
 	"ECDSA":                                {"ecdsa-size-unknown", vuln, cunk},
@@ -58,9 +58,9 @@ var goldenAlgorithms = map[string]golden{
 	"aes192-ctr":                           {"aes-128-192", res, ok},
 	"aes256-ctr":                           {"aes-256", res, ok},
 	"aes256-gcm:openssh.com":               {"aes-256", res, ok},
-	"chacha20-poly1305:openssh.com":        {"chacha20-poly1305", res, ok},
+	"chacha20-poly1305:openssh.com":        {"chacha20-poly1305", res, dep},
 	"curve25519-sha256":                    {"x25519", vuln, ok},
-	"diffie-hellman-group14-sha256":        {"dh-modp-2048", vuln, ok},
+	"diffie-hellman-group14-sha256":        {"dh-modp-2048", vuln, dep},
 	"ecdh-sha2-nistp256":                   {"ecdh-p256", vuln, ok},
 	"ecdh-sha2-nistp384":                   {"ecdh-p384", vuln, ok},
 	"mlkem768x25519-sha256":                {"ml-kem-768-x25519", res, ok},
@@ -149,17 +149,22 @@ func TestKeySizeBands(t *testing.T) {
 	}{
 		{"RSA", 1024, "rsa-below-2048", vuln, dis},
 		{"RSA", 2047, "rsa-below-2048", vuln, dis},
-		{"RSA", 2048, "rsa-2048-and-up", vuln, ok},
-		{"rsa", 4096, "rsa-2048-and-up", vuln, ok},
-		{"Rsa", 3072, "rsa-2048-and-up", vuln, ok},
+		{"RSA", 2048, "rsa-2048-to-2999", vuln, dep},
+		{"rsa", 4096, "rsa-3000-and-up", vuln, ok},
+		{"Rsa", 3072, "rsa-3000-and-up", vuln, ok},
 		{"DSA", 1024, "dsa-below-2048", vuln, dis},
-		{"DSA", 3072, "dsa-2048-and-up", vuln, dep},
+		{"DSA", 2999, "dsa-2048-to-2999", vuln, dep},
+		{"DSA", 3000, "dsa-3000-and-up", vuln, dep},
+		{"ECDH", 249, "ecdh-224-to-249", vuln, dep},
+		{"ECDH", 250, "ecdh-250-and-up", vuln, ok},
+		{"ECDSA", 250, "ecdsa-250-and-up", vuln, ok},
+		{"DSA", 3072, "dsa-3000-and-up", vuln, dep},
 		{"DH", 1024, "dh-below-2048", vuln, dis},
-		{"DH", 2048, "dh-2048-and-up", vuln, ok},
+		{"DH", 2048, "dh-2048-to-2999", vuln, dep},
 		{"ECDSA", 192, "ecdsa-below-224", vuln, dis},
-		{"ECDSA", 224, "ecdsa-224-and-up", vuln, ok},
+		{"ECDSA", 224, "ecdsa-224-to-249", vuln, dep},
 		{"EC", 223, "ec-below-224", vuln, dis},
-		{"ECDH", 256, "ecdh-224-and-up", vuln, ok},
+		{"ECDH", 256, "ecdh-250-and-up", vuln, ok},
 		// AES has only 128, 192 and 256 bits (FIPS 197); any other size is
 		// refused as unknown, never rated (owner's review, F5).
 		{"AES", 128, "aes-128-192", res, ok},
@@ -206,8 +211,7 @@ func TestDefaultPurposesFollowTheArtifact(t *testing.T) {
 }
 
 // Every rating and every exposure rests on a quote, so it has a citation,
-// and every Shor-vulnerable rule cites NIST IR 8547. RC2, which no source
-// rates (owner's spec, 2026-12-16), cites nothing.
+// and every Shor-vulnerable rule cites NIST IR 8547.
 func TestBaselineCitations(t *testing.T) {
 	r := baseline(t)
 	algorithms, _ := vocabulary()
@@ -292,7 +296,7 @@ func TestChaChaRestsOnRFC8439(t *testing.T) {
 	r := baseline(t)
 	for _, a := range []string{"ChaCha20-Poly1305", "ChaCha20", "chacha20-poly1305:openssh.com"} {
 		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
-		if got.Exposure != res || got.Classical != ok || got.HeadlineAuthority != "IETF" || len(got.Ratings) != 1 ||
+		if got.Exposure != res || got.Classical != dep || got.HeadlineAuthority != "BSI" || len(got.Ratings) != 2 ||
 			!slices.Contains(got.ReasonCodes, "ietf_rfc_8439") || slices.Contains(got.ReasonCodes, "not_covered_by_nist") {
 			t.Errorf("%s: %+v", a, got)
 		}

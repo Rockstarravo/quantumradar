@@ -23,32 +23,32 @@ func TestMultiSourceRatings(t *testing.T) {
 		badges                         []badge
 	}{
 		// N1: 3DES encryption disallowed; decryption is legacy use.
-		{"3des encryption", "source", "3DES", "encryption", 0, "3des", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"3des decryption", "source", "3DES", "decryption", 0, "3des-decryption", dep, "NIST", []badge{{"NIST", "deprecated"}}},
-		{"3des-cbc", "config", "3des-cbc", "", 0, "3des", dis, "NIST", []badge{{"NIST", "disallowed"}}},
+		{"3des encryption", "source", "3DES", "encryption", 0, "3des", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"3des decryption", "source", "3DES", "decryption", 0, "3des-decryption", dep, "NIST", []badge{{"NIST", "deprecated"}, {"BSI", "deprecated"}}},
+		{"3des-cbc", "config", "3des-cbc", "", 0, "3des", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
 		// N2: under 112 bits is disallowed.
-		{"rsa 1024", "certificate", "RSA", "", 1024, "rsa-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"dsa 1024", "certificate", "DSA", "", 1024, "dsa-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"dh 1024", "config", "DH", "", 1024, "dh-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"ecdsa 192", "certificate", "ECDSA", "", 192, "ecdsa-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"ec 192", "public_key", "EC", "", 192, "ec-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"ecdh 192", "config", "ECDH", "", 192, "ecdh-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}}},
+		{"rsa 1024", "certificate", "RSA", "", 1024, "rsa-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"dsa 1024", "certificate", "DSA", "", 1024, "dsa-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"dh 1024", "config", "DH", "", 1024, "dh-below-2048", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"ecdsa 192", "certificate", "ECDSA", "", 192, "ecdsa-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"ec 192", "public_key", "EC", "", 192, "ec-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
+		{"ecdh 192", "config", "ECDH", "", 192, "ecdh-below-224", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "deprecated"}}},
 		// N3: SHA-1 by purpose.
-		{"sha-1 signature generation", "source", "SHA-1", "signature_generation", 0, "sha-1-signature-generation", dis, "NIST", []badge{{"NIST", "disallowed"}}},
-		{"sha-1 signature verification", "source", "SHA-1", "signature_verification", 0, "sha-1-signature-verification", dep, "NIST", []badge{{"NIST", "deprecated"}}},
-		{"sha-1 digest", "source", "SHA-1", "digest", 0, "sha-1", ok, "NIST", []badge{{"NIST", "acceptable"}}},
-		{"sha-1 hmac", "source", "SHA-1", "authentication", 0, "sha-1-authentication", ok, "NIST", []badge{{"NIST", "acceptable"}}},
-		{"sha-1 use unknown", "certificate", "SHA-1", "", 0, "sha-1-use-unknown", cunk, "", []badge{{"NIST", "unknown"}}},
-		{"sha-1 signature, direction unknown", "source", "SHA-1", "signature", 0, "sha-1-signature", cunk, "", []badge{{"NIST", "unknown"}}},
+		{"sha-1 signature generation", "source", "SHA-1", "signature_generation", 0, "sha-1-signature-generation", dis, "NIST", []badge{{"NIST", "disallowed"}, {"BSI", "disallowed"}}},
+		{"sha-1 signature verification", "source", "SHA-1", "signature_verification", 0, "sha-1-signature-verification", dis, "BSI", []badge{{"NIST", "deprecated"}, {"BSI", "disallowed"}}},
+		{"sha-1 digest", "source", "SHA-1", "digest", 0, "sha-1", dis, "BSI", []badge{{"NIST", "acceptable"}, {"BSI", "disallowed"}}},
+		{"sha-1 hmac", "source", "SHA-1", "authentication", 0, "sha-1-authentication", dep, "BSI", []badge{{"NIST", "acceptable"}, {"BSI", "deprecated"}}},
+		{"sha-1 use unknown", "certificate", "SHA-1", "", 0, "sha-1-use-unknown", cunk, "", []badge{{"NIST", "unknown"}, {"BSI", "unknown"}}},
+		{"sha-1 signature, direction unknown", "source", "SHA-1", "signature", 0, "sha-1-signature", dis, "BSI", []badge{{"NIST", "unknown"}, {"BSI", "disallowed"}}},
 		// N5: the 224-bit hashes are acceptable on the final Rev. 2.
 		{"sha-224", "source", "SHA-224", "digest", 0, "sha-224", ok, "NIST", []badge{{"NIST", "acceptable"}}},
 		{"sha-512/224", "source", "SHA-512/224", "digest", 0, "sha-512-224", ok, "NIST", []badge{{"NIST", "acceptable"}}},
 		{"sha3-224", "source", "SHA3-224", "digest", 0, "sha3-224", ok, "NIST", []badge{{"NIST", "acceptable"}}},
 		// I1: RC4 broken by the IETF only.
-		{"rc4", "source", "RC4", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}}},
-		{"arcfour", "config", "arcfour", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}}},
-		{"arcfour128", "config", "arcfour128", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}}},
-		{"arcfour256", "config", "arcfour256", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}}},
+		{"rc4", "source", "RC4", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}, {"BSI", "deprecated"}}},
+		{"arcfour", "config", "arcfour", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}, {"BSI", "deprecated"}}},
+		{"arcfour128", "config", "arcfour128", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}, {"BSI", "deprecated"}}},
+		{"arcfour256", "config", "arcfour256", "", 0, "rc4", brk, "IETF", []badge{{"IETF", "broken"}, {"BSI", "deprecated"}}},
 		// I2: MD5 broken and HMAC-MD5 deprecated, by the IETF.
 		{"md5", "source", "MD5", "", 0, "md5", brk, "IETF", []badge{{"IETF", "broken"}}},
 		{"hmac-md5", "config", "hmac-md5", "", 0, "hmac-md5", dep, "IETF", []badge{{"IETF", "deprecated"}}},
@@ -57,8 +57,8 @@ func TestMultiSourceRatings(t *testing.T) {
 		{"tlsv1.1", "config", "TLSv1.1", "", 0, "tlsv1-1", dis, "IETF", []badge{{"NIST", "deprecated"}, {"IETF", "disallowed"}}},
 		{"sslv2", "config", "SSLv2", "", 0, "sslv2", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
 		{"sslv3", "config", "SSLv3", "", 0, "sslv3", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
-		// I5: ChaCha20 by the IETF only.
-		{"chacha20", "source", "ChaCha20", "", 0, "chacha20", ok, "IETF", []badge{{"IETF", "acceptable"}}},
+		// BSI advice on dedicated stream ciphers overrides the IETF rating.
+		{"chacha20", "source", "ChaCha20", "", 0, "chacha20", dep, "BSI", []badge{{"IETF", "acceptable"}, {"BSI", "deprecated"}}},
 		// I6: RFC 9142 key exchange names.
 		{"dh group1 sha1", "config", "diffie-hellman-group1-sha1", "", 0, "ssh-dh-group1-sha1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "deprecated"}}},
 		{"rsa1024-sha1", "config", "rsa1024-sha1", "", 0, "ssh-rsa1024-sha1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
@@ -70,14 +70,14 @@ func TestMultiSourceRatings(t *testing.T) {
 		{"gss group1 sha1", "config", "gss-group1-sha1", "", 0, "ssh-gss-group1-sha1", dep, "IETF", []badge{{"IETF", "deprecated"}}},
 		{"gss group14 sha1", "config", "gss-group14-sha1", "", 0, "ssh-gss-group14-sha1", dep, "IETF", []badge{{"IETF", "deprecated"}}},
 		// I7: ML-KEM hybrids, NIST and the IETF.
-		{"mlkem768x25519", "config", "mlkem768x25519-sha256", "", 0, "ml-kem-768-x25519", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}}},
-		{"mlkem768nistp256", "config", "mlkem768nistp256-sha256", "", 0, "ml-kem-768-p256", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}}},
-		{"mlkem1024nistp384", "config", "mlkem1024nistp384-sha384", "", 0, "ml-kem-1024-p384", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}}},
+		{"mlkem768x25519", "config", "mlkem768x25519-sha256", "", 0, "ml-kem-768-x25519", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}, {"BSI", "acceptable"}}},
+		{"mlkem768nistp256", "config", "mlkem768nistp256-sha256", "", 0, "ml-kem-768-p256", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}, {"BSI", "acceptable"}}},
+		{"mlkem1024nistp384", "config", "mlkem1024nistp384-sha384", "", 0, "ml-kem-1024-p384", ok, "NIST", []badge{{"NIST", "acceptable"}, {"IETF", "acceptable"}, {"BSI", "acceptable"}}},
 		// I8: sntrup761 by the IETF only.
 		{"sntrup761", "config", "sntrup761x25519-sha512", "", 0, "sntrup761-x25519", ok, "IETF", []badge{{"IETF", "acceptable"}}},
-		// RC2: no source rates it. DES: withdrawn.
-		{"rc2", "source", "RC2", "", 0, "rc2", cunk, "", nil},
-		{"des", "source", "DES", "", 0, "des", brk, "NIST", []badge{{"NIST", "broken"}}},
+		// RC2: BSI excludes non-AES block ciphers. DES: withdrawn.
+		{"rc2", "source", "RC2", "", 0, "rc2", dep, "BSI", []badge{{"BSI", "deprecated"}}},
+		{"des", "source", "DES", "", 0, "des", brk, "NIST", []badge{{"NIST", "broken"}, {"BSI", "deprecated"}}},
 	}
 	for _, c := range cases {
 		e := knowledge.Evidence{ArtifactKind: c.kind, Algorithm: ptr(c.algorithm)}
