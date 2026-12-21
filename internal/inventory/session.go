@@ -23,7 +23,10 @@ const (
 
 // Session is an authenticated browser session.
 type Session struct {
-	Subject   string
+	Subject string
+	// Name is what to call the person on screen; empty when the sign-in
+	// gave none.
+	Name      string
 	Role      string
 	CSRFHash  []byte
 	ExpiresAt time.Time
@@ -55,15 +58,15 @@ func (s *Store) ConsumeLogin(ctx context.Context, stateHash []byte) (string, err
 }
 
 // CreateSession stores a new session and audits the login as p.
-func (s *Store) CreateSession(ctx context.Context, p Principal, tokenHash, csrfHash []byte, subject, role string) (time.Time, error) {
+func (s *Store) CreateSession(ctx context.Context, p Principal, tokenHash, csrfHash []byte, subject, role, name string) (time.Time, error) {
 	if !validHash(tokenHash) || !validHash(csrfHash) {
 		return time.Time{}, fail(KindInvalid, "invalid_request")
 	}
 	now := s.now()
 	expires := now.Add(SessionLifetime)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO operator_session (token_hash, csrf_hash, subject, role, created_at, last_seen_at, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $5, $6)`, tokenHash, csrfHash, subject, role, now, expires); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO operator_session (token_hash, csrf_hash, subject, role, display_name, created_at, last_seen_at, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, $7)`, tokenHash, csrfHash, subject, role, name, now, expires); err != nil {
 			return err
 		}
 		return audit(ctx, tx, now, p, "session.login", "session", OutcomeAllowed)
@@ -80,9 +83,9 @@ func (s *Store) LookupSession(ctx context.Context, tokenHash []byte, touch bool)
 	now := s.now()
 	var out Session
 	var lastSeen time.Time
-	err := s.pool.QueryRow(ctx, `SELECT subject, role, csrf_hash, expires_at, last_seen_at FROM operator_session
+	err := s.pool.QueryRow(ctx, `SELECT subject, display_name, role, csrf_hash, expires_at, last_seen_at FROM operator_session
 		WHERE token_hash = $1 AND expires_at > $2 AND last_seen_at > $3`, tokenHash, now, now.Add(-SessionIdle)).
-		Scan(&out.Subject, &out.Role, &out.CSRFHash, &out.ExpiresAt, &lastSeen)
+		Scan(&out.Subject, &out.Name, &out.Role, &out.CSRFHash, &out.ExpiresAt, &lastSeen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, fail(KindUnauthenticated, "unauthenticated")
 	}

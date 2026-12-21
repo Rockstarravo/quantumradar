@@ -929,6 +929,7 @@ paths:
           pattern: ^[A-Za-z0-9_.:-]{1,96}$
       - name: concern
         in: query
+        description: Findings whose assessment raises this concern; see Finding.concerns.
         schema:
           type: string
           enum: [weak_key, legacy_algorithm]
@@ -2270,7 +2271,7 @@ components:
           type: string
           maxLength: 96
         concerns:
-          description: What the latest evidence raises. weak_key is an RSA, DSA or Diffie-Hellman key under 2048 bits or an elliptic-curve key under 224 bits; legacy_algorithm is MD5, SHA-1, DES, triple DES, RC2 or RC4. Empty when nothing is raised or the evidence is gone.
+          description: What the finding's assessment raises, derived on the server from its rating. weak_key is a result whose reason is the key size (reason code weak_key_size); legacy_algorithm is a headline rating of deprecated, disallowed or broken for any other reason. Empty when nothing is raised or the finding is not ranked yet (assessment null). The concern filter and the summary's weakKeys and legacyAlgorithms use the same derivation.
           type: array
           maxItems: 2
           items:
@@ -2930,11 +2931,11 @@ components:
       required: [key, count]
       properties:
         key:
-          description: The algorithm, upper case, or the asset ID.
+          description: The algorithm, upper case (the value to filter by), or the asset ID.
           type: string
           maxLength: 96
         name:
-          description: The asset's display handle, for host buckets.
+          description: For host buckets, the asset's display handle; for algorithm buckets, the algorithm as the evidence most often spells it, to show.
           type: string
           maxLength: 96
         count:

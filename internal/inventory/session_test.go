@@ -50,14 +50,14 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	token, csrf := hashOf("token"), hashOf("csrf")
-	expires, err := f.store.CreateSession(ctx, alice, token, csrf, "alice", "operator")
+	expires, err := f.store.CreateSession(ctx, alice, token, csrf, "alice", "operator", "Alice Example")
 	must(t, err)
 	if !expires.Equal(f.clock.now().Add(inventory.SessionLifetime)) {
 		t.Fatalf("expires %v", expires)
 	}
 	s, err := f.store.LookupSession(ctx, token, true)
 	must(t, err)
-	if s.Subject != "alice" || s.Role != "operator" || !bytes.Equal(s.CSRFHash, csrf) {
+	if s.Subject != "alice" || s.Name != "Alice Example" || s.Role != "operator" || !bytes.Equal(s.CSRFHash, csrf) {
 		t.Fatalf("session %+v", s)
 	}
 	_, err = f.store.LookupSession(ctx, hashOf("other"), true)
@@ -78,7 +78,7 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 	// An unused session ends exactly at the idle limit; a used one does not.
 	used, unused := hashOf("used"), hashOf("unused")
 	for _, h := range [][]byte{used, unused} {
-		_, err = f.store.CreateSession(ctx, alice, h, csrf, "alice", "viewer")
+		_, err = f.store.CreateSession(ctx, alice, h, csrf, "alice", "viewer", "")
 		must(t, err)
 	}
 	f.clock.advance(inventory.SessionIdle - time.Second)
@@ -95,7 +95,7 @@ func TestSessionTouchIsThrottled(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	token := hashOf("token")
-	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer")
+	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer", "")
 	must(t, err)
 	created := f.clock.now()
 	lastSeen := func() time.Time {
@@ -121,7 +121,7 @@ func TestBackgroundLookupNeverExtendsASession(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	token := hashOf("token")
-	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer")
+	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer", "")
 	must(t, err)
 	created := f.clock.now().Truncate(time.Microsecond)
 	// Background reads succeed while the session lives but never move
@@ -147,7 +147,7 @@ func TestSessionEndAndAudit(t *testing.T) {
 	f := setup(t)
 	ctx := inventory.WithRequestID(context.Background(), "5d1e0b3c-5a70-4c3e-9a51-6f0f6d0c1a2b")
 	token := hashOf("token")
-	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer")
+	_, err := f.store.CreateSession(ctx, alice, token, hashOf("csrf"), "alice", "viewer", "")
 	must(t, err)
 	ended, err := f.store.EndSession(ctx, alice, token)
 	if err != nil || !ended {
@@ -180,13 +180,17 @@ func TestSessionEndAndAudit(t *testing.T) {
 func TestSessionStorageRefusesMalformedValues(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.store.CreateSession(ctx, alice, []byte("short"), hashOf("csrf"), "alice", "viewer")
+	_, err := f.store.CreateSession(ctx, alice, []byte("short"), hashOf("csrf"), "alice", "viewer", "")
 	wantCode(t, err, inventory.KindInvalid, "invalid_request")
-	_, err = f.store.CreateSession(ctx, alice, hashOf("t"), nil, "alice", "viewer")
+	_, err = f.store.CreateSession(ctx, alice, hashOf("t"), nil, "alice", "viewer", "")
 	wantCode(t, err, inventory.KindInvalid, "invalid_request")
-	for _, tc := range []struct{ subject, role string }{{"alice", "none"}, {"alice", ""}, {"", "viewer"}, {strings.Repeat("s", 256), "viewer"}} {
-		if _, err := f.store.CreateSession(ctx, alice, hashOf(tc.subject+tc.role), hashOf("csrf"), tc.subject, tc.role); err == nil {
-			t.Fatalf("stored session for subject %q role %q", tc.subject, tc.role)
+	for _, tc := range []struct{ subject, role string }{{"alice", "none"}, {"alice", ""}, {"", "viewer"}, {strings.Repeat("s", 256), "viewer"}, {"name", "viewer"}} {
+		name := ""
+		if tc.subject == "name" {
+			name = strings.Repeat("n", 129)
+		}
+		if _, err := f.store.CreateSession(ctx, alice, hashOf(tc.subject+tc.role), hashOf("csrf"), tc.subject, tc.role, name); err == nil {
+			t.Fatalf("stored session for subject %q role %q name of %d", tc.subject, tc.role, len(name))
 		}
 	}
 	var n int
@@ -200,11 +204,11 @@ func TestPurgeSessions(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	must(t, f.store.BeginLogin(ctx, hashOf("old-state"), verifier))
-	_, err := f.store.CreateSession(ctx, alice, hashOf("idle"), hashOf("c"), "alice", "viewer")
+	_, err := f.store.CreateSession(ctx, alice, hashOf("idle"), hashOf("c"), "alice", "viewer", "")
 	must(t, err)
 	f.clock.advance(inventory.SessionIdle)
 	must(t, f.store.BeginLogin(ctx, hashOf("new-state"), verifier))
-	_, err = f.store.CreateSession(ctx, alice, hashOf("fresh"), hashOf("c"), "bob", "viewer")
+	_, err = f.store.CreateSession(ctx, alice, hashOf("fresh"), hashOf("c"), "bob", "viewer", "")
 	must(t, err)
 	n, err := f.store.PurgeSessions(ctx)
 	if err != nil || n != 2 {

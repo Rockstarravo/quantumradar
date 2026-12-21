@@ -17,6 +17,7 @@ import {
   purposeLabel,
   reasonText,
   priorityHelpFor,
+  priorityReason,
   recommendationText,
   relevantRecommendations,
 } from "../priority";
@@ -24,7 +25,7 @@ import { Ago, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
-import { RatingCell, RatingDetails } from "./Ratings";
+import { authorityName, RatingCell, RatingDetails } from "./Ratings";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
@@ -32,6 +33,15 @@ export const searchDelayMs = 300;
 // The list opens with the most severe rating first, then by priority.
 const defaults: FindingFilters = { sort: "rating", state: "current", priority: "", assetId: "", algorithm: "", concern: "", q: "" };
 const sorts = ["rating", "priority", "asset", "recent", "oldest"] as const;
+
+// The Show filter's choices, by the words its select uses.
+const stateChoices: Record<string, string> = {
+  current: "Current",
+  new: "New",
+  changed: "Changed",
+  stale: "Not seen recently",
+  confirmed_removed: "Removed",
+};
 
 // filtersFrom reads the filters from the fragment's query, so a link can
 // open the list already narrowed. Unknown parameters are ignored; values
@@ -108,6 +118,18 @@ export function FindingsView({ query = "" }: { query?: string }) {
   }
   const narrowed = key !== "" && !/^sort=(priority|asset|recent|oldest)$/.test(key);
 
+  // A chosen host or algorithm by its name: from the summary, else from a
+  // finding on the page, else plainly, never by its ID.
+  function hostName(id: string): string {
+    const counted = summary.state === "ok" ? summary.value.byAsset.find((a) => a.key === id)?.name : undefined;
+    const listed = load.state === "ok" ? load.value.items.find((f) => f.assetId === id)?.assetName : undefined;
+    return counted || listed || "the chosen host";
+  }
+  function algorithmName(name: string): string {
+    const counted = summary.state === "ok" ? summary.value.byAlgorithm.find((a) => a.key === name.toUpperCase())?.name : undefined;
+    return counted || name;
+  }
+
   return (
     <section aria-labelledby="findings-title">
       <h1 id="findings-title">Findings</h1>
@@ -123,11 +145,11 @@ export function FindingsView({ query = "" }: { query?: string }) {
         <label>
           Show
           <select value={filters.state} onChange={(e) => change({ state: e.target.value })}>
-            <option value="current">Current</option>
-            <option value="new">New</option>
-            <option value="changed">Changed</option>
-            <option value="stale">Not seen recently</option>
-            <option value="confirmed_removed">Removed</option>
+            {Object.entries(stateChoices).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
             <option value="">Everything</option>
           </select>
         </label>
@@ -172,7 +194,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
             {summary.state === "ok" &&
               summary.value.byAlgorithm.map((a) => (
                 <option key={a.key} value={a.key}>
-                  {a.key}
+                  {a.name || a.key}
                 </option>
               ))}
             {filters.algorithm && !(summary.state === "ok" && summary.value.byAlgorithm.some((a) => a.key === filters.algorithm.toUpperCase())) && (
@@ -208,6 +230,16 @@ export function FindingsView({ query = "" }: { query?: string }) {
           {(["state", "priority", "concern", "assetId", "algorithm", "q"] as const).map((field) => {
             if (filters[field] === defaults[field]) return null;
             const labels = { state: "show", priority: "priority", concern: "concern", assetId: "host", algorithm: "algorithm", q: "search" };
+            const value = filters[field];
+            // Each filter by its name, never by an ID or a code.
+            const named = {
+              state: stateChoices[value] ?? value,
+              priority: priorityLabel(value),
+              concern: concernLabel(value),
+              assetId: hostName(value),
+              algorithm: algorithmName(value),
+              q: value,
+            }[field];
             return (
               <button
                 type="button"
@@ -217,7 +249,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
                   change({ [field]: defaults[field] });
                 }}
               >
-                Reset {labels[field]} · {filters[field] || "Everything"}
+                Reset {labels[field]} · {named || "Everything"}
               </button>
             );
           })}
@@ -266,7 +298,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
                     </td>
                     <td data-label="Details">{f.evidence ? summarize(f.evidence) : <span className="muted">no longer kept</span>}</td>
                     <td data-label="Concerns">
-                      <Concerns concerns={f.concerns} />
+                      <Concerns concerns={f.concerns} ranked={f.assessment !== null} />
                     </td>
                     <td data-label="State">
                       <span className={`state state-${f.state}`}>{stateLabel(f.state)}</span>
@@ -336,7 +368,7 @@ function Summary({ summary, filters, change }: { summary: FindingSummary; filter
                 {summary.byAlgorithm.map((a) => (
                   <li key={a.key}>
                     <button type="button" aria-pressed={filters.algorithm.toUpperCase() === a.key} onClick={() => change({ algorithm: a.key })}>
-                      {a.key} · {a.count.toLocaleString()}
+                      {a.name || a.key} · {a.count.toLocaleString()}
                     </button>
                   </li>
                 ))}
@@ -363,7 +395,15 @@ function Summary({ summary, filters, change }: { summary: FindingSummary; filter
   );
 }
 
-function Concerns({ concerns }: { concerns: string[] }) {
+// Concerns come from a finding's assessment: before the worker ranks it
+// they are not known, which is not the same as none.
+function Concerns({ concerns, ranked }: { concerns: string[]; ranked: boolean }) {
+  if (concerns.length === 0 && !ranked)
+    return (
+      <span className="muted" title={concernHelp[pending]}>
+        not known yet
+      </span>
+    );
   if (concerns.length === 0) return <span className="muted">none</span>;
   return (
     <span>
@@ -414,7 +454,8 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
   return (
     <>
       <p className="priority-line">
-        <PriorityBadge finding={f} /> <span className="muted">{priorityHelpFor(a)}</span>
+        <PriorityBadge finding={f} />{" "}
+        <span className="muted">{priorityReason(a, a.headlineAuthority ? authorityName(a.headlineAuthority) : "")}</span>
       </p>
       <dl>
         <dt>Evidence type</dt>
@@ -533,7 +574,7 @@ function FindingDetails({ finding: f, onClose }: { finding: Finding; onClose: ()
         {row("Host", f.assetName)}
         {row("What", kindLabel(f.artifactKind) + (f.identity ? ` · ${f.identity}` : ""))}
         {row("State", stateLabel(f.state))}
-        {row("Concerns", <Concerns concerns={f.concerns} />)}
+        {row("Concerns", <Concerns concerns={f.concerns} ranked={f.assessment !== null} />)}
         {f.concerns.map((c) => row(concernLabel(c), concernHelp[c]))}
         {row("First found", <Time value={f.firstSeen} />)}
         {row("Last seen", <Time value={f.lastSeen} />)}

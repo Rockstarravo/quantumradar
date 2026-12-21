@@ -85,7 +85,7 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	store := inventory.New(pool, issuer, nil)
 	flow := &fakeFlow{verifiers: map[string]string{}, codes: map[string]struct{ token, v string }{}}
 	v := fakeVerifier{
-		"operator": {Subject: "op-1", Role: oidc.RoleOperator},
+		"operator": {Subject: "op-1", Name: "Olga Operator", Role: oidc.RoleOperator},
 		"viewer":   {Subject: "viewer-1", Role: oidc.RoleViewer},
 		"no-role":  {Subject: "nobody", Role: oidc.RoleNone},
 	}
@@ -215,7 +215,8 @@ func TestBrowserLoginSessionAndCSRF(t *testing.T) {
 
 	// Reads need only the session.
 	r := e.send(t, "GET", "/auth/session", cookie)
-	if r.status != http.StatusOK || r.body["subject"] != "op-1" || r.body["role"] != "operator" {
+	// The session keeps the name the sign-in gave, to show in place of the ID.
+	if r.status != http.StatusOK || r.body["subject"] != "op-1" || r.body["name"] != "Olga Operator" || r.body["role"] != "operator" {
 		t.Fatalf("whoami: %d %v", r.status, r.body)
 	}
 	for name, want := range map[string]string{"Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
@@ -255,7 +256,7 @@ func TestBrowserLoginSessionAndCSRF(t *testing.T) {
 		t.Fatalf("cookie and bearer: %d %v", r.status, r.body)
 	}
 	// Bearer clients are unaffected by the browser flow.
-	if r := e.send(t, "GET", "/auth/session", nil, "Authorization", "Bearer viewer"); r.status != http.StatusOK || r.body["role"] != "viewer" {
+	if r := e.send(t, "GET", "/auth/session", nil, "Authorization", "Bearer viewer"); r.status != http.StatusOK || r.body["role"] != "viewer" || r.body["name"] != "" {
 		t.Fatalf("bearer whoami: %d %v", r.status, r.body)
 	}
 
