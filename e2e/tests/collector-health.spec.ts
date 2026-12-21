@@ -228,7 +228,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await page.getByRole("button", { name: /^Details: / }).click();
     const decision = page.getByRole("dialog");
     const badges = decision.getByRole("list", { name: "Rating by source" }).locator(".source-badge");
-    await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Not covered"]);
+    await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Disallowed"]);
     await expect(decision.getByRole("link", { name: "Read the source" }).first()).toHaveAttribute("rel", "noopener noreferrer");
     await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
     await expect(decision.getByText("Move to TLSv1.3 or TLSv1.2.")).toBeVisible();
