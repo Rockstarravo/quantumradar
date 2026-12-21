@@ -2680,13 +2680,12 @@
     {
       "id": "chacha20-poly1305-ssh",
       "rule": "chacha20-poly1305",
-      "why": "BSI recommends no dedicated stream cipher. Its rating overrides IETF acceptable and gives High.",
+      "why": "RFC 8439 supports the IETF acceptable rating. BSI does not rate ChaCha20. No replacement is required.",
       "sources": [
         "RFC 8439: ChaCha20 and Poly1305 for IETF protocols",
-        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "BSI TR-02102-1 (2026-01), p.44"
+        "Owner ruling (2026-12-19): absence from the BSI list gives no rating and no source requires AES-256."
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2697,35 +2696,22 @@
       "expect": {
         "ruleId": "chacha20-poly1305",
         "exposure": "resistant",
-        "classical": "deprecated",
-        "tier": "high",
+        "classical": "acceptable",
+        "tier": "low",
         "purposes": [
           "encryption"
         ],
         "purposesAssumed": false,
         "keyBits": null,
         "keyBitsFromName": false,
-        "advice": [
-          {
-            "code": "replace_with",
-            "algorithms": [
-              "AES"
-            ],
-            "purpose": "encryption",
-            "keyBits": 256
-          }
-        ],
+        "advice": [],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "BSI",
+        "headline": "IETF",
         "ratings": [
           {
             "authority": "IETF",
             "classical": "acceptable"
-          },
-          {
-            "authority": "BSI",
-            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -2736,13 +2722,12 @@
     {
       "id": "chacha20-source",
       "rule": "chacha20",
-      "why": "BSI recommends no dedicated stream cipher. Its rating overrides IETF acceptable and gives High.",
+      "why": "RFC 8439 supports the IETF acceptable rating. BSI does not rate ChaCha20. No replacement is required.",
       "sources": [
         "RFC 8439: ChaCha20 and Poly1305 for IETF protocols",
-        "NIST IR 8547 final, sec. 4.1.3 and Table 6: AES-128, AES-192 and AES-256 meet at least category 1; no transition needed",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
         "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
-        "BSI TR-02102-1 (2026-01), p.44"
+        "Owner ruling (2026-12-19): absence from the BSI list gives no rating and no source requires AES-256."
       ],
       "context": "internal-10y",
       "evidence": {
@@ -2753,35 +2738,22 @@
       "expect": {
         "ruleId": "chacha20",
         "exposure": "resistant",
-        "classical": "deprecated",
-        "tier": "high",
+        "classical": "acceptable",
+        "tier": "low",
         "purposes": [
           "encryption"
         ],
         "purposesAssumed": false,
         "keyBits": null,
         "keyBitsFromName": false,
-        "advice": [
-          {
-            "code": "replace_with",
-            "algorithms": [
-              "AES"
-            ],
-            "purpose": "encryption",
-            "keyBits": 256
-          }
-        ],
+        "advice": [],
         "missingFacts": [],
         "assumedFacts": [],
-        "headline": "BSI",
+        "headline": "IETF",
         "ratings": [
           {
             "authority": "IETF",
             "classical": "acceptable"
-          },
-          {
-            "authority": "BSI",
-            "classical": "deprecated"
           }
         ],
         "reasonsInclude": [
@@ -3422,7 +3394,8 @@
         "NIST SP 800-52 Rev. 2 sec. 3.1: servers shall not support SSL 2.0, SSL 3.0 or TLS 1.0; TLS 1.1 should not be used",
         "RFC 8996: TLS 1.0 and TLS 1.1 MUST NOT be used",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3468,6 +3441,10 @@
           {
             "authority": "IETF",
             "classical": "disallowed"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3481,7 +3458,8 @@
         "NIST SP 800-52 Rev. 2 sec. 3.1: servers shall not support SSL 2.0, SSL 3.0 or TLS 1.0; TLS 1.1 should not be used",
         "RFC 8996: TLS 1.0 and TLS 1.1 MUST NOT be used",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3522,6 +3500,10 @@
           {
             "authority": "IETF",
             "classical": "disallowed"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3533,7 +3515,8 @@
       "why": "TLS 1.2 alone is never called safe: Low, version recorded, key exchange and authentication still need verifying.",
       "sources": [
         "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3567,6 +3550,10 @@
           {
             "authority": "NIST",
             "classical": "acceptable"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "acceptable"
           }
         ],
         "reasonsInclude": []
@@ -3578,7 +3565,8 @@
       "why": "TLS 1.3 alone: Low, key exchange and authentication still need verifying.",
       "sources": [
         "NIST SP 800-52 Rev. 2: TLS 1.0 shall not and TLS 1.1 should not be used; use TLS 1.2 and 1.3; MD5 not approved",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3606,6 +3594,10 @@
         "ratings": [
           {
             "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "NCSC",
             "classical": "acceptable"
           }
         ],
@@ -3686,7 +3678,8 @@
         "NIST SP 800-52 Rev. 2 sec. 3.1: servers shall not support SSL 2.0, SSL 3.0 or TLS 1.0; TLS 1.1 should not be used",
         "RFC 9325: SSL 2.0 and SSL 3.0 MUST NOT be negotiated",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3728,6 +3721,10 @@
           {
             "authority": "IETF",
             "classical": "disallowed"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "disallowed"
           }
         ],
         "reasonsInclude": []
@@ -3741,7 +3738,8 @@
         "NIST SP 800-52 Rev. 2 sec. 3.1: servers shall not support SSL 2.0, SSL 3.0 or TLS 1.0; TLS 1.1 should not be used",
         "RFC 9325: SSL 2.0 and SSL 3.0 MUST NOT be negotiated",
         "Owner's spec 'rules from four sources' (2026-12-15): each authority rates on its own; the strictest known rating, earliest authority on a tie, is the headline",
-        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken"
+        "Owner's Policy v2 (2026-12-17): row 1 ranks disallowed High like deprecated and broken",
+        "UK NCSC, Using Transport Layer Security to protect data, version 1.2"
       ],
       "context": "internal-10y",
       "evidence": {
@@ -3782,6 +3780,10 @@
           },
           {
             "authority": "IETF",
+            "classical": "disallowed"
+          },
+          {
+            "authority": "NCSC",
             "classical": "disallowed"
           }
         ],
@@ -5926,6 +5928,117 @@
         "reasonsInclude": [
           "deprecated_after_2030"
         ]
+      }
+    },
+    {
+      "id": "nginx-mixed-sslv2",
+      "rule": "sslv2",
+      "why": "SSLv2 in the mixed directive is disallowed. NIST wins the tie with IETF and NCSC.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2, Sec. 3.1",
+        "RFC 9325, Sec. 3.1.1",
+        "UK NCSC, About TLS > Deprecated protocols"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "SSLv2",
+        "purpose": "other"
+      },
+      "fixture": {
+        "file": "nginx.conf",
+        "line": 3
+      },
+      "expect": {
+        "ruleId": "sslv2",
+        "exposure": "not_applicable",
+        "classical": "disallowed",
+        "tier": "high",
+        "purposes": [
+          "other"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [
+          {
+            "code": "replace_with",
+            "algorithms": [
+              "TLSv1.3",
+              "TLSv1.2"
+            ]
+          }
+        ],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "disallowed"
+          },
+          {
+            "authority": "IETF",
+            "classical": "disallowed"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "disallowed"
+          }
+        ],
+        "reasonsInclude": []
+      }
+    },
+    {
+      "id": "nginx-mixed-tlsv1-3",
+      "rule": "tlsv1-3",
+      "why": "TLS 1.3 in the same directive is acceptable under the recommended profile. The version alone leaves key exchange and authentication unverified.",
+      "sources": [
+        "NIST SP 800-52 Rev. 2, Sec. 3.1",
+        "UK NCSC, Introduction > Key recommendations"
+      ],
+      "context": "internal-10y",
+      "evidence": {
+        "kind": "config",
+        "algorithm": "TLSv1.3",
+        "purpose": "other"
+      },
+      "fixture": {
+        "file": "nginx.conf",
+        "line": 3
+      },
+      "expect": {
+        "ruleId": "tlsv1-3",
+        "exposure": "not_applicable",
+        "classical": "acceptable",
+        "tier": "low",
+        "purposes": [
+          "other"
+        ],
+        "purposesAssumed": false,
+        "keyBits": null,
+        "keyBitsFromName": false,
+        "advice": [],
+        "missingFacts": [
+          "key_exchange",
+          "authentication"
+        ],
+        "assumedFacts": [],
+        "headline": "NIST",
+        "ratings": [
+          {
+            "authority": "NIST",
+            "classical": "acceptable"
+          },
+          {
+            "authority": "NCSC",
+            "classical": "acceptable"
+          }
+        ],
+        "reasonsInclude": []
       }
     }
   ]
