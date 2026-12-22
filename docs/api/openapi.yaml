@@ -2762,6 +2762,7 @@ components:
       - visited
       - eligible
       - coverage
+      - omissions
       properties:
         id: *id001
         assetId: *id001
@@ -2840,6 +2841,19 @@ components:
           items:
             $ref: '#/components/schemas/CoverageUnit'
           maxItems: 100
+        omissions:
+          description: >-
+            The collector's reasons the scan did not cover all of its scope:
+            inaccessible (files it could not read), excluded (paths the scope
+            excludes), unsupported (symbolic links and special files, never
+            followed, or formats it does not read), budget (a size, depth or
+            time limit), spool, unstable or cancelled. Empty while the scan is
+            open.
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            enum: [inaccessible, excluded, unsupported, budget, spool, unstable, cancelled]
     AuditEvent:
       type: object
       additionalProperties: false

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -211,14 +212,20 @@ func TestGetScanReportsLifecycle(t *testing.T) {
 	id := f.startScan(t, c, scanSpec{})
 	st, err := f.store.GetScan(ctx, id)
 	if err != nil || st.ID != id || st.AssetID != hostAsset || st.State != "open" || st.Outcome != nil ||
-		st.ProjectedAt != nil || st.Coverage == nil || len(st.Coverage) != 0 {
+		st.ProjectedAt != nil || st.Coverage == nil || len(st.Coverage) != 0 || st.Omissions == nil || len(st.Omissions) != 0 {
 		t.Fatalf("open: %+v %v", st, err)
 	}
-	f.sealScan(t, c, id, scanSpec{outcome: "partial"})
+	// A partial scan says why: the omissions its collector reported.
+	f.sealScan(t, c, id, scanSpec{outcome: "partial", omits: []string{"unsupported", "inaccessible"}})
 	st, err = f.store.GetScan(ctx, id)
 	if err != nil || st.State != "sealed" || st.Outcome == nil || *st.Outcome != "partial" || st.ProjectedAt != nil ||
-		len(st.Coverage) != 1 || st.Coverage[0].Detector != "x509" || st.Coverage[0].Eligible == nil || *st.Coverage[0].Eligible != 1 {
+		len(st.Coverage) != 1 || st.Coverage[0].Detector != "x509" || st.Coverage[0].Eligible == nil || *st.Coverage[0].Eligible != 1 ||
+		!slices.Equal(st.Omissions, []string{"unsupported", "inaccessible"}) {
 		t.Fatalf("sealed: %+v %v", st, err)
+	}
+	list, err := f.store.ListScans(ctx, inventory.ScanQuery{Limit: 10})
+	if err != nil || len(list.Items) != 1 || !slices.Equal(list.Items[0].Omissions, []string{"unsupported", "inaccessible"}) {
+		t.Fatalf("list: %+v %v", list, err)
 	}
 	f.drain(t)
 	if st, err = f.store.GetScan(ctx, id); err != nil || st.ProjectedAt == nil {

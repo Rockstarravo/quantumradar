@@ -703,6 +703,11 @@ type ScanStatus struct {
 	Visited  int64                    `json:"visited"`
 	Eligible *int64                   `json:"eligible"`
 	Coverage []contracts.CoverageUnit `json:"coverage"`
+	// Omissions are the collector's reasons a scan did not cover all of
+	// its scope (for example, unsupported for links and special files it
+	// never follows, inaccessible for files it could not read). Empty
+	// while the scan is open.
+	Omissions []string `json:"omissions"`
 }
 
 // ScanPage is one newest-first keyset page of scans.
@@ -726,7 +731,7 @@ var scanStates = map[string]bool{"open": true, "sealed": true, "expired": true}
 const scanCursorLen = 8 + 16
 
 const scanColumns = `SELECT s.id::text, s.asset_id::text, h.display_handle, s.collector_id::text, s.mode, s.source,
-		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage,
+		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage, s.omissions,
 		EXISTS (SELECT 1 FROM job j WHERE j.kind = $1 AND j.dedupe_key = s.id::text AND j.state = 'failed'),
 		(SELECT count(*) FROM scan_batch b WHERE b.scan_id = s.id),
 		(SELECT coalesce(sum(b.observation_count), 0) FROM scan_batch b WHERE b.scan_id = s.id)
@@ -742,7 +747,7 @@ func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 		jobFailed         bool
 	)
 	if err := row.Scan(&st.ID, &st.AssetID, &st.AssetName, &st.CollectorID, &st.Mode, &st.Source, &started, &received,
-		&finished, &st.State, &st.Outcome, &projected, &coverage, &jobFailed, &st.Batches, &st.Observations); err != nil {
+		&finished, &st.State, &st.Outcome, &projected, &coverage, &st.Omissions, &jobFailed, &st.Batches, &st.Observations); err != nil {
 		return ScanStatus{}, time.Time{}, err
 	}
 	st.StartedAt, st.ReceivedAt = timestamp(started), timestamp(received)
@@ -763,6 +768,9 @@ func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 			projection = "failed"
 		}
 		st.Projection = &projection
+	}
+	if st.Omissions == nil {
+		st.Omissions = []string{}
 	}
 	st.Coverage = []contracts.CoverageUnit{}
 	if coverage != nil {

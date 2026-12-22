@@ -61,10 +61,10 @@ COPY --from=build --chmod=0555 /out/server /out/worker /out/collector /out/quant
 COPY --from=web /web/dist /usr/share/quantumradar/web
 COPY deploy/keycloak/quantumradar-realm.json /usr/share/quantumradar/keycloak/
 COPY --chmod=0555 deploy/quickstart/*.sh /usr/share/quantumradar/quickstart/
-COPY --chmod=0444 deploy/quickstart/demo-policy.json /usr/share/quantumradar/quickstart/
+COPY --chmod=0444 deploy/quickstart/test-host-policy.json /usr/share/quantumradar/quickstart/
 # Mount points: volumes created over them take this ownership and mode, so
 # the collector's state directory starts private to its user.
 RUN install -d -m 0755 /config \
-    && install -d -m 0700 -o 65532 -g 65532 /var/lib/quantumradar /enroll /demo-state
+    && install -d -m 0700 -o 65532 -g 65532 /var/lib/quantumradar /enroll /test-host-state
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/server"]

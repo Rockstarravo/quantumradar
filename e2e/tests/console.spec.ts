@@ -1,4 +1,5 @@
-// The console against the real server, worker, Keycloak and demo collector.
+// The console against the real server, worker and Keycloak, with the test
+// host the preflight check adds (docker compose --profile preflight-check).
 // Each test also fails on a CSP violation or a page error (see helpers.ts).
 import { randomBytes } from "node:crypto";
 import { expect, expectAccessible, signInAtKeycloak, test } from "./helpers";
@@ -13,9 +14,9 @@ const pages = [
   { hash: "#/health", title: "System health" },
 ];
 
-test("the demo collector's findings arrive and open in a drawer", async ({ page }) => {
+test("the preflight test host's findings arrive and open in a drawer", async ({ page }) => {
   test.setTimeout(270_000);
-  // The demo collector's first scan may still be on its way.
+  // The test host's first scan may still be on its way.
   await expect(async () => {
     await page.goto("/#/findings");
     await expect(page.getByRole("button", { name: /^Details: / }).first()).toBeVisible({ timeout: 2_000 });
@@ -43,6 +44,17 @@ test("the demo collector's findings arrive and open in a drawer", async ({ page 
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(details).toBeFocused();
+
+  // Its scan is listed by the host's name; a partial one says why.
+  await page.goto("/#/scan");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name: "preflight-test-host" }) })
+    .first();
+  await expect(row).toBeVisible();
+  if (await row.getByText("Partial", { exact: true }).isVisible()) {
+    await expect(row.locator("small.muted").first()).toHaveText(/\.$/);
+  }
 });
 
 for (const { hash, title } of pages) {

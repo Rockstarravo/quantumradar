@@ -9,13 +9,23 @@ An open-source, vendor-agnostic platform for cryptographic discovery, inventory,
 
 ## Quickstart
 
-With Docker and Compose v2, one command starts everything: PostgreSQL, the server with the console, a worker, Keycloak and a demo collector.
+With Docker and Compose v2, one command starts QuantumRadar itself: PostgreSQL, the server with the console, a worker and Keycloak.
 
 ```sh
-docker compose up -d && docker compose logs -f seed
+docker compose up -d && docker compose logs -f welcome
 ```
 
-The `seed` step prints the console's address, `https://localhost:10443`, and the first password of the `admin` user. Keycloak asks for a new password at the first sign-in. The demo collector scans its own `/etc`, so findings appear within a minute or two. `docker compose down -v` removes everything, data included.
+The `welcome` step prints the console's address, `https://localhost:10443`, and the first password of the `admin` user. Keycloak asks for a new password at the first sign-in. No host is registered yet: add one in the console (Fleet, Add a host) and install its collector, as in production. `docker compose down -v` removes everything, data included.
+
+### Preflight check
+
+To check the whole path on this machine before adding real hosts, start the quickstart with the `preflight-check` profile:
+
+```sh
+docker compose --profile preflight-check up -d
+```
+
+It adds one host, `preflight-test-host`, in a container of its own, by the same steps an operator follows: the host and its scope are registered, an enrollment is issued, and the host's collector enrolls with it, receives its own client certificate and connects to the server with it. It then scans that container's `/etc` every 15 minutes, as an installed collector's timer does, and its findings appear in the console within a minute or two. A scan of `/etc` usually ends Partial, and the console says why: symbolic links are never followed and some files, such as `/etc/shadow`, cannot be read by the collector's user.
 
 The first start runs `server init`. It generates the following into a Docker volume:
 - a development TLS root, `public/ca.pem`, and certificates for the server and Keycloak;
