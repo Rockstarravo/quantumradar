@@ -80,14 +80,17 @@ func algorithms(fs []inventory.Finding) []string {
 
 func TestFindingFiltersAndConcerns(t *testing.T) {
 	f := queryFixture(t)
+	// Concerns come from the ranking (TestConcernsFollowTheRating).
+	f.rankAll(t)
 	for name, tc := range map[string]struct {
 		q    inventory.FindingQuery
 		want []string
 	}{
 		"weak keys": {inventory.FindingQuery{Concern: inventory.ConcernWeakKey},
 			[]string{"alpha host/EC", "alpha host/RSA", "host-1/EC", "host-1/RSA"}},
-		"legacy algorithms": {inventory.FindingQuery{Concern: inventory.ConcernLegacyAlgorithm},
-			[]string{"alpha host/SHA-1", "host-1/SHA-1"}},
+		// A certificate's SHA-1 of unknown use: NIST "can't tell", so the
+		// rating raises no concern of its own.
+		"legacy algorithms": {inventory.FindingQuery{Concern: inventory.ConcernLegacyAlgorithm}, []string{}},
 		"algorithm, any case": {inventory.FindingQuery{Algorithm: "rsa"},
 			[]string{"alpha host/RSA", "alpha host/RSA", "host-1/RSA", "host-1/RSA"}},
 		"one host": {inventory.FindingQuery{AssetID: alphaAsset, Concern: inventory.ConcernWeakKey},
@@ -106,21 +109,21 @@ func TestFindingFiltersAndConcerns(t *testing.T) {
 	// Concerns come with each finding.
 	for _, fd := range listAll(t, f, inventory.FindingQuery{AssetID: hostAsset}) {
 		alg := *fd.Evidence.Algorithm
-		var want []string
-		switch {
-		case alg == "SHA-1":
-			want = []string{inventory.ConcernLegacyAlgorithm}
-		case *fd.Evidence.KeyBits < 2048 && alg == "RSA", *fd.Evidence.KeyBits < 224 && alg == "EC":
+		bits := int64(0)
+		if fd.Evidence.KeyBits != nil {
+			bits = *fd.Evidence.KeyBits
+		}
+		want := []string{}
+		if bits < 2048 && alg == "RSA" || bits < 224 && alg == "EC" {
 			want = []string{inventory.ConcernWeakKey}
-		default:
-			want = []string{}
 		}
 		if !slices.Equal(fd.Concerns, want) || fd.AssetName != "host-1" {
-			t.Errorf("%s %d: concerns %v, name %q", alg, *fd.Evidence.KeyBits, fd.Concerns, fd.AssetName)
+			t.Errorf("%s %d: concerns %v, name %q", alg, bits, fd.Concerns, fd.AssetName)
 		}
 	}
 
-	// A stale finding leaves the current set; one without evidence raises no concern.
+	// A stale finding leaves the current set; one without evidence keeps
+	// the concerns of its ranking.
 	ctx := context.Background()
 	_, err := f.pool.Exec(ctx, `UPDATE finding f SET status = 'stale' FROM observation o
 		WHERE o.id = f.last_observation_id AND f.asset_id = $1 AND o.algorithm = 'SHA-1'`, hostAsset)
@@ -130,10 +133,15 @@ func TestFindingFiltersAndConcerns(t *testing.T) {
 	}
 	_, err = f.pool.Exec(ctx, `UPDATE finding SET last_observation_id = NULL WHERE asset_id = $1`, alphaAsset)
 	must(t, err)
+	weak := 0
 	for _, fd := range listAll(t, f, inventory.FindingQuery{AssetID: alphaAsset}) {
-		if fd.Evidence != nil || len(fd.Concerns) != 0 {
+		if fd.Evidence != nil {
 			t.Errorf("finding without evidence: %+v", fd)
 		}
+		weak += len(fd.Concerns)
+	}
+	if weak != 2 {
+		t.Errorf("alpha host without evidence: %d concerns, want 2", weak)
 	}
 }
 
@@ -227,12 +235,22 @@ func TestSummarizeFindings(t *testing.T) {
 	_, err := f.pool.Exec(ctx, `UPDATE finding f SET status = 'stale' FROM observation o
 		WHERE o.id = f.last_observation_id AND f.asset_id = $1 AND o.algorithm = 'Ed25519'`, hostAsset)
 	must(t, err)
+	// Unranked, nothing is known to be weak; ranked, the RSA and EC keys
+	// under their sizes are (TestConcernsFollowTheRating).
 	s, err := f.store.SummarizeFindings(ctx)
 	must(t, err)
-	if s.Total != 11 || s.New != 11 || s.Changed != 0 || s.Stale != 1 || s.WeakKeys != 4 || s.LegacyAlgorithms != 2 || s.AsOf == "" {
+	if s.WeakKeys != 0 || s.LegacyAlgorithms != 0 {
+		t.Fatalf("unranked concerns: %+v", s)
+	}
+	f.rankAll(t)
+	s, err = f.store.SummarizeFindings(ctx)
+	must(t, err)
+	if s.Total != 11 || s.New != 11 || s.Changed != 0 || s.Stale != 1 || s.WeakKeys != 4 || s.LegacyAlgorithms != 0 || s.AsOf == "" {
 		t.Fatalf("summary: %+v", s)
 	}
-	wantAlg := []inventory.Count{{Key: "RSA", Count: 4}, {Key: "EC", Count: 2}, {Key: "ECDSA", Count: 2}, {Key: "SHA-1", Count: 2}, {Key: "ED25519", Count: 1}}
+	// Grouped without regard to case, each named as the evidence spells it.
+	wantAlg := []inventory.Count{{Key: "RSA", Name: "RSA", Count: 4}, {Key: "EC", Name: "EC", Count: 2}, {Key: "ECDSA", Name: "ECDSA", Count: 2},
+		{Key: "SHA-1", Name: "SHA-1", Count: 2}, {Key: "ED25519", Name: "Ed25519", Count: 1}}
 	if !slices.Equal(s.ByAlgorithm, wantAlg) {
 		t.Fatalf("by algorithm: %+v", s.ByAlgorithm)
 	}

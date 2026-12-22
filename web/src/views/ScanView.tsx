@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus } from "../api";
 import { Ago, Id, Status } from "../Status";
-import { detectorLabel } from "../labels";
+import { detectorLabel, omissionText } from "../labels";
 import { CopyButton } from "../CopyButton";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
@@ -54,15 +54,27 @@ export function scanChips(s: ScanStatus): { text: string; tone: Tone }[] {
   return chips;
 }
 
+// partialReason says why a partial scan missed part of its scope, as one
+// sentence, or nothing when the scan is not partial or gave no reason.
+export function partialReason(s: ScanStatus): string {
+  if (s.outcome !== "partial" || s.omissions.length === 0) return "";
+  const text = s.omissions.map(omissionText).join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
 function Chips({ scan }: { scan: ScanStatus }) {
+  const reason = partialReason(scan);
   return (
-    <span className="chips">
-      {scanChips(scan).map((c) => (
-        <span key={c.text} className={`chip chip-${c.tone}`}>
-          {c.text}
-        </span>
-      ))}
-    </span>
+    <>
+      <span className="chips">
+        {scanChips(scan).map((c) => (
+          <span key={c.text} className={`chip chip-${c.tone}`}>
+            {c.text}
+          </span>
+        ))}
+      </span>
+      {reason && <small className="muted">{reason}</small>}
+    </>
   );
 }
 
@@ -101,7 +113,12 @@ export function scanGuidance(scan: ScanStatus | undefined): string {
   if (scan.outcome === "failed") return "Collection failed. Open the scan details and check the collector logs.";
   if (scan.projection === "failed") return "Findings could not be updated. Open the scan details to review the failure.";
   if (scan.projection === "pending") return "Processing results. The findings list may still show earlier data.";
-  if (scan.outcome === "partial") return "Coverage was partial. Check the scan details for skipped items.";
+  if (scan.outcome === "partial") {
+    const reason = partialReason(scan);
+    return reason
+      ? `Coverage was partial: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`
+      : "Coverage was partial. Check the scan details for skipped items.";
+  }
   if (!scan.observations) return "No items were reported. Check the scan scope before drawing conclusions.";
   return "Results processed. Open this host’s findings to review priorities.";
 }
@@ -216,10 +233,12 @@ function NextSteps({ scan, role, onRetried }: { scan: ScanStatus; role: Role; on
     lines.push(
       "The collector reported that this scan failed. It tries again on its next scheduled run. If this keeps happening, look at the collector's log on the host.",
     );
-  else if (scan.outcome === "partial")
+  else if (scan.outcome === "partial") {
+    const reason = partialReason(scan);
     lines.push(
-      "Some of what this scan should have read was not read (see the table below). What it found is kept, but a partial scan never marks a finding as removed. The next scheduled run tries again.",
+      `${reason ? `This scan did not read all of its scope: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : "Some of what this scan should have read was not read (see the table below)."} What it found is kept, but a partial scan never marks a finding as removed. The next scheduled run tries again.`,
     );
+  }
   const failed = scan.projection === "failed";
   if (failed) lines.push("The scan finished, but the findings could not be updated from it, even after several tries.");
   if (!lines.length) return null;

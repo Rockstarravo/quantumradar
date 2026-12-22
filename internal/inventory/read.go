@@ -166,25 +166,25 @@ const headlineSQL = `(4 - coalesce(fa.headline_severity, -1::smallint))::smallin
 // unrankedHeadline is the headline position of a finding not yet ranked.
 const unrankedHeadline = 5
 
-// Concerns a finding's evidence can raise. They are judged from the latest
-// observation alone, so a finding whose evidence retention removed raises
-// none. Quantum risk arrives in milestone 4 as a separate field.
+// Concerns a finding raises. They are derived here, and only here, from
+// the finding's stored assessment: the Concerns column, the concern filter
+// and the summary counts all read these two predicates. A finding not yet
+// ranked raises none, and the console says it is not known yet; one whose
+// evidence retention removed keeps the concerns of its assessment.
 const (
-	// ConcernWeakKey: an RSA, DSA or Diffie-Hellman key under 2048 bits, an
-	// elliptic-curve key under 224 bits, or an SSH key exchange whose name
-	// fixes such a key (diffie-hellman-group1-sha1, rsa1024-sha1).
+	// ConcernWeakKey: the rule's result names the key size as the reason
+	// (reason code weak_key_size), as for RSA under 2048 bits.
 	ConcernWeakKey = "weak_key"
-	// ConcernLegacyAlgorithm: MD5, HMAC-MD5, SHA-1, DES, triple DES, RC2 or
-	// RC4, under any of the names the rules know.
+	// ConcernLegacyAlgorithm: the headline rating is deprecated, disallowed
+	// or broken, for a reason other than the key size, as for TLS 1.0,
+	// MD5 or triple DES.
 	ConcernLegacyAlgorithm = "legacy_algorithm"
 )
 
 const (
-	weakKeySQL = `(upper(o.algorithm) IN ('RSA', 'DSA', 'DH') AND o.key_bits < 2048
-		OR upper(o.algorithm) IN ('EC', 'ECDSA', 'ECDH') AND o.key_bits < 224
-		OR upper(o.algorithm) IN ('DIFFIE-HELLMAN-GROUP1-SHA1', 'RSA1024-SHA1'))`
-	legacyAlgorithmSQL = `(upper(o.algorithm) IN ('MD5', 'SHA-1', 'SHA1', 'DES', '3DES', 'DESEDE', 'TRIPLEDES', '3DES-CBC', 'RC2', 'RC4',
-		'ARCFOUR', 'ARCFOUR128', 'ARCFOUR256', 'HMAC-MD5', 'HMAC-MD5-96'))`
+	keySizeReasonSQL   = `fa.assessment->'reasonCodes' @> '["weak_key_size"]'::jsonb`
+	weakKeySQL         = `(` + keySizeReasonSQL + `)`
+	legacyAlgorithmSQL = `(fa.headline_severity >= 2 AND NOT ` + keySizeReasonSQL + `)`
 )
 
 // Finding states. Current findings are new, changed or present.
@@ -495,12 +495,12 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 			}
 			e.ObservedAt = timestamp(*observedAt)
 			f.Evidence = &e
-			if weak {
-				f.Concerns = append(f.Concerns, ConcernWeakKey)
-			}
-			if legacy {
-				f.Concerns = append(f.Concerns, ConcernLegacyAlgorithm)
-			}
+		}
+		if weak {
+			f.Concerns = append(f.Concerns, ConcernWeakKey)
+		}
+		if legacy {
+			f.Concerns = append(f.Concerns, ConcernLegacyAlgorithm)
 		}
 		f.Quotes = quotesFor(f.Assessment, s.rules)
 		page.Items = append(page.Items, f)
@@ -599,7 +599,7 @@ func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
 		}
 		return rows.Err()
 	}
-	if err := collect(`SELECT upper(o.algorithm), '', count(*) FROM finding f JOIN observation o ON o.id = f.last_observation_id
+	if err := collect(`SELECT upper(o.algorithm), mode() WITHIN GROUP (ORDER BY o.algorithm), count(*) FROM finding f JOIN observation o ON o.id = f.last_observation_id
 		WHERE `+current+` AND o.algorithm IS NOT NULL GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT $1`, &out.ByAlgorithm); err != nil {
 		return FindingSummary{}, err
 	}
@@ -703,6 +703,11 @@ type ScanStatus struct {
 	Visited  int64                    `json:"visited"`
 	Eligible *int64                   `json:"eligible"`
 	Coverage []contracts.CoverageUnit `json:"coverage"`
+	// Omissions are the collector's reasons a scan did not cover all of
+	// its scope (for example, unsupported for links and special files it
+	// never follows, inaccessible for files it could not read). Empty
+	// while the scan is open.
+	Omissions []string `json:"omissions"`
 }
 
 // ScanPage is one newest-first keyset page of scans.
@@ -726,7 +731,7 @@ var scanStates = map[string]bool{"open": true, "sealed": true, "expired": true}
 const scanCursorLen = 8 + 16
 
 const scanColumns = `SELECT s.id::text, s.asset_id::text, h.display_handle, s.collector_id::text, s.mode, s.source,
-		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage,
+		s.started_at, s.received_at, s.finished_at, s.state, s.outcome, s.projected_at, s.coverage, s.omissions,
 		EXISTS (SELECT 1 FROM job j WHERE j.kind = $1 AND j.dedupe_key = s.id::text AND j.state = 'failed'),
 		(SELECT count(*) FROM scan_batch b WHERE b.scan_id = s.id),
 		(SELECT coalesce(sum(b.observation_count), 0) FROM scan_batch b WHERE b.scan_id = s.id)
@@ -742,7 +747,7 @@ func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 		jobFailed         bool
 	)
 	if err := row.Scan(&st.ID, &st.AssetID, &st.AssetName, &st.CollectorID, &st.Mode, &st.Source, &started, &received,
-		&finished, &st.State, &st.Outcome, &projected, &coverage, &jobFailed, &st.Batches, &st.Observations); err != nil {
+		&finished, &st.State, &st.Outcome, &projected, &coverage, &st.Omissions, &jobFailed, &st.Batches, &st.Observations); err != nil {
 		return ScanStatus{}, time.Time{}, err
 	}
 	st.StartedAt, st.ReceivedAt = timestamp(started), timestamp(received)
@@ -763,6 +768,9 @@ func scanStatus(row pgx.Row) (ScanStatus, time.Time, error) {
 			projection = "failed"
 		}
 		st.Projection = &projection
+	}
+	if st.Omissions == nil {
+		st.Omissions = []string{}
 	}
 	st.Coverage = []contracts.CoverageUnit{}
 	if coverage != nil {

@@ -11,9 +11,3 @@ import (
 func (s *Store) ProjectLease(ctx context.Context, lease *jobs.Lease) error {
 	return s.project(ctx, lease)
 }
-
-// The concern predicates, for the parity test against internal/knowledge.
-const (
-	WeakKeySQL         = weakKeySQL
-	LegacyAlgorithmSQL = legacyAlgorithmSQL
-)

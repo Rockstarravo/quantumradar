@@ -694,5 +694,6 @@ func (a *operatorAPI) whoami(w http.ResponseWriter, r *http.Request, id string, 
 		writeError(w, http.StatusBadRequest, "invalid_query", id)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"subject": p.Subject, "role": p.Role.String()})
+	// name is for display only; empty when the sign-in gave none.
+	writeJSON(w, http.StatusOK, map[string]string{"subject": p.Subject, "name": p.Name, "role": p.Role.String()})
 }

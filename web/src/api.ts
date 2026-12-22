@@ -10,6 +10,8 @@ export const roleRank: Record<Role, number> = { viewer: 1, analyst: 2, operator:
 
 export interface Session {
   subject: string;
+  // The display name or email the sign-in gave, if any: shown, never trusted.
+  name?: string;
   role: Role;
 }
 
@@ -215,6 +217,8 @@ export interface ScanStatus {
   visited: number;
   eligible: number | null;
   coverage: CoverageUnit[];
+  // The collector's reasons the scan missed part of its scope.
+  omissions: string[];
 }
 
 export interface ScanFilters {

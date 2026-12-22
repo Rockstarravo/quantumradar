@@ -12,7 +12,7 @@ import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
-import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
+import { listHash, partialReason, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
 import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
@@ -438,7 +438,7 @@ group("console", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
     expect(screen.getByText("no longer kept")).toBeTruthy();
-    expect(screen.getByText("none")).toBeTruthy();
+    expect(screen.getByText("not known yet")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true));
     expect(findingsQuery()?.get("cursor")).toBe("c2");
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
@@ -942,6 +942,120 @@ group("console", () => {
     expect(d.getByText("The priority comes from the headline rating plus the host details.")).toBeTruthy();
     expect(d.getByText("Disallowed today")).toBeTruthy();
     expect(d.queryByText(/is QuantumRadar’s assessment/)).toBeNull();
+  });
+
+  // Item 1: the priority line gives the reason that applies to this
+  // finding, from its own reason codes, not the tier's "or" definition.
+  it("says why a finding has its priority, from its own reasons", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    const tls10 = { ...tlsv1, reasonCodes: ["weak_today", "deprecated_protocol_version"], missingFacts: ["key_exchange", "authentication"] };
+    const rsaKex = {
+      ...rsaAssessment,
+      purposes: ["key_exchange"],
+      assumedFacts: ["confidentialityYears"],
+      reasonCodes: ["quantum_vulnerable_short_lived_secret", "shor_factoring", "transition_by_2035"],
+    };
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(1, { assessment: tls10, rankingPending: false, quotes: tlsQuotes }),
+        finding(2, { assessment: rsaKex, rankingPending: false, fingerprint: "2".repeat(64) }),
+        finding(3, { assessment: { ...tls10, classical: "deprecated", headlineAuthority: "" }, rankingPending: false, fingerprint: "3".repeat(64) }),
+        finding(4, { assessment: { ...tls10, classical: "broken" }, rankingPending: false, fingerprint: "4".repeat(64) }),
+        finding(5, { assessment: { ...rsaKex, reasonCodes: ["shor_factoring"] }, rankingPending: false, fingerprint: "5".repeat(64) }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const line = (row: number) => {
+      fireEvent.click(within(within(table).getAllByRole("row")[row]!).getByRole("button", { name: /^Details/ }));
+      const dialog = screen.getByRole("dialog");
+      const text = dialog.querySelector(".priority-line .muted")!.textContent;
+      const or = within(dialog).queryByText(/weak today, or open to a quantum computer/);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      return { text, or };
+    };
+    // TLS 1.0: High because NIST disallows it today; never the "or" sentence.
+    expect(line(1)).toEqual({ text: "High: NIST disallows it today.", or: null });
+    // RSA key exchange on a host whose secrecy period is assumed: Medium, for its own reason only.
+    expect(line(2)).toEqual({ text: "Medium: A quantum computer could break its key exchange; the data must stay secret under 5 years.", or: null });
+    expect(line(3).text).toBe("High: a source deprecates it today.");
+    expect(line(4).text).toBe("High: NIST rates it broken today.");
+    // With no ranking reason the tier's own meaning is all there is to say.
+    expect(line(5).text).toBe("Open to a quantum computer: plan the move.");
+    // The badge's tooltip still defines the tier.
+    expect(within(within(table).getAllByRole("row")[1]!).getByText("High").getAttribute("title")).toMatch(/^Move first/);
+  });
+
+  // Item 2: a finding not ranked yet has concerns not known yet, never "none".
+  it("says a finding's concerns are not known until it is ranked", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, {
+      items: [
+        finding(2, { concerns: [] }),
+        finding(3, { assessment: tlsv1, rankingPending: false, concerns: ["legacy_algorithm"], fingerprint: "3".repeat(64) }),
+        finding(4, { assessment: rsaAssessment, rankingPending: false, concerns: [], fingerprint: "4".repeat(64) }),
+      ],
+      nextCursor: null,
+    });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const rows = within(await screen.findByRole("table")).getAllByRole("row");
+    const cell = (n: number) => rows[n]!.querySelector('td[data-label="Concerns"]')!.textContent;
+    expect(cell(1)).toBe("not known yet");
+    expect(cell(2)).toBe("Legacy algorithm");
+    expect(cell(3)).toBe("none");
+    expect(within(rows[2]!).getByText("Legacy algorithm").getAttribute("title")).toMatch(/deprecates, disallows or rates broken/);
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    expect(within(screen.getByRole("dialog")).getByText("not known yet").getAttribute("title")).toBe("Not known until the worker ranks it.");
+  });
+
+  // Item 4: names, not IDs, on the header, the filter chips and the algorithm list.
+  it("names the signed-in person, the chosen host and the algorithm, not their IDs", async () => {
+    const host = "11111111-1111-4111-8111-111111111111";
+    replies["/auth/session"] = json(200, { subject: "0c9a6e1e-5f0f-4d84-9d0e-1d1c5a8a3f10", name: "Olga Operator", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, {
+      ...summary,
+      byAlgorithm: [
+        { key: "TLSV1", name: "TLSv1", count: 1 },
+        { key: "EC", count: 5 },
+      ],
+    });
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    // A reload with the filters in the address still shows the names.
+    window.location.hash = `#/findings?assetId=${host}&algorithm=tlsv1&concern=weak_key&priority=high&state=stale`;
+    render(<App />);
+    await screen.findByRole("table");
+    expect(document.querySelector("header .who")!.textContent).toBe("Olga Operator · viewer");
+    expect(screen.queryByText(/0c9a6e1e/)).toBeNull();
+    const active = within(screen.getByRole("group", { name: "Active filters" }));
+    expect(active.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Reset show · Not seen recently",
+      "Reset priority · High",
+      "Reset concern · Weak key",
+      "Reset host · web-01",
+      "Reset algorithm · TLSv1",
+    ]);
+    expect(screen.getByRole("button", { name: "TLSv1 · 1" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "TLSv1" })).toBeTruthy();
+    expect(screen.queryByText(host)).toBeNull();
+  });
+
+  it("names a chosen host the summary does not list from its findings, or plainly", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, { ...summary, byAsset: [] });
+    replies["/v1/findings"] = json(200, { items: [finding(1, { assetName: "db-02" })], nextCursor: null });
+    window.location.hash = "#/findings?assetId=33333333-3333-4333-8333-333333333333";
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Reset host · the chosen host" })).toBeTruthy();
+    expect(document.querySelector("header .who")!.textContent).toBe("viewer-1 · viewer");
+    act(() => {
+      window.location.hash = "#/findings?assetId=11111111-1111-4111-8111-111111111111";
+    });
+    expect(await screen.findByRole("button", { name: "Reset host · db-02" })).toBeTruthy();
   });
 
   it("says what a source needs to rate it, and when the quotes are not at hand", async () => {
@@ -2370,6 +2484,7 @@ group("live views", () => {
     visited: 0,
     eligible: null,
     coverage: [],
+    omissions: [],
     ...over,
   });
   const sealed = (over: Partial<ScanStatus> = {}) =>
@@ -2418,6 +2533,15 @@ group("live views", () => {
     expect(scanGuidance(sealed({ projection: "failed" }))).toContain("could not be updated");
     expect(scanGuidance(sealed({ projection: "pending" }))).toContain("earlier data");
     expect(scanGuidance(sealed())).toContain("partial");
+    // A partial scan says why, in words, for every scan, not only one setup.
+    expect(scanGuidance(sealed({ omissions: ["unsupported", "inaccessible"] }))).toBe(
+      "Coverage was partial: some items are never read, such as symbolic links and special files; some files could not be read.",
+    );
+    expect(partialReason(sealed({ omissions: ["excluded", "budget", "spool", "unstable", "cancelled", "brand_new"] }))).toBe(
+      "Some paths are excluded by the scope; a size, depth or time limit was reached; the collector had no room to keep results; files changed during the scan; the scan was stopped; brand_new.",
+    );
+    expect(partialReason(sealed())).toBe("");
+    expect(partialReason(sealed({ outcome: "complete", omissions: ["excluded"] }))).toBe("");
     expect(scanGuidance(sealed({ outcome: "complete", observations: 0 }))).toContain("scope");
     expect(scanGuidance(sealed({ outcome: "complete", observations: 1 }))).toContain("review priorities");
   });
@@ -2474,7 +2598,11 @@ group("live views", () => {
 
   it("lists scans with names, states and progress, and keeps them fresh in the background", async () => {
     const empty = "55555555-5555-4555-8555-555555555555";
-    let items = [scan(), sealed(), sealed({ id: empty, assetName: "empty-01", outcome: "complete", visited: 0, eligible: 0 })];
+    let items = [
+      scan(),
+      sealed({ omissions: ["inaccessible"] }),
+      sealed({ id: empty, assetName: "empty-01", outcome: "complete", visited: 0, eligible: 0 }),
+    ];
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/scans"] = () => json(200, { items, nextCursor: null });
     window.location.hash = "#/scan";
@@ -2486,6 +2614,7 @@ group("live views", () => {
     expect(within(table).getByText("Running")).toBeTruthy();
     expect(within(table).getByText("2 minutes ago")).toBeTruthy();
     expect(within(table).getByText("Partial")).toBeTruthy();
+    expect(within(table).getByText("Some files could not be read.").className).toBe("muted");
     expect(within(table).getByRole("progressbar", { name: "Read 5 of 8" })).toBeTruthy();
     expect(within(table).getByRole("progressbar", { name: "2 batches and 140 items received so far" })).toBeTruthy();
     // A scan with nothing to read is done, not empty.
@@ -2612,7 +2741,7 @@ group("live views", () => {
   });
 
   it("tells a viewer who can update the findings, and stays quiet when a scan went to plan", async () => {
-    let current = sealed({ id: scanA, assetName: "web-01", outcome: "partial", projection: "failed" });
+    let current = sealed({ id: scanA, assetName: "web-01", outcome: "partial", projection: "failed", omissions: ["unsupported"] });
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies[`/v1/scans/${scanA}`] = () => json(200, current);
     window.location.hash = `#/scan/${scanA}`;
@@ -2620,6 +2749,7 @@ group("live views", () => {
     await tick(0);
     const next = screen.getByRole("region", { name: "What happens next" });
     expect(next.textContent).toMatch(/a partial scan never marks a finding as removed/);
+    expect(next.textContent).toMatch(/not read all of its scope: some items are never read, such as symbolic links and special files\./);
     expect(within(next).queryByRole("button")).toBeNull();
     expect(next.textContent).toMatch(/Ask an operator to update the findings again/);
     view.unmount();

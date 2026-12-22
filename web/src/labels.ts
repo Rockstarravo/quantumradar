@@ -53,9 +53,11 @@ export function concernLabel(concern: string): string {
 }
 
 // What each concern means, for tooltips and the details drawer.
+// Both come from the finding's rating, so they agree with it.
 export const concernHelp: Record<string, string> = {
-  weak_key: "An RSA, DSA or Diffie-Hellman key under 2048 bits, or an elliptic-curve key under 224 bits.",
-  legacy_algorithm: "MD5, SHA-1, DES, triple DES, RC2 or RC4: no longer considered safe.",
+  weak_key: "The rules rate its key too short today: an RSA, DSA or Diffie-Hellman key under 2048 bits, or an elliptic-curve key under 224 bits.",
+  legacy_algorithm: "A source deprecates, disallows or rates broken this algorithm or protocol version today, for a reason other than its key size.",
+  pending: "Not known until the worker ranks it.",
 };
 
 // Collector states, worst first, as the server's rule orders them. The
@@ -228,4 +230,20 @@ export function collectorAdvice(c: CollectorFacts, now: number, ago: (t: string)
         steps: [],
       };
   }
+}
+
+// Why a scan did not cover all of its scope, from the omission codes its
+// collector reported. Unknown codes from a newer collector show as they are.
+const omissions: Record<string, string> = {
+  inaccessible: "some files could not be read",
+  excluded: "some paths are excluded by the scope",
+  unsupported: "some items are never read, such as symbolic links and special files",
+  budget: "a size, depth or time limit was reached",
+  spool: "the collector had no room to keep results",
+  unstable: "files changed during the scan",
+  cancelled: "the scan was stopped",
+};
+
+export function omissionText(code: string): string {
+  return omissions[code] ?? code;
 }

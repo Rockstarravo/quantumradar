@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -60,7 +62,11 @@ func ParseRole(name string) (Role, bool) {
 // Principal is an authenticated operator.
 type Principal struct {
 	Subject string
-	Role    Role
+	// Name is what to call the person on screen, from the token's
+	// standard profile claims; empty when it carries none fit to show.
+	// It is never used to decide anything.
+	Name string
+	Role Role
 }
 
 var (
@@ -228,7 +234,28 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 	if typ, _ := extra["typ"].(string); typ != "Bearer" {
 		return Principal{}, ErrUnauthenticated
 	}
-	return Principal{Subject: std.Subject, Role: v.role(extra)}, nil
+	return Principal{Subject: std.Subject, Name: displayName(extra), Role: v.role(extra)}, nil
+}
+
+// maxName bounds a display name, in characters.
+const maxName = 128
+
+// displayName picks the first of the standard claims name, email and
+// preferred_username that is plain text of 1 to maxName characters, with
+// no control or formatting characters that could disguise it on screen.
+func displayName(claims map[string]any) string {
+	for _, key := range []string{"name", "email", "preferred_username"} {
+		s, _ := claims[key].(string)
+		s = strings.TrimSpace(s)
+		if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxName {
+			continue
+		}
+		if strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+			continue
+		}
+		return s
+	}
+	return ""
 }
 
 // role returns the highest QuantumRadar role named in the roles claim.

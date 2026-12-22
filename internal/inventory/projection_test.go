@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,6 +56,7 @@ type scanSpec struct {
 	outcome  string // complete, partial, failed
 	covered  []string
 	units    []string // raw coverage units, replacing covered
+	omits    []string // omission codes the collector reports
 	seen     []sighting
 }
 
@@ -114,7 +116,12 @@ func (spec scanSpec) finalizeBody() []byte {
 			units = append(units, fmt.Sprintf(`{"detector":%q,"detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}`, d))
 		}
 	}
-	return fmt.Appendf(nil, `{"batchCount":1,"outcome":%q,"finishedAt":"2026-12-07T00:01:00Z","coverage":[%s],"omissions":[]}`, spec.outcome, strings.Join(units, ","))
+	omits := make([]string, len(spec.omits))
+	for i, o := range spec.omits {
+		omits[i] = strconv.Quote(o)
+	}
+	return fmt.Appendf(nil, `{"batchCount":1,"outcome":%q,"finishedAt":"2026-12-07T00:01:00Z","coverage":[%s],"omissions":[%s]}`,
+		spec.outcome, strings.Join(units, ","), strings.Join(omits, ","))
 }
 
 func (f *fixture) scan(t *testing.T, collectorID string, spec scanSpec) string {
