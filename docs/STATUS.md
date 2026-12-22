@@ -2108,3 +2108,12 @@ Owner's decision (2026-12-22): one path, no demo special case. The quickstart sh
 - **Preflight check**: `docker compose --profile preflight-check up -d` adds one host, `preflight-test-host`, in a container of its own, by the operator's steps: register the host and its scope, issue an enrollment, and enroll its collector. The collector then has its own client certificate, connects over mutual TLS and runs every 15 minutes (the systemd timer's default in `deploy/collector/install.sh`), scanning that container's `/etc`. It is opt-in, and uses the same server commands as the console's Add a host wizard.
 - **Why a scan is partial**: the scan read API now returns `omissions`, the reasons the collector already sends and the server already stores (inaccessible, excluded, unsupported, budget, spool, unstable, cancelled). The console says them in words, for every scan, under the Partial chip in the scan list and the scan's details, and in the host's guidance line. For example: "Some items are never read, such as symbolic links and special files; some files could not be read." Test written first and seen failing (Go and console).
 - **End to end**: CI starts the plain quickstart, checks that no test host exists, then adds the preflight check; the browser tests use the test host's findings and its named scan.
+
+## Dependency updates of December 2026 (replaces Dependabot #87, #88, #38)
+
+The three grouped Dependabot pull requests each failed CI. This takes every update that fits the project's policies and records why the rest wait.
+
+- **Go (#88)**: golang.org/x/crypto 0.61.0, x/sys 0.51.0 and x/text 0.45.0 in the server; tool modules updated as Dependabot proposed. gremlins stays at 0.6.0: 0.8.0 needs Go 1.27, and moving `tools/go.mod` to Go 1.27 broke golangci-lint, which is built with Go 1.26.
+- **npm (#87)**: Vitest and its coverage 5.1.2, Prettier 3.10.3, Playwright 1.66.0. **Vite stays at 7.3.8**: Vite 8 depends on lightningcss, licensed MPL-2.0, which is outside the license allowlist (MIT, Apache-2.0, BSD-2/3, ISC). Owner decision needed: allow MPL-2.0 for this build-only tool, or stay on Vite 7.
+- **Images (#38)**: not taken. It moved to Node 25 and Java 22, neither a long-term-support line, and to Go 1.27.4, which Trivy flags with six HIGH standard-library CVEs fixed in 1.27.5. Go 1.26.12, already in use, has those fixes.
+- **Dependabot** now skips Vite 8, gremlins 0.8 and major image updates (and Go minor ones), so these pull requests do not come back. Digest and patch updates still come.

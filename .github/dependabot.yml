@@ -9,6 +9,11 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { go: { patterns: ['*'] } }
+    # The project builds with Go 1.26 until a planned move to 1.27;
+    # gremlins 0.8 needs Go 1.27.
+    ignore:
+      - dependency-name: github.com/go-gremlins/gremlins
+        versions: ['>=0.8.0']
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
   - package-ecosystem: npm
@@ -16,6 +21,11 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ['*'] } }
+    # Vite 8 depends on lightningcss, licensed MPL-2.0, which is outside the
+    # license allowlist. It waits for the owner's decision.
+    ignore:
+      - dependency-name: vite
+        versions: ['>=8.0.0']
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
   - package-ecosystem: pip
@@ -37,6 +47,15 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { images: { patterns: ['*'] } }
+    # Long-term-support lines only: Node 22, Java 21, and Go 1.26 until a
+    # planned move to 1.27. Digest and patch updates within them still come.
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
+      - dependency-name: golang
+        update-types: [version-update:semver-major, version-update:semver-minor]
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
   - package-ecosystem: docker-compose
