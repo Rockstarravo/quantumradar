@@ -2,7 +2,7 @@ name: 6 · End to end
 
 # Starts the whole quickstart with `docker compose up`, then drives the
 # console in desktop Chromium, light and dark, through the real Keycloak: the
-# first administrator's sign-in, the demo findings, the Add a host wizard,
+# first administrator's sign-in, the preflight test host's findings, the Add a host wizard,
 # a deep-link sign-in, a collector walked through its health states, the
 # reviewed golden answers (internal/golden) from a scanned fixture commit, and axe's WCAG 2.2 AA checks on every page, failing
 # on any CSP violation. Then installs the collector on the runner with
@@ -34,9 +34,15 @@ jobs:
       - name: docker compose up
         run: |
           docker compose config --quiet
+          # The plain quickstart: the real parts only, no host yet.
           docker compose up -d --build
-          scripts/ci/wait-exited.sh seed
-          docker compose logs init seed | grep -v 'Sign in:'
+          scripts/ci/wait-exited.sh welcome
+          docker compose logs init welcome | grep -v 'Sign in:'
+          test -z "$(docker ps -aq --filter label=com.docker.compose.service=test-host)"
+          # The preflight check adds a test host the way an operator would.
+          docker compose --profile preflight-check up -d --no-build
+          COMPOSE_PROFILES=preflight-check scripts/ci/wait-exited.sh preflight
+          docker compose --profile preflight-check logs preflight
           for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
             timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
           done

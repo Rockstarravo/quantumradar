@@ -1,11 +1,11 @@
 # Browser tests
 
-Playwright drives the console in Chromium against a running quickstart: the real server, worker, Keycloak and demo collector. Each test also
+Playwright drives the console in Chromium against a running quickstart with its preflight check: the real server, worker and Keycloak, and the test host the `preflight-check` profile adds, enrolled like any host. Each test also
 fails on a Content-Security-Policy violation or an error in the page.
 
 - **Sign-in** (`tests/sign-in.setup.ts`): the first administrator signs in with the generated password and sets a new one, as Keycloak requires.
 - **Console** (`tests/console.spec.ts`), on a desktop in light mode, then again in dark mode with reduced motion:
-  - the demo findings arrive and open in a drawer that takes and returns focus;
+  - the test host's findings arrive and open in a drawer that takes and returns focus, and its scan is listed by name;
   - every page meets WCAG 2.2 A and AA as far as axe can check;
   - the Add a host wizard adds a host and issues an enrollment, which the test then revokes;
   - signing in from a deep link returns to the same page.
@@ -25,10 +25,10 @@ fails on a Content-Security-Policy violation or an error in the page.
 
 ## Run them
 
-Start a fresh quickstart from the repository root, then point the tests at its CA and the admin's first password:
+Start a fresh quickstart with its preflight check from the repository root, then point the tests at its CA and the admin's first password:
 
 ```sh
-docker compose up -d
+docker compose --profile preflight-check up -d
 docker compose cp server:/config/public/ca.pem /tmp/qr-ca.pem
 docker compose cp server:/usr/local/bin/collector /tmp/qr-collector
 docker compose --profile source build scanner

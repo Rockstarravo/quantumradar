@@ -12,7 +12,7 @@ import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
-import { listHash, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
+import { listHash, partialReason, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
 import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
@@ -2484,6 +2484,7 @@ group("live views", () => {
     visited: 0,
     eligible: null,
     coverage: [],
+    omissions: [],
     ...over,
   });
   const sealed = (over: Partial<ScanStatus> = {}) =>
@@ -2532,6 +2533,15 @@ group("live views", () => {
     expect(scanGuidance(sealed({ projection: "failed" }))).toContain("could not be updated");
     expect(scanGuidance(sealed({ projection: "pending" }))).toContain("earlier data");
     expect(scanGuidance(sealed())).toContain("partial");
+    // A partial scan says why, in words, for every scan, not only one setup.
+    expect(scanGuidance(sealed({ omissions: ["unsupported", "inaccessible"] }))).toBe(
+      "Coverage was partial: some items are never read, such as symbolic links and special files; some files could not be read.",
+    );
+    expect(partialReason(sealed({ omissions: ["excluded", "budget", "spool", "unstable", "cancelled", "brand_new"] }))).toBe(
+      "Some paths are excluded by the scope; a size, depth or time limit was reached; the collector had no room to keep results; files changed during the scan; the scan was stopped; brand_new.",
+    );
+    expect(partialReason(sealed())).toBe("");
+    expect(partialReason(sealed({ outcome: "complete", omissions: ["excluded"] }))).toBe("");
     expect(scanGuidance(sealed({ outcome: "complete", observations: 0 }))).toContain("scope");
     expect(scanGuidance(sealed({ outcome: "complete", observations: 1 }))).toContain("review priorities");
   });
@@ -2588,7 +2598,11 @@ group("live views", () => {
 
   it("lists scans with names, states and progress, and keeps them fresh in the background", async () => {
     const empty = "55555555-5555-4555-8555-555555555555";
-    let items = [scan(), sealed(), sealed({ id: empty, assetName: "empty-01", outcome: "complete", visited: 0, eligible: 0 })];
+    let items = [
+      scan(),
+      sealed({ omissions: ["inaccessible"] }),
+      sealed({ id: empty, assetName: "empty-01", outcome: "complete", visited: 0, eligible: 0 }),
+    ];
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/scans"] = () => json(200, { items, nextCursor: null });
     window.location.hash = "#/scan";
@@ -2600,6 +2614,7 @@ group("live views", () => {
     expect(within(table).getByText("Running")).toBeTruthy();
     expect(within(table).getByText("2 minutes ago")).toBeTruthy();
     expect(within(table).getByText("Partial")).toBeTruthy();
+    expect(within(table).getByText("Some files could not be read.").className).toBe("muted");
     expect(within(table).getByRole("progressbar", { name: "Read 5 of 8" })).toBeTruthy();
     expect(within(table).getByRole("progressbar", { name: "2 batches and 140 items received so far" })).toBeTruthy();
     // A scan with nothing to read is done, not empty.
@@ -2726,7 +2741,7 @@ group("live views", () => {
   });
 
   it("tells a viewer who can update the findings, and stays quiet when a scan went to plan", async () => {
-    let current = sealed({ id: scanA, assetName: "web-01", outcome: "partial", projection: "failed" });
+    let current = sealed({ id: scanA, assetName: "web-01", outcome: "partial", projection: "failed", omissions: ["unsupported"] });
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies[`/v1/scans/${scanA}`] = () => json(200, current);
     window.location.hash = `#/scan/${scanA}`;
@@ -2734,6 +2749,7 @@ group("live views", () => {
     await tick(0);
     const next = screen.getByRole("region", { name: "What happens next" });
     expect(next.textContent).toMatch(/a partial scan never marks a finding as removed/);
+    expect(next.textContent).toMatch(/not read all of its scope: some items are never read, such as symbolic links and special files\./);
     expect(within(next).queryByRole("button")).toBeNull();
     expect(next.textContent).toMatch(/Ask an operator to update the findings again/);
     view.unmount();

@@ -217,6 +217,8 @@ export interface ScanStatus {
   visited: number;
   eligible: number | null;
   coverage: CoverageUnit[];
+  // The collector's reasons the scan missed part of its scope.
+  omissions: string[];
 }
 
 export interface ScanFilters {

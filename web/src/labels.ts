@@ -231,3 +231,19 @@ export function collectorAdvice(c: CollectorFacts, now: number, ago: (t: string)
       };
   }
 }
+
+// Why a scan did not cover all of its scope, from the omission codes its
+// collector reported. Unknown codes from a newer collector show as they are.
+const omissions: Record<string, string> = {
+  inaccessible: "some files could not be read",
+  excluded: "some paths are excluded by the scope",
+  unsupported: "some items are never read, such as symbolic links and special files",
+  budget: "a size, depth or time limit was reached",
+  spool: "the collector had no room to keep results",
+  unstable: "files changed during the scan",
+  cancelled: "the scan was stopped",
+};
+
+export function omissionText(code: string): string {
+  return omissions[code] ?? code;
+}

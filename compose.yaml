@@ -1,15 +1,25 @@
 # QuantumRadar quickstart, for local evaluation only:
 #
-#   docker compose up -d && docker compose logs -f seed
+#   docker compose up -d && docker compose logs -f welcome
 #
-# runs PostgreSQL, the server with the console, a worker, Keycloak and a demo
-# collector that scans its own /etc. The first start generates development
-# certificates and secrets into the qr-config volume, registers a demo host
-# and prints where to sign in. `docker compose down -v` removes everything.
+# runs PostgreSQL, the server with the console, a worker and Keycloak. The
+# first start generates development certificates and secrets into the
+# qr-config volume and prints where to sign in. Hosts are added from the
+# console (Fleet, Add a host), as in production.
+#
+# To check the whole path on this machine first, add a test host:
+#
+#   docker compose --profile preflight-check up -d
+#
+# The preflight-check profile registers preflight-test-host, issues its
+# enrollment, and runs its collector in a container of its own: it enrolls
+# with its own client certificate, connects to the server and scans that
+# container's /etc every 15 minutes. `docker compose down -v` removes
+# everything.
 #
 # Every port is published on 127.0.0.1 only. The certificates come from a
 # development root made for this volume; the console URL and the admin's
-# first password are printed by the seed step. For production, run the
+# first password are printed by the welcome step. For production, run the
 # server with certificates and a Keycloak that you manage.
 #
 # QR_IMAGE selects a prebuilt image instead of building from source, for
@@ -135,28 +145,42 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # One-shot: registers the demo host and its scope, issues the demo
-  # collector's enrollment and prints where to sign in.
-  seed:
+  # One-shot: prints where to sign in.
+  welcome:
     <<: *quantumradar
-    entrypoint: [/usr/share/quantumradar/quickstart/seed.sh]
+    entrypoint: [/usr/share/quantumradar/quickstart/welcome.sh]
     volumes:
       - qr-config:/config:ro
-      - qr-enroll:/enroll
-      - qr-demo-collector:/demo-state:ro
+    network_mode: none
     depends_on:
       postgres:
         condition: service_healthy
 
-  demo-collector:
+  # Preflight check, only with --profile preflight-check. One-shot: adds
+  # preflight-test-host and its scope, and issues its collector's enrollment.
+  preflight:
     <<: *quantumradar
-    entrypoint: [/usr/share/quantumradar/quickstart/demo-collector.sh]
+    profiles: [preflight-check]
+    entrypoint: [/usr/share/quantumradar/quickstart/preflight.sh]
     volumes:
       - qr-config:/config:ro
       - qr-enroll:/enroll
-      - qr-demo-collector:/var/lib/quantumradar
+      - qr-test-host:/test-host-state:ro
     depends_on:
-      seed:
+      postgres:
+        condition: service_healthy
+
+  # The test host itself, with its collector.
+  test-host:
+    <<: *quantumradar
+    profiles: [preflight-check]
+    entrypoint: [/usr/share/quantumradar/quickstart/test-host.sh]
+    volumes:
+      - qr-config:/config:ro
+      - qr-enroll:/enroll
+      - qr-test-host:/var/lib/quantumradar
+    depends_on:
+      preflight:
         condition: service_completed_successfully
       server:
         condition: service_started
@@ -185,4 +209,4 @@ volumes:
   qr-config:
   qr-database:
   qr-enroll:
-  qr-demo-collector:
+  qr-test-host:
