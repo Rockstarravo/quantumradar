@@ -2117,3 +2117,15 @@ The three grouped Dependabot pull requests each failed CI. This takes every upda
 - **npm (#87)**: Vitest and its coverage 5.1.2, Prettier 3.10.3, Playwright 1.66.0. **Vite stays at 7.3.8**: Vite 8 depends on lightningcss, licensed MPL-2.0, which is outside the license allowlist (MIT, Apache-2.0, BSD-2/3, ISC). **Owner decision (2026-12-22): stay on Vite 7 for now.** The license allowlist is unchanged, and Dependabot keeps skipping Vite 8 until this is revisited.
 - **Images (#38)**: not taken. It moved to Node 25 and Java 22, neither a long-term-support line, and to Go 1.27.4, which Trivy flags with six HIGH standard-library CVEs fixed in 1.27.5. Go 1.26.12, already in use, has those fixes. **Owner decision (2026-12-22): stay on Go 1.26 for now.** Dependabot keeps skipping Go minor updates (patch updates within 1.26 still come) and gremlins 0.8 until this is revisited. Moving the images to Node 24 and Java 25 is still open.
 - **Dependabot** now skips Vite 8, gremlins 0.8 and major image updates (and Go minor ones), so these pull requests do not come back. Digest and patch updates still come.
+
+## Dependabot alerts dismissed (2026-12-22)
+
+The owner dismissed seven alerts as "vulnerable code is not actually used". All seven are in CI-only tools; nothing in them ships.
+
+| Alerts | Package | Pulled in by | Why it is not reachable | Why there is no update |
+| --- | --- | --- | --- | --- |
+| #22, #23, #24, #25, #26 (#26 High) | `mcp` 1.29.0 (pip) | Semgrep, `tools/semgrep/requirements.txt` | The flaws are in MCP's server and client transports. CI runs only `semgrep scan` over this repository; Semgrep's MCP server never starts. | Semgrep 1.190.0, the latest, still requires `mcp==1.29.0`. |
+| #27 | `wcmatch` 8.5.2 (pip) | Semgrep | The ReDoS needs untrusted names; Semgrep matches only this repository's own paths. | Semgrep requires `wcmatch~=8.3`. |
+| #20 (High) | `github.com/blakesmith/ar` (Go) | GoReleaser, `tools/goreleaser/go.mod` | The denial of service needs a crafted archive; GoReleaser reads only archives it builds from this repository. | No release since 2019. |
+
+Dependabot raises them again if a fix arrives through Semgrep or GoReleaser; review them then.
