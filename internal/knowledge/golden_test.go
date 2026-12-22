@@ -36,7 +36,7 @@ var goldenAlgorithms = map[string]golden{
 	"0":                                    {"x509-unknown-key", unk, cunk},
 	"3DES":                                 {"3des", na, dis},
 	"AES":                                  {"aes-size-unknown", res, ok},
-	"ChaCha20-Poly1305":                    {"chacha20-poly1305", res, dep},
+	"ChaCha20-Poly1305":                    {"chacha20-poly1305", res, ok},
 	"DSA":                                  {"dsa-size-unknown", vuln, dep},
 	"EC":                                   {"ec-size-unknown", vuln, cunk},
 	"ECDSA":                                {"ecdsa-size-unknown", vuln, cunk},
@@ -58,7 +58,7 @@ var goldenAlgorithms = map[string]golden{
 	"aes192-ctr":                           {"aes-128-192", res, ok},
 	"aes256-ctr":                           {"aes-256", res, ok},
 	"aes256-gcm:openssh.com":               {"aes-256", res, ok},
-	"chacha20-poly1305:openssh.com":        {"chacha20-poly1305", res, dep},
+	"chacha20-poly1305:openssh.com":        {"chacha20-poly1305", res, ok},
 	"curve25519-sha256":                    {"x25519", vuln, ok},
 	"diffie-hellman-group14-sha256":        {"dh-modp-2048", vuln, dep},
 	"ecdh-sha2-nistp256":                   {"ecdh-p256", vuln, ok},
@@ -296,7 +296,7 @@ func TestChaChaRestsOnRFC8439(t *testing.T) {
 	r := baseline(t)
 	for _, a := range []string{"ChaCha20-Poly1305", "ChaCha20", "chacha20-poly1305:openssh.com"} {
 		got := r.Lookup(knowledge.Evidence{Algorithm: &a})
-		if got.Exposure != res || got.Classical != dep || got.HeadlineAuthority != "BSI" || len(got.Ratings) != 2 ||
+		if got.Exposure != res || got.Classical != ok || got.HeadlineAuthority != "IETF" || len(got.Ratings) != 1 || len(got.Recommendations) != 0 ||
 			!slices.Contains(got.ReasonCodes, "ietf_rfc_8439") || slices.Contains(got.ReasonCodes, "not_covered_by_nist") {
 			t.Errorf("%s: %+v", a, got)
 		}

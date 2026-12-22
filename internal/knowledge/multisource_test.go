@@ -53,12 +53,12 @@ func TestMultiSourceRatings(t *testing.T) {
 		{"md5", "source", "MD5", "", 0, "md5", brk, "IETF", []badge{{"IETF", "broken"}}},
 		{"hmac-md5", "config", "hmac-md5", "", 0, "hmac-md5", dep, "IETF", []badge{{"IETF", "deprecated"}}},
 		// I3, I4: TLS and SSL versions.
-		{"tlsv1", "config", "TLSv1", "", 0, "tlsv1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
-		{"tlsv1.1", "config", "TLSv1.1", "", 0, "tlsv1-1", dis, "IETF", []badge{{"NIST", "deprecated"}, {"IETF", "disallowed"}}},
-		{"sslv2", "config", "SSLv2", "", 0, "sslv2", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
-		{"sslv3", "config", "SSLv3", "", 0, "sslv3", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},
-		// BSI advice on dedicated stream ciphers overrides the IETF rating.
-		{"chacha20", "source", "ChaCha20", "", 0, "chacha20", dep, "BSI", []badge{{"IETF", "acceptable"}, {"BSI", "deprecated"}}},
+		{"tlsv1", "config", "TLSv1", "", 0, "tlsv1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}, {"NCSC", "disallowed"}}},
+		{"tlsv1.1", "config", "TLSv1.1", "", 0, "tlsv1-1", dis, "IETF", []badge{{"NIST", "deprecated"}, {"IETF", "disallowed"}, {"NCSC", "disallowed"}}},
+		{"sslv2", "config", "SSLv2", "", 0, "sslv2", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}, {"NCSC", "disallowed"}}},
+		{"sslv3", "config", "SSLv3", "", 0, "sslv3", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}, {"NCSC", "disallowed"}}},
+		// BSI does not rate ChaCha20.
+		{"chacha20", "source", "ChaCha20", "", 0, "chacha20", ok, "IETF", []badge{{"IETF", "acceptable"}}},
 		// I6: RFC 9142 key exchange names.
 		{"dh group1 sha1", "config", "diffie-hellman-group1-sha1", "", 0, "ssh-dh-group1-sha1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "deprecated"}}},
 		{"rsa1024-sha1", "config", "rsa1024-sha1", "", 0, "ssh-rsa1024-sha1", dis, "NIST", []badge{{"NIST", "disallowed"}, {"IETF", "disallowed"}}},

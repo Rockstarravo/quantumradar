@@ -277,3 +277,35 @@ func TestAuthorities(t *testing.T) {
 		t.Fatal("Authorities shares its table")
 	}
 }
+
+func TestBaselineNCSCScopeAndChaCha(t *testing.T) {
+	rs, err := Baseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src, ok := rs.Source("ncsc-using-tls"); !ok || src.Authority != "NCSC" || src.Status != "final" || src.CheckedOn != "2026-12-17" {
+		t.Errorf("missing or incorrect NCSC source: %+v", src)
+	}
+	want := map[string]Classical{
+		"sslv2": ClassicalDisallowed, "sslv3": ClassicalDisallowed,
+		"tlsv1": ClassicalDisallowed, "tlsv1-1": ClassicalDisallowed,
+		"tlsv1-2": ClassicalAcceptable, "tlsv1-3": ClassicalAcceptable,
+	}
+	for _, rule := range rs.rules {
+		for _, rating := range rule.Ratings {
+			if rating.Authority == "BSI" && (rule.ID == "chacha20" || rule.ID == "chacha20-poly1305") {
+				t.Errorf("%s has a BSI rating", rule.ID)
+			}
+			if rating.Authority != "NCSC" {
+				continue
+			}
+			if expected, ok := want[rule.ID]; !ok || rating.Classical != expected || rating.Basis.Source != "ncsc-using-tls" || rating.Until != nil {
+				t.Errorf("unexpected NCSC rating on %s: %+v", rule.ID, rating)
+			}
+			delete(want, rule.ID)
+		}
+	}
+	for id := range want {
+		t.Errorf("missing NCSC rating for %s", id)
+	}
+}
