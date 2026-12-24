@@ -9,11 +9,6 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { go: { patterns: ['*'] } }
-    # The project builds with Go 1.26 until a planned move to 1.27;
-    # gremlins 0.8 needs Go 1.27.
-    ignore:
-      - dependency-name: github.com/go-gremlins/gremlins
-        versions: ['>=0.8.0']
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
   - package-ecosystem: npm
@@ -47,8 +42,9 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { images: { patterns: ['*'] } }
-    # Long-term-support lines only: Node 22, Java 21, and Go 1.26 until a
-    # planned move to 1.27. Digest and patch updates within them still come.
+    # Long-term-support lines only: Node 22 and Java 21. Go stays on 1.27; a
+    # new minor version is a planned move of every module and image together.
+    # Digest and patch updates within them still come.
     ignore:
       - dependency-name: node
         update-types: [version-update:semver-major]

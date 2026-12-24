@@ -5,8 +5,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -212,5 +214,34 @@ func TestCrashedParserWorkerIsUnavailableNotOversize(t *testing.T) {
 		if _, got := invokeParserProcess(context.Background(), script, "public-key", nil); got != want {
 			t.Errorf("worker exit %d classified as %d, want %d", code, got, want)
 		}
+	}
+}
+
+// An ML-DSA certificate, which Go 1.27 can name, must not make the parser
+// boundary refuse the file that holds it.
+func TestCertificateWorkerReadsBundleWithMLDSA(t *testing.T) {
+	template := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	pq, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	classical, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bundle []byte
+	for _, key := range []crypto.Signer{pq, classical} {
+		der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle = append(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	facts, err := certificateWorker(os.Args[0])(t.Context(), bytes.NewReader(bundle))
+	if err != nil || len(facts) != 2 {
+		t.Fatalf("bundle: %v, %v", facts, err)
+	}
+	if facts[0].Algorithm != "0" || facts[1].Algorithm != "ECDSA" {
+		t.Errorf("algorithms: %q, %q", facts[0].Algorithm, facts[1].Algorithm)
 	}
 }

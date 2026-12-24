@@ -1,7 +1,7 @@
 // gitleaks has its own module: its dependencies conflict with golangci-lint's.
 module github.com/Rockstarravo/quantumradar/tools/gitleaks
 
-go 1.26.12
+go 1.27.5
 
 tool github.com/zricethezav/gitleaks/v8
 

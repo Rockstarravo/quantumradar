@@ -135,7 +135,7 @@ cosign verify ghcr.io/rockstarravo/quantumradar-server:vX.Y.Z \
 
 ## Standalone Linux collector (M1 development)
 
-Build with Go 1.26 or newer, then run against a directory you are authorized to inspect.
+Build with Go 1.27.5 or newer, then run against a directory you are authorized to inspect.
 
 ```sh
 go build -o collector ./cmd/collector
