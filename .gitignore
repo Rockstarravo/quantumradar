@@ -1,3 +1,5 @@
 # Tools built from tools/go.mod by `make tools`.
 /.bin/
 /dist/
+# `go build ./cmd/collector` writes here.
+/collector
