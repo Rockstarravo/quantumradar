@@ -34,12 +34,11 @@ type Role int
 const (
 	RoleNone Role = iota
 	RoleViewer
-	RoleAnalyst
 	RoleOperator
 	RoleAdministrator
 )
 
-var roleNames = []string{"", "viewer", "analyst", "operator", "administrator"}
+var roleNames = []string{"", "viewer", "operator", "administrator"}
 
 func (r Role) String() string {
 	if r < RoleNone || int(r) >= len(roleNames) {

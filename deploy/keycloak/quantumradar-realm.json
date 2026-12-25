@@ -9,8 +9,7 @@
   "roles": {
     "realm": [
       { "name": "quantumradar-viewer", "description": "Read inventory, findings and coverage" },
-      { "name": "quantumradar-analyst", "description": "Viewer plus exports" },
-      { "name": "quantumradar-operator", "description": "Analyst plus scope, assignment and fleet operations" },
+      { "name": "quantumradar-operator", "description": "Viewer plus scope, assignment and fleet operations" },
       { "name": "quantumradar-administrator", "description": "Operator plus identity, updates, policy and retention" }
     ]
   },

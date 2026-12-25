@@ -149,3 +149,26 @@ func TestUpgradeKeepsAssessmentBasis(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeRevokesAnalystSessions(t *testing.T) {
+	pool := pgtest.Empty(t)
+	ctx := t.Context()
+	if _, err := postgres.MigrateTo(ctx, pool, 12); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO operator_session(token_hash,csrf_hash,subject,role,created_at,last_seen_at,expires_at)
+ SELECT sha256(r::bytea),sha256(r::bytea),r,r,now(),now(),now()+interval '1 hour'
+ FROM unnest(ARRAY['viewer','analyst','operator','administrator']) r`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var roles string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(role,',' ORDER BY role) FROM operator_session WHERE subject=role`).Scan(&roles); err != nil || roles != "administrator,operator,viewer" {
+		t.Fatalf("%s %v", roles, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE operator_session SET role='analyst'"); err == nil {
+		t.Fatal("retired role accepted")
+	}
+}
