@@ -4,6 +4,8 @@
 // itself: in this tab's session storage, only for the round trip, and only
 // if it is a plain console route.
 
+import { ButtonLink } from "./ui";
+
 const key = "qr-return";
 const maxLength = 512;
 
@@ -39,9 +41,17 @@ export function takePlace(): string {
   }
 }
 
-export function SignInLink({ label = "Sign in again", className }: { label?: string; className?: string }) {
+export function SignInButton({ label }: { label: string }) {
   return (
-    <a className={className} href="/auth/login" onClick={rememberPlace}>
+    <ButtonLink variant="primary" href="/auth/login" onClick={rememberPlace}>
+      {label}
+    </ButtonLink>
+  );
+}
+
+export function SignInLink({ label = "Sign in again" }: { label?: string }) {
+  return (
+    <a href="/auth/login" onClick={rememberPlace}>
       {label}
     </a>
   );
