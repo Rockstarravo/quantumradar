@@ -28,7 +28,7 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 | Check | What it does | Why | Locally |
 | --- | --- | --- | --- |
 | 1 · Lint · Go | `gofmt`, `go mod tidy -diff` and `go mod verify` (also for each module under `tools/`), `go vet`, `staticcheck -checks all`, and `golangci-lint` with the linters in `.golangci.yml` (gosec, errcheck, errorlint, bodyclose, noctx, sqlclosecheck and more) | Consistent code; catches bugs, unchecked errors, leaks and security mistakes before review | `make lint` |
-| 1 · Lint · Console | `oxlint` (correctness, suspicious code, React hooks, accessibility; see `web/.oxlintrc.json`) and Prettier | Console bugs and inconsistent formatting | `make web-lint` |
+| 1 · Lint · Console | `oxlint` (correctness, suspicious code, React hooks, accessibility, components instead of raw elements; see `web/.oxlintrc.json`), Stylelint (design tokens only; see `tools/ui-lint`), generated tokens and icons are current, and Prettier | Console bugs, inconsistent formatting, and pages that drift from the [design standard](docs/design/README.md) | `make web-lint` |
 | 1 · Lint · Secrets in history | `gitleaks` over the whole git history, with findings redacted in the log | A credential committed and then removed is still in git | `make lint` |
 | 1 · Lint · Workflows, scripts and Dockerfile | `actionlint` on every workflow (with shellcheck on each `run:` step), `zizmor` (workflow security: injection, permissions, pinning, credential persistence), `shellcheck` on `scripts/` and `deploy/`, `hadolint` on the Dockerfile | Broken or unsafe workflow, shell and image code | `make lint` |
 | 1 · Lint · Pull request title | The title follows Conventional Commits, `type(scope): summary`, at most 100 characters; read from the pull request when the job runs, so a re-run checks a renamed title | The title becomes the merge commit's description | `scripts/ci/pr-title.sh "feat(console): …"` |
@@ -37,7 +37,7 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 | 2 · Test · Collector resource profile (arm64) | Scans a benchmark tree under a 2-CPU, 4 GiB cgroup | The collector's resource budget on a small host | see `testdata/host/resource_benchmark.py` |
 | 2 · Test · Console | `npm ci --ignore-scripts`, typecheck, Vitest, production build, and a check that the build has no inline script, style or `data:` URL | The console must run under its content security policy | `make web` |
 | 3 · Security · Go vulnerabilities | `govulncheck`: vulnerabilities this code can reach | Reachable vulnerabilities are fixed first | `make security` |
-| 3 · Security · Dependency vulnerabilities and licenses | OSV-Scanner over `go.mod` and `web/package-lock.json`, failing on any known vulnerability and on a license outside MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC; `go-licenses` checks the same allowlist | Shipped dependencies stay patched and license-compatible with MIT | `make security` |
+| 3 · Security · Dependency vulnerabilities and licenses | OSV-Scanner over `go.mod` and `web/package-lock.json`, failing on any known vulnerability and on a license outside MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC; `go-licenses` checks the same allowlist; `THIRD_PARTY_NOTICES.txt` must be current (`make notices`) | Shipped dependencies stay patched and license-compatible with MIT | `make security` |
 | 3 · Security · Secrets and configuration | Trivy over the repository: misconfigurations in Dockerfiles and Compose files, committed secrets | No credentials in git; safe container settings | `docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 fs --scanners misconfig,secret /src` |
 | 5 · Build · Binaries (linux amd64 and arm64, reproducible) | GoReleaser builds `server`, `worker` and `collector` exactly as a release does (unsigned); a check that the files are exactly what a release publishes, all in `SHA256SUMS` and all static executables for the right machine; a second build in another folder with its own Go cache must match byte for byte | Every commit can be released, and anyone can rebuild a release and get the same bytes | `make build reproducible` |
 | 5 · Build · Scanner image | Builds the scanner image from digest-pinned bases, runs the Compose acceptance fixture, checks nothing from the tests or tools (`e2e/`, `tools/`, `node_modules`, Playwright, axe, Semgrep, sources) is inside, Trivy-scans the image (fails on a fixable HIGH or CRITICAL) | The offline scanner works, ships nothing it should not, and has no fixable serious vulnerability | `docker compose --profile source build scanner && scripts/ci/image-contents.sh quantumradar-scanner:local` |
@@ -50,7 +50,7 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 - **CodeQL** (`codeql.yml`) analyses Go, JavaScript and TypeScript on pull requests, on `main` and weekly. Findings appear under Security → Code scanning.
 - **OpenSSF Scorecard** (`scorecard.yml`) rates the repository's supply-chain practices weekly, on `main` and when branch protection changes. It feeds the README badge and code scanning.
 - **PR summary** (`pr-summary.yml`) posts one comment on each pull request after CI, and updates it after each later run. It lists every check with its result and time, plus the coverage. It runs from the default branch and treats the pull request's results as data, so it also works for forks.
-- **Dependabot** (`.github/dependabot.yml`) opens one grouped pull request a week per ecosystem: Go modules (the root and each tool module), npm (the console and the browser tests), pip (Semgrep and zizmor), actions, and Docker and Compose images. Each update waits until its release is a week old; security updates come at once. Titles look like `build(deps): ...`.
+- **Dependabot** (`.github/dependabot.yml`) opens one grouped pull request a week per ecosystem: Go modules (the root and each tool module), npm (the console, the browser tests and Stylelint), pip (Semgrep and zizmor), actions, and Docker and Compose images. Each update waits until its release is a week old; security updates come at once. Titles look like `build(deps): ...`.
 - **Release** (`release.yml`) runs on a version tag; the README's Releases section says what it publishes and how to verify it.
 
 ## Tools
@@ -62,6 +62,7 @@ Other tools are pinned the same way:
 - zizmor: by version and wheel hash in `tools/zizmor/requirements.txt`. `scripts/ci/zizmor.sh` installs it into `.bin/` with `--require-hashes`.
 - hadolint: as an image pinned by digest in `scripts/ci/hadolint.sh`.
 - oxlint and Prettier: as exact versions in `web/package.json` and the lockfile.
+- Stylelint: in `tools/ui-lint`, with its own lockfile. Its packages use licenses the console's allowlist refuses, and nothing in it ships.
 
 Nothing is installed with `@latest`.
 
@@ -83,8 +84,18 @@ A finding is fixed, or suppressed where it occurs with `//nolint:<linter> // rea
 
 Any new Go module or npm package must pass the license allowlist and have no known vulnerability. If a dependency cannot meet that, record the decision in `docs/STATUS.md` before adding it.
 
+## Changing the console
+
+The look, the wording and how they are built are one standard: [docs/design](docs/design/README.md). In short:
+
+- Pages compose the components and layout primitives in `web/src/ui`; colours, sizes and spaces come from tokens. The lint enforces both. Files from before the standard are listed in two baselines that may only shrink.
+- `npm run gallery` in `web/` shows every component in light and dark. A new component gets its code, stylesheet, test, gallery entry and README.
+- After changing `tokens.json` or an icon, run `npm run tokens` or `npm run icons`.
+- After changing a shipped dependency, a font, an icon or a base image, Dependabot's updates included, run `make notices` and commit the result.
+- A new component or token starts with an issue from the "UI change" template. Show before and after screenshots in the pull request.
+
 ## Pull requests
 
-- One slice per pull request. The template asks what changed, why, and how it was verified.
+- A pull request covers a whole feature or a related group of fixes. Split it only when a part needs separate testing or review. Run the checks locally and push when it is ready, so CI runs once. The template asks what changed, why, and how it was verified.
 - Titles follow Conventional Commits: `feat`, `fix`, `docs`, `ci`, `build`, `chore`, `refactor`, `perf`, `test`, `revert`, `style`, `deps` or `security`, an optional lowercase scope, and `!` for a breaking change.
 - `.github/CODEOWNERS` requests the maintainer's review on every change. CI, supply-chain and security-sensitive paths are listed separately.

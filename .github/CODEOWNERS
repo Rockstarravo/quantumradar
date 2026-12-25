@@ -9,6 +9,11 @@
 /Dockerfile               @Rockstarravo
 /compose.yaml             @Rockstarravo
 
+# The design standard and the tokens every colour, size and space comes
+# from: each change is reviewed against docs/design/README.md.
+/docs/design/             @Rockstarravo
+/web/src/ui/tokens/       @Rockstarravo
+
 # Security-sensitive code: authentication, the certificate authority,
 # collector enrollment and installation, and the sandbox.
 /SECURITY.md              @Rockstarravo
