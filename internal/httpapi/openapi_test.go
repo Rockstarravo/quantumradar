@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -12,21 +11,7 @@ import (
 // The OpenAPI file and the routes the server registers are written by hand,
 // side by side. This test keeps them in step: every /v1 route the server
 // serves is documented with the same method, and an operator route with the
-// same minimum role; anything documented but not served yet must be listed
-// below as planned, so neither side drifts unnoticed.
-
-// planned operations are documented for later milestones and not served.
-var planned = []string{
-	"GET /v1/observations/{observationId}",
-	"GET /v1/observations/{observationId}/assessments",
-	"GET /v1/knowledge",
-	"POST /v1/knowledge/import",
-	"POST /v1/knowledge/releases/{digest}/activation",
-	"PUT /v1/policies/{policyId}",
-	"POST /v1/exports",
-	"GET /v1/exports/{jobId}/content",
-	"GET /v1/jobs/{jobId}",
-}
+// same minimum role. Only served operations belong in the contract.
 
 var (
 	operatorRoute  = regexp.MustCompile(`routes\.Handle\("([A-Z]+) (/v1/[^"]*)", a\.require\(oidc\.Role([A-Za-z]+),`)
@@ -91,7 +76,7 @@ func documented(t *testing.T) map[string]string {
 func TestOpenAPIMatchesServedRoutes(t *testing.T) {
 	routes, spec := served(t), documented(t)
 	// Guard the parsers themselves: an empty match would pass vacuously.
-	if len(routes) < 25 || len(spec) < 30 {
+	if len(routes) < 29 || len(spec) < 29 {
 		t.Fatalf("parsed %d routes and %d documented operations", len(routes), len(spec))
 	}
 	for route, role := range routes {
@@ -104,13 +89,8 @@ func TestOpenAPIMatchesServedRoutes(t *testing.T) {
 		}
 	}
 	for op := range spec {
-		_, isServed := routes[op]
-		isPlanned := slices.Contains(planned, op)
-		switch {
-		case !isServed && !isPlanned:
-			t.Errorf("%s is documented but neither served nor listed as planned", op)
-		case isServed && isPlanned:
-			t.Errorf("%s is served now: remove it from the planned list", op)
+		if _, ok := routes[op]; !ok {
+			t.Errorf("%s is documented but not served", op)
 		}
 	}
 }
