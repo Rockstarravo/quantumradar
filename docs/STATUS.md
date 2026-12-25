@@ -2128,6 +2128,8 @@ The owner dismissed seven alerts as "vulnerable code is not actually used". All 
 | #27 | `wcmatch` 8.5.2 (pip) | Semgrep | The ReDoS needs untrusted names; Semgrep matches only this repository's own paths. | Semgrep requires `wcmatch~=8.3`. |
 | #20 (High) | `github.com/blakesmith/ar` (Go) | GoReleaser, `tools/goreleaser/go.mod` | The denial of service needs a crafted archive; GoReleaser reads only archives it builds from this repository. | No release since 2019. |
 
+**New `wcmatch` advisory (2026-12-25, issue #98, alert #28)**: GHSA-5fhc-4v76-7q52 (medium), published 2026-12-22, turned the daily vulnerability watch red from 2026-12-23. It is fixed in `wcmatch` 13.0, which Semgrep 1.190.0, the latest, still does not allow (`wcmatch~=8.3`). Recorded as an exception in `tools/semgrep/osv-scanner.toml`, expiring on 2027-03-16 like the others. The slow match needs a path pattern with three or more `**`; the patterns Semgrep builds from this project's rules have at most two. Measured with `wcmatch` 8.5.2 on crafted 4 KB paths: at most 0.3 ms per match, against 1 s for the advisory's own pattern on a 1 KB path. A rule path with its own `**` needs this looked at again.
+
 Dependabot raises them again if a fix arrives through Semgrep or GoReleaser; review them then.
 
 ## Go 1.27 (2026-12-24, replaces Dependabot #93)

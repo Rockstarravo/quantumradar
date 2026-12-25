@@ -1,8 +1,9 @@
 # OSV-Scanner reads this file for tools/semgrep/requirements.txt. Semgrep is
 # a CI tool here, never shipped.
 #
-# semgrep 1.189.0, the newest release, pins mcp==1.29.0 and wcmatch~=8.3, so
-# the fixed versions (mcp 1.30.0, wcmatch 11.2) cannot be installed beside it.
+# semgrep 1.190.0, the newest release, pins mcp==1.29.0 and wcmatch~=8.3, as
+# does the 1.189.0 used here, so the fixed versions (mcp 1.30.0, wcmatch 13.0)
+# cannot be installed beside it.
 # - mcp: every advisory is in the MCP HTTP transports, OAuth client or
 #   server authentication. CI runs only "semgrep --test" and "semgrep scan"
 #   (scripts/ci/semgrep.sh), which start no MCP client or server.
@@ -10,6 +11,10 @@
 #   pattern. Semgrep only matches the paths of this repository's own
 #   checkout, and the CI job has a time limit, so the worst case is a slow
 #   job, not a wrong result.
+#   GHSA-5fhc-4v76-7q52 is the same for "**", and needs a pattern with three
+#   or more of them. Semgrep adds up to two to each path pattern in rules/, and
+#   ours have none of their own. Keep it so: a rule path with its own "**"
+#   needs this exception looked at again.
 # Each entry expires: on that date the scan fails again and the exception is
 # looked at afresh (or semgrep is upgraded once it allows the fixes).
 # Recorded in docs/STATUS.md (PR 1, F2).
@@ -42,3 +47,8 @@ reason = "mcp server bearer authentication; semgrep scan starts no MCP server. F
 id = "GHSA-53pm-wgxf-c6qf"
 effectiveUntil = 2027-03-16T00:00:00Z
 reason = "wcmatch slow match on crafted file names; only this repository's paths are matched, under a job time limit. Fix blocked by semgrep's wcmatch~=8.3 pin."
+
+[[IgnoredVulns]]
+id = "GHSA-5fhc-4v76-7q52"
+effectiveUntil = 2027-03-16T00:00:00Z
+reason = "wcmatch slow match needs a pattern with three or more **; the project's rules give at most two. Fix blocked by semgrep's wcmatch~=8.3 pin."
