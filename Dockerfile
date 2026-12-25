@@ -18,6 +18,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY web/index.html web/tsconfig.json web/vite.config.ts ./
 COPY web/src ./src
+# The Licences page shows it.
+COPY THIRD_PARTY_NOTICES.txt /
 RUN npm run build
 
 FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
@@ -59,6 +61,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chmod=0555 /out/server /out/worker /out/collector /out/quantumradar /usr/local/bin/
 COPY --from=web /web/dist /usr/share/quantumradar/web
+COPY LICENSE THIRD_PARTY_NOTICES.txt /usr/share/doc/quantumradar/
 COPY deploy/keycloak/quantumradar-realm.json /usr/share/quantumradar/keycloak/
 COPY --chmod=0555 deploy/quickstart/*.sh /usr/share/quantumradar/quickstart/
 COPY --chmod=0444 deploy/quickstart/test-host-policy.json /usr/share/quantumradar/quickstart/

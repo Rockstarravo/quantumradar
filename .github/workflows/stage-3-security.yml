@@ -51,6 +51,15 @@ jobs:
         run: scripts/ci/osv.sh
       - name: Go dependency licenses
         run: scripts/ci/licenses.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: THIRD_PARTY_NOTICES.txt is current
+        run: |
+          npm ci --ignore-scripts --prefix web
+          scripts/ci/notices.sh --check
       - name: OSV-Scanner over the pinned tools
         if: inputs.tools
         run: scripts/ci/osv.sh --tools

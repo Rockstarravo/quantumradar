@@ -31,8 +31,12 @@
 !web/tsconfig.json
 !web/vite.config.ts
 !web/src/
+!THIRD_PARTY_NOTICES.txt
+!LICENSE
 **/*_test.go
 web/src/**/*.test.ts
 web/src/**/*.test.tsx
+web/src/**/*.gallery.tsx
+web/src/gallery/
 cmd/loadgen/
 internal/loadgen/
