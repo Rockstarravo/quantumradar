@@ -210,7 +210,7 @@ func TestSetupWritesACheckedPrivateConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ".env compose.yaml server/client-ca.pem server/database-url server/issuer.key server/issuer.pem server/oidc-ca.pem " +
-		"server/tls-ca.pem server/tls.key server/tls.pem server/web-client-secret worker/database-url"
+		"server/tls-ca.pem server/tls.key server/tls.pem server/web-client-secret"
 	if got := strings.Join(files, " "); got != want {
 		t.Fatalf("files:\n got %s\nwant %s", got, want)
 	}
@@ -238,7 +238,7 @@ func TestSetupWritesACheckedPrivateConfiguration(t *testing.T) {
 	}
 	// The database URL keeps the containers' host name; secrets lose only
 	// their newline.
-	if db := read("server/database-url"); !strings.Contains(db, "@host.docker.internal:") || strings.HasSuffix(db, "\n") || db != read("worker/database-url") {
+	if db := read("server/database-url"); !strings.Contains(db, "@host.docker.internal:") || strings.HasSuffix(db, "\n") {
 		t.Fatalf("database URL: %q", db)
 	}
 	if read("server/web-client-secret") != "s3cret-value" {

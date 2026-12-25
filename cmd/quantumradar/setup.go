@@ -607,7 +607,7 @@ func writeConfig(dir string, in setupInputs) error {
 		}
 		fmt.Fprintf(&b, "%s=%s\n", kv[0], kv[1])
 	}
-	for _, d := range []string{dir, filepath.Join(dir, "server"), filepath.Join(dir, "worker")} {
+	for _, d := range []string{dir, filepath.Join(dir, "server")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return fmt.Errorf("cannot create %s", d)
 		}
@@ -619,7 +619,6 @@ func writeConfig(dir string, in setupInputs) error {
 		"compose.yaml":        production.Compose,
 		".env":                []byte(b.String()),
 		"server/database-url": in.databaseURL,
-		"worker/database-url": in.databaseURL,
 	}
 	for name, data := range in.files {
 		files["server/"+name] = data
