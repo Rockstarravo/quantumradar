@@ -1,4 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ui } from "../../labels";
+import { Button } from "../Button/Button";
+import styles from "./Confirm.module.css";
 
 // Confirm is a button for an action that cannot be undone. The first press
 // only asks; the action runs after a second, explicit press. While asking,
@@ -42,18 +45,16 @@ export function Confirm({
   };
   if (!asking)
     return (
-      <button type="button" ref={opener} disabled={disabled} aria-label={ariaLabel} onClick={() => choose(true)}>
+      <Button size="sm" ref={opener} disabled={disabled} aria-label={ariaLabel} onClick={() => choose(true)}>
         {label}
-      </button>
+      </Button>
     );
   return (
-    <span className="confirm" role="group" aria-labelledby={questionId}>
-      <span className="confirm-question" id={questionId}>
-        {question}
-      </span>{" "}
-      <button
-        type="button"
-        className="danger"
+    <span className={styles.confirm} role="group" aria-labelledby={questionId}>
+      <span id={questionId}>{question}</span>{" "}
+      <Button
+        variant="danger"
+        size="sm"
         onKeyDown={onKeyDown}
         disabled={disabled}
         onClick={() => {
@@ -62,10 +63,10 @@ export function Confirm({
         }}
       >
         {action}
-      </button>{" "}
-      <button type="button" ref={cancel} onKeyDown={onKeyDown} onClick={() => choose(false)}>
-        Cancel
-      </button>
+      </Button>{" "}
+      <Button size="sm" ref={cancel} onKeyDown={onKeyDown} onClick={() => choose(false)}>
+        {ui.cancel}
+      </Button>
     </span>
   );
 }

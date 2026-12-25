@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "../Icon/Icon";
+import styles from "./Toast.module.css";
 
 // toastMs is how long a toast stays. What it says also stays next to the
 // form that caused it, so nothing is lost when it goes.
@@ -34,9 +36,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
+      <div className={styles.region} role="status" aria-live="polite">
         {items.map((t) => (
-          <p key={t.id} className="toast">
+          <p key={t.id} className={styles.toast} data-toast>
+            <Icon name="circle-check" />
             {t.text}
           </p>
         ))}

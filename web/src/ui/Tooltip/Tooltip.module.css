@@ -1,0 +1,25 @@
+.anchor {
+  position: relative;
+  display: inline-block;
+}
+
+.tip {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: var(--qr-layer-menu);
+  width: max-content;
+  max-width: 18rem;
+  padding: var(--qr-space-step-2) var(--qr-space-step-3);
+  border: 1px solid var(--qr-color-border-control);
+  border-radius: var(--qr-radius-control);
+  background: var(--qr-color-surface-raised);
+  color: var(--qr-color-text-primary);
+  box-shadow: var(--qr-shadow-overlay);
+  font-size: var(--qr-text-caption);
+  font-weight: var(--qr-weight-regular);
+}
+
+.tip[hidden] {
+  display: none;
+}

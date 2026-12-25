@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { ui } from "../../labels";
+import { Button } from "../Button/Button";
 
 // CopyButton puts text on the clipboard and says so until the text changes.
 export function CopyButton({
   text,
-  label = "Copy",
+  label = ui.copy,
   disabled,
   ariaLabel,
   small = false,
@@ -25,8 +27,14 @@ export function CopyButton({
     }
   };
   return (
-    <button type="button" onClick={copy} disabled={disabled} aria-label={copied ? undefined : ariaLabel} className={small ? "small" : undefined}>
-      {copied ? "Copied" : label}
-    </button>
+    <Button
+      size={small ? "sm" : "md"}
+      icon={copied ? "check" : "copy"}
+      onClick={copy}
+      disabled={disabled}
+      aria-label={copied ? undefined : ariaLabel}
+    >
+      {copied ? ui.copied : label}
+    </Button>
   );
 }

@@ -16,9 +16,7 @@ import {
   detectorLabel,
   type CollectorStep,
 } from "../labels";
-import { Drawer } from "../Drawer";
-import { CopyButton } from "../CopyButton";
-import { Confirm } from "../Confirm";
+import { Drawer, CopyButton, Confirm, StateBadge } from "../ui";
 
 const statusText: Record<string, string> = { active: "Active", suspended: "Suspended", revoked: "Revoked" };
 
@@ -46,7 +44,7 @@ export function filterLabel(filter: string): string {
 
 // StateChip is a collector's state as a word with a tone.
 export function StateChip({ state }: { state: string }) {
-  return <span className={`chip chip-${collectorStateTone(state)}`}>{collectorStateLabel(state)}</span>;
+  return <StateBadge state={collectorStateTone(state)}>{collectorStateLabel(state)}</StateBadge>;
 }
 
 export function CollectorsView({ query = "" }: { query?: string }) {

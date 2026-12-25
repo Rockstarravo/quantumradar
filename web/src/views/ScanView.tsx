@@ -2,11 +2,11 @@ import { useCallback } from "react";
 import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus } from "../api";
 import { Ago, Id, Status } from "../Status";
 import { detectorLabel, omissionText } from "../labels";
-import { CopyButton } from "../CopyButton";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { usePoll } from "../usePoll";
 import { OutcomeLine, useAction } from "../useAction";
+import { CopyButton, StateBadge, type State } from "../ui";
 
 // refreshMs is how often the scans pages read again while open.
 export const refreshMs = 15_000;
@@ -38,14 +38,12 @@ export function listHash(f: ScanFilters): string {
   return q ? `#/scan?${q}` : "#/scan";
 }
 
-type Tone = "running" | "ok" | "warn" | "bad";
-
 // scanChips names where a scan is, in words: whether it is still running,
 // how it ended, and whether its results have reached the findings yet.
-export function scanChips(s: ScanStatus): { text: string; tone: Tone }[] {
+export function scanChips(s: ScanStatus): { text: string; tone: State }[] {
   if (s.state === "open") return [{ text: "Running", tone: "running" }];
   if (s.state === "expired") return [{ text: "Timed out", tone: "bad" }];
-  const chips: { text: string; tone: Tone }[] = [];
+  const chips: { text: string; tone: State }[] = [];
   if (s.outcome === "complete") chips.push({ text: "Complete", tone: "ok" });
   else if (s.outcome === "partial") chips.push({ text: "Partial", tone: "warn" });
   else chips.push({ text: "Failed", tone: "bad" });
@@ -68,9 +66,9 @@ function Chips({ scan }: { scan: ScanStatus }) {
     <>
       <span className="chips">
         {scanChips(scan).map((c) => (
-          <span key={c.text} className={`chip chip-${c.tone}`}>
+          <StateBadge key={c.text} state={c.tone}>
             {c.text}
-          </span>
+          </StateBadge>
         ))}
       </span>
       {reason && <small className="muted">{reason}</small>}

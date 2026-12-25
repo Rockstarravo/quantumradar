@@ -1,24 +1,13 @@
 import { authorities, type Assessment, type Authority, type Finding, type QuoteText, type Rating } from "../api";
+import { ratingLabel } from "../labels";
 import { factLabel, longDate } from "../priority";
+import { RatingBadge } from "../ui";
 
 // The rules quote four publishers; the console names them as people know them.
 const authorityNames: Record<Authority, string> = { NIST: "NIST", IETF: "IETF", BSI: "BSI", NCSC: "UK NCSC" };
 
 export function authorityName(a: string): string {
   return authorityNames[a as Authority] ?? a;
-}
-
-const words: Record<string, string> = {
-  broken: "Broken",
-  disallowed: "Disallowed",
-  deprecated: "Deprecated",
-  acceptable: "Acceptable",
-  unknown: "Can't tell",
-};
-
-// ratingWord is a rating in one word, as a badge shows it.
-export function ratingWord(c: string): string {
-  return words[c] ?? c;
 }
 
 function needs(facts: string[] | undefined): string {
@@ -31,23 +20,21 @@ function needs(facts: string[] | undefined): string {
 export function RatingCell({ assessment: a }: { assessment: Assessment }) {
   const ratings = a.ratings ?? [];
   if (a.headlineAuthority) {
-    return <span className={`rating rating-${a.classical}`}>{`${ratingWord(a.classical)} · ${authorityName(a.headlineAuthority)}`}</span>;
+    return <RatingBadge rating={a.classical} source={authorityName(a.headlineAuthority)} />;
   }
   if (ratings.length === 0) {
     return (
-      <span className="rating rating-none" title="No source used by the rules rates it.">
+      <RatingBadge rating="none" help="No source used by the rules rates it.">
         Not rated
-      </span>
+      </RatingBadge>
     );
   }
   const missing = needs(ratings.flatMap((r) => r.missingFacts ?? []));
   return (
-    <span
-      className="rating rating-unknown"
-      title={missing ? `A source covers it but needs ${missing}.` : "A source covers it but cannot rate it from what is known."}
-    >
-      {ratingWord("unknown")}
-    </span>
+    <RatingBadge
+      rating="unknown"
+      help={missing ? `A source covers it but needs ${missing}.` : "A source covers it but cannot rate it from what is known."}
+    />
   );
 }
 
@@ -57,7 +44,7 @@ function badgeText(name: string, r: Rating | undefined, headline: boolean): stri
     const missing = needs(r.missingFacts);
     return missing ? `${name}: Can't tell: needs ${missing}` : `${name}: Can't tell`;
   }
-  return `${name}: ${ratingWord(r.classical)}${headline ? " · sets the headline" : ""}`;
+  return `${name}: ${ratingLabel(r.classical)}${headline ? " · sets the headline" : ""}`;
 }
 
 // Quote shows a source's own words and where they come from.
@@ -133,7 +120,7 @@ export function RatingDetails({ finding: f, assessment: a }: { finding: Finding;
           const name = authorityName(auth);
           return (
             <li key={auth}>
-              <span className={`source-badge rating-${r ? r.classical : "none"}${headline ? " headline" : ""}`}>{badgeText(name, r, headline)}</span>
+              <RatingBadge rating={r ? r.classical : "none"}>{badgeText(name, r, headline)}</RatingBadge>
               {r ? <Why rating={r} quotes={quotes} /> : <p className="muted">{`${name} does not rate it.`}</p>}
             </li>
           );
