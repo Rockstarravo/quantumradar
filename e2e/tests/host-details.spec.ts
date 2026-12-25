@@ -54,7 +54,7 @@ test("a second operator's stale save is refused, shown beside the saved one, and
   const row = conflict.getByRole("row").filter({ has: b.getByRole("rowheader", { name: "Years the data must stay secret" }) });
   await expect(row.getByRole("cell")).toHaveText([mine, theirs]);
   await expect(conflict.getByRole("columnheader").nth(1)).toHaveText(/^Saved \(revision \d+\)$/);
-  await expectAccessible(b, ".drawer");
+  await expectAccessible(b, "[role=dialog]");
 
   // Nothing more is sent: the button is disabled, and B's draft is kept as typed.
   await expect(save(b)).toBeDisabled();

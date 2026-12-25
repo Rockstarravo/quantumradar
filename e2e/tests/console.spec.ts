@@ -12,6 +12,7 @@ const pages = [
   { hash: "#/fleet", title: "Fleet" },
   { hash: "#/collectors", title: "Collectors" },
   { hash: "#/health", title: "System health" },
+  { hash: "#/licences", title: "Licences" },
 ];
 
 test("the preflight test host's findings arrive and open in a drawer", async ({ page }) => {
@@ -26,7 +27,7 @@ test("the preflight test host's findings arrive and open in a drawer", async ({ 
   // with the highest priority first.
   await expect(async () => {
     await page.reload();
-    await expect(page.locator("td .priority").first()).toHaveText(/^(High|Medium|Low|Unknown)$/, { timeout: 2_000 });
+    await expect(page.locator("td [data-priority]").first()).toHaveText(/^(High|Medium|Low|Unknown)$/, { timeout: 2_000 });
   }).toPass({ timeout: 60_000, intervals: [2_000] });
 
   const details = page.getByRole("button", { name: /^Details: / }).first();
@@ -36,10 +37,10 @@ test("the preflight test host's findings arrive and open in a drawer", async ({ 
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name })).toBeFocused();
   await expect(drawer.getByRole("heading", { name: "Priority", exact: true })).toBeVisible();
-  const tier = await page.locator("td .priority").first().innerText();
-  await expect(drawer.locator(".priority").first()).toHaveText(tier);
+  const tier = await page.locator("td [data-priority]").first().innerText();
+  await expect(drawer.locator("[data-priority]").first()).toHaveText(tier);
   await expect(drawer.getByText(/^Ranked by rule /)).toBeVisible();
-  await expectAccessible(page, ".drawer");
+  await expectAccessible(page, "[role=dialog]");
 
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
@@ -124,6 +125,7 @@ test("signing in from a deep link returns to the same page", async ({ browser })
   await expect(page).toHaveURL(/#\/collectors$/);
   await expect(page.getByRole("heading", { level: 1, name: "Collectors" })).toBeVisible();
 
+  await page.getByRole("banner").getByRole("button").click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await context.close();

@@ -250,7 +250,7 @@ test("the reviewed golden answers survive the scanner, collector, worker, API an
         .getByRole("row")
         .filter({ has: page.locator('td[data-label="Details"]', { hasText: new RegExp(`· line ${c.fixture!.line}$`) }) });
       await expect(row, c.id).toHaveCount(1);
-      await expect(row.locator(".priority"), c.id).toHaveText(c.expect.tier.replace(/^./, (l) => l.toUpperCase()));
+      await expect(row.locator("[data-priority]"), c.id).toHaveText(c.expect.tier.replace(/^./, (l) => l.toUpperCase()));
       await row.getByRole("button", { name: /^Details: / }).click();
       const drawer = page.getByRole("dialog");
       await expect(drawer.getByText(new RegExp(`^Ranked by rule ${c.expect.ruleId} in rules `)), c.id).toBeVisible();

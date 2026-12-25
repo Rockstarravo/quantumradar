@@ -37,8 +37,8 @@ setup("the first administrator signs in and sets a new password", async ({ page 
   // Asked from the page, so the session cookie never reaches a log.
   const role = await page.evaluate(async () => (await (await fetch("/auth/session")).json()).role);
   expect(role).toBe("administrator");
-  // The header names the person from the token's claims, not by their ID.
-  await expect(page.locator("header .who")).toHaveText("QuantumRadar Administrator · administrator");
+  // The user menu names the person from the token's claims, not by their ID.
+  await expect(page.getByRole("banner")).toHaveText("QuantumRadar Administrator Administrator");
   await page.context().storageState({ path: `${stateDir}/admin.json` });
   chmodSync(`${stateDir}/admin.json`, 0o600);
 });
