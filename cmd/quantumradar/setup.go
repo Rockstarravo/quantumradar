@@ -35,7 +35,8 @@ Writes a production configuration into DIR, which must be new or empty:
 the Compose file, .env, and each service's own files, private to you.
 Every input is checked as it is given. Missing values are asked for at
 the terminal, unless -no-input. Secrets are read from files, never typed
-or given on the command line.
+or given on the command line. Setup generates the collector CA unless you
+provide all three of -issuer-chain, -issuer-key and -collector-root.
 
   -public-name HOST           the name hosts and browsers use for the server
   -tls-cert FILE              the server's certificate, with intermediates
@@ -77,6 +78,7 @@ var currentIDs = func() (int, int) { return os.Getuid(), os.Getgid() }
 
 // setupInputs is everything setup gathers, after checking.
 type setupInputs struct {
+	rootKey                                                     []byte // never mounted in the server
 	publicName, oidcIssuer, oidcAudience, oidcClientID, release string
 	jwksURL                                                     string
 	files                                                       map[string][]byte // name in server/ -> content
@@ -148,6 +150,10 @@ func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 	} else if err != nil || fs.NArg() != 0 {
 		return doctor.UsageError("invalid setup arguments; see quantumradar setup -h")
 	}
+	generate := *issuerChain == "" && *issuerKey == "" && *collectorRoot == ""
+	if !generate && (*issuerChain == "" || *issuerKey == "" || *collectorRoot == "") {
+		return doctor.UsageError("supply all three of -issuer-chain, -issuer-key and -collector-root or omit all three to generate a CA")
+	}
 	if *dir == "" {
 		return doctor.UsageError("-dir is required")
 	}
@@ -162,6 +168,10 @@ func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 	now := time.Now()
 	var err error
 
+	fmt.Fprintf(stdout, "Setup will create a private Compose configuration in %s.\n", *dir)
+	if generate {
+		fmt.Fprintln(stdout, "It will generate a collector root and issuing CA, including their private keys.")
+	}
 	fmt.Fprintln(stdout, "Each answer is checked before the next question.")
 	if in.publicName, err = a.value(*publicName, "public-name", "Server name that hosts and browsers use (e.g. radar.example.com)", checkHostName); err != nil {
 		return err
@@ -210,48 +220,53 @@ func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 		return err
 	}
 
-	// The collector issuer and the root its certificates chain to.
-	if _, err = a.value(*issuerChain, "issuer-chain", "Collector-issuing CA certificate file (with any chain above it)", func(p string) (string, error) {
-		data, err := readPEM(p)
-		in.files["issuer.pem"] = data
-		return p, err
-	}); err != nil {
-		return err
-	}
-	if _, err = a.value(*issuerKey, "issuer-key", "Its private key file", func(p string) (string, error) {
-		key, err := readPEM(p)
-		if err != nil {
-			return "", err
+	if generate {
+		if err := in.generateCollectorCA(now); err != nil {
+			return fmt.Errorf("cannot generate collector CA: %w", err)
 		}
-		if _, err := identity.NewIssuer(in.files["issuer.pem"], key); err != nil {
-			return "", fmt.Errorf("the certificate and key do not make a collector issuer (%w)", err)
+	} else {
+		if _, err = a.value(*issuerChain, "issuer-chain", "Collector-issuing CA certificate file (with any chain above it)", func(p string) (string, error) {
+			data, err := readPEM(p)
+			in.files["issuer.pem"] = data
+			return p, err
+		}); err != nil {
+			return err
 		}
-		in.files["issuer.key"] = key
-		return p, nil
-	}); err != nil {
-		return err
-	}
-	if _, err = a.value(*collectorRoot, "collector-root", "The root CA the collector issuer chains to", func(p string) (string, error) {
-		data, err := readPEM(p)
-		if err != nil {
-			return "", err
+		if _, err = a.value(*issuerKey, "issuer-key", "Its private key file", func(p string) (string, error) {
+			key, err := readPEM(p)
+			if err != nil {
+				return "", err
+			}
+			if _, err := identity.NewIssuer(in.files["issuer.pem"], key); err != nil {
+				return "", fmt.Errorf("the certificate and key do not make a collector issuer (%w)", err)
+			}
+			in.files["issuer.key"] = key
+			return p, nil
+		}); err != nil {
+			return err
 		}
-		var raw [][]byte
-		for _, c := range certificates(in.files["issuer.pem"]) {
-			raw = append(raw, c.Raw)
+		if _, err = a.value(*collectorRoot, "collector-root", "The root CA the collector issuer chains to", func(p string) (string, error) {
+			data, err := readPEM(p)
+			if err != nil {
+				return "", err
+			}
+			var raw [][]byte
+			for _, c := range certificates(in.files["issuer.pem"]) {
+				raw = append(raw, c.Raw)
+			}
+			if err := verifyChain(raw, data, x509.ExtKeyUsageAny); err != nil {
+				return "", fmt.Errorf("the collector issuer does not chain to this CA, so no collector could connect (%w)", err)
+			}
+			if err := current(certificates(in.files["issuer.pem"])[0], now); err != nil {
+				return "", err
+			}
+			in.files["client-ca.pem"] = data
+			return p, nil
+		}); err != nil {
+			return err
 		}
-		if err := verifyChain(raw, data, x509.ExtKeyUsageAny); err != nil {
-			return "", fmt.Errorf("the collector issuer does not chain to this CA, so no collector could connect (%w)", err)
-		}
-		if err := current(certificates(in.files["issuer.pem"])[0], now); err != nil {
-			return "", err
-		}
-		in.files["client-ca.pem"] = data
-		return p, nil
-	}); err != nil {
-		return err
-	}
 
+	}
 	// The database: the URL must parse; reaching it from here is reported.
 	var dbWarning string
 	if _, err = a.value(*dbFile, "database-url-file", "File holding the PostgreSQL URL (postgres://USER:PASSWORD@HOST:5432/DB)", func(p string) (string, error) {
@@ -346,6 +361,10 @@ func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 		return err
 	}
 	fmt.Fprintf(stdout, "\nWrote the configuration to %s, readable only by you.\n", *dir)
+	fmt.Fprintln(stdout, "Back up server/client-ca.pem, server/issuer.pem and server/issuer.key securely. Losing the issuer key stops enrollment and renewal until the issuer is replaced.")
+	if generate {
+		fmt.Fprintln(stdout, "Move collector-root.key to secure offline storage and back it up with server/client-ca.pem. Without the root key you cannot replace the issuer under this root. Losing both keys requires a new trust chain and collector re-enrollment.")
+	}
 	for _, w := range []string{dbWarning, oidcWarning} {
 		if w != "" {
 			fmt.Fprintf(stdout, "warn  %s\n", w)
@@ -620,6 +639,9 @@ func writeConfig(dir string, in setupInputs) error {
 		".env":                []byte(b.String()),
 		"server/database-url": in.databaseURL,
 	}
+	if in.rootKey != nil {
+		files["collector-root.key"] = in.rootKey
+	}
 	for name, data := range in.files {
 		files["server/"+name] = data
 	}
@@ -638,4 +660,22 @@ func writeConfig(dir string, in setupInputs) error {
 		}
 	}
 	return nil
+}
+
+func (in *setupInputs) generateCollectorCA(now time.Time) error {
+	root, key, err := identity.NewCA("QuantumRadar collector root", nil, nil, now, identity.RootValidity)
+	if err != nil {
+		return err
+	}
+	issuer, issuerKey, err := identity.NewCA("QuantumRadar collector issuer", root, key, now, identity.IssuerValidity)
+	if err != nil {
+		return err
+	}
+	in.files["client-ca.pem"] = identity.CertPEM(root)
+	in.files["issuer.pem"] = identity.CertPEM(issuer)
+	if in.rootKey, err = identity.KeyPEM(key); err != nil {
+		return err
+	}
+	in.files["issuer.key"], err = identity.KeyPEM(issuerKey)
+	return err
 }

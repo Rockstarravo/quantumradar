@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Rockstarravo/quantumradar/internal/identity"
 )
 
 func TestWriteNewNeverReplacesAFile(t *testing.T) {
@@ -27,15 +29,15 @@ func TestWriteNewNeverReplacesAFile(t *testing.T) {
 // rather than written as a configuration that no client would accept.
 func TestDevelopmentCertificatesNeedTheIssuersKey(t *testing.T) {
 	now := time.Now()
-	root, _, err := devCA("root", nil, nil, now, time.Hour)
+	root, _, err := identity.NewCA("root", nil, nil, now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, otherKey, err := devCA("other", nil, nil, now, time.Hour)
+	_, otherKey, err := identity.NewCA("other", nil, nil, now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := devCA("issuer", root, otherKey, now, time.Hour); err == nil {
+	if _, _, err := identity.NewCA("issuer", root, otherKey, now, time.Hour); err == nil {
 		t.Error("issued a CA with another root's key")
 	}
 	if _, _, err := devLeaf("leaf", []string{"localhost"}, root, otherKey, now); err == nil {
