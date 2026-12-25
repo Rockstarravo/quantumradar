@@ -55,7 +55,7 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 
 ## Tools
 
-Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Three have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner, which needs a newer Go), `tools/lint` (golangci-lint) and `tools/gitleaks`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.
+Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Three have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner, which may need a newer Go than the project), `tools/lint` (golangci-lint) and `tools/gitleaks`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.
 
 Other tools are pinned the same way:
 

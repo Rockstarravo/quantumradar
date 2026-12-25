@@ -91,7 +91,7 @@ func InspectCertificates(input io.Reader) ([]CertificateMetadata, error) {
 
 func certificateMetadata(cert *x509.Certificate) CertificateMetadata {
 	facts := CertificateMetadata{
-		Algorithm:       cert.PublicKeyAlgorithm.String(),
+		Algorithm:       keyAlgorithm(cert.PublicKeyAlgorithm),
 		IssuerSignature: issuerSignature(cert.SignatureAlgorithm),
 		NotBefore:       cert.NotBefore.UTC(),
 		NotAfter:        cert.NotAfter.UTC(),
@@ -105,6 +105,17 @@ func certificateMetadata(cert *x509.Certificate) CertificateMetadata {
 		facts.KeyBits, facts.Curve = &bits, &curve
 	}
 	return facts
+}
+
+// keyAlgorithm names the key algorithms this package reports, up to
+// lastKeyAlgorithm. crypto/x509 learns new ones with new Go versions (ML-DSA
+// in 1.27); those stay unknown until the vocabulary, the parser boundary and
+// the rules take them on together.
+func keyAlgorithm(algorithm x509.PublicKeyAlgorithm) string {
+	if algorithm > lastKeyAlgorithm {
+		algorithm = x509.UnknownPublicKeyAlgorithm
+	}
+	return algorithm.String()
 }
 
 // Only enum names from crypto/x509 may cross the parser boundary. An

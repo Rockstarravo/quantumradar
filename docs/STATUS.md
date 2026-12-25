@@ -2115,7 +2115,7 @@ The three grouped Dependabot pull requests each failed CI. This takes every upda
 
 - **Go (#88)**: golang.org/x/crypto 0.61.0, x/sys 0.51.0 and x/text 0.45.0 in the server; tool modules updated as Dependabot proposed. gremlins stays at 0.6.0: 0.8.0 needs Go 1.27, and moving `tools/go.mod` to Go 1.27 broke golangci-lint, which is built with Go 1.26.
 - **npm (#87)**: Vitest and its coverage 5.1.2, Prettier 3.10.3, Playwright 1.66.0. **Vite stays at 7.3.8**: Vite 8 depends on lightningcss, licensed MPL-2.0, which is outside the license allowlist (MIT, Apache-2.0, BSD-2/3, ISC). **Owner decision (2026-12-22): stay on Vite 7 for now.** The license allowlist is unchanged, and Dependabot keeps skipping Vite 8 until this is revisited.
-- **Images (#38)**: not taken. It moved to Node 25 and Java 22, neither a long-term-support line, and to Go 1.27.4, which Trivy flags with six HIGH standard-library CVEs fixed in 1.27.5. Go 1.26.12, already in use, has those fixes. **Owner decision (2026-12-22): stay on Go 1.26 for now.** Dependabot keeps skipping Go minor updates (patch updates within 1.26 still come) and gremlins 0.8 until this is revisited. Moving the images to Node 24 and Java 25 is still open.
+- **Images (#38)**: not taken. It moved to Node 25 and Java 22, neither a long-term-support line, and to Go 1.27.4, which Trivy flags with six HIGH standard-library CVEs fixed in 1.27.5. Go 1.26.12, already in use, has those fixes. **Owner decision (2026-12-22): stay on Go 1.26 for now.** Dependabot keeps skipping Go minor updates (patch updates within 1.26 still come) and gremlins 0.8 until this is revisited. **Superseded on 2026-12-24: see "Go 1.27" below.** Moving the images to Node 24 and Java 25 is still open.
 - **Dependabot** now skips Vite 8, gremlins 0.8 and major image updates (and Go minor ones), so these pull requests do not come back. Digest and patch updates still come.
 
 ## Dependabot alerts dismissed (2026-12-22)
@@ -2129,3 +2129,13 @@ The owner dismissed seven alerts as "vulnerable code is not actually used". All 
 | #20 (High) | `github.com/blakesmith/ar` (Go) | GoReleaser, `tools/goreleaser/go.mod` | The denial of service needs a crafted archive; GoReleaser reads only archives it builds from this repository. | No release since 2019. |
 
 Dependabot raises them again if a fix arrives through Semgrep or GoReleaser; review them then.
+
+## Go 1.27 (2026-12-24, replaces Dependabot #93)
+
+**Owner decision (2026-12-24): move to Go 1.27 now**, on the condition that every module and dependency keeps working. It replaces the decision of 2026-12-22 to stay on 1.26. Both reasons recorded then are gone: Go 1.27.5 has the fixes that 1.27.4 lacked, with an official image, and golangci-lint is built from source by the same Go as the rest, so moving every module together keeps it working. gremlins 0.7 and later need Go 1.27.
+
+- **Moved together**: all six Go modules (`go.mod` and those under `tools/`) and the Dockerfile's build image are on 1.27.5. CI reads its Go version from `go.mod`, so no workflow file changed. No module has a `toolchain` line; the `go` line pins the patch version, as before.
+- **golangci-lint** stays at v2.16.0, the latest release, now built with Go 1.27.5.
+- **gremlins 0.7.0**, as #93 proposed. 0.6.0 ignored `--threshold-efficacy` on the command line; 0.7.0 applies it, so the 80% floor in `scripts/ci/mutation.sh` is now enforced.
+- **Changed behaviour found and contained**: Go 1.27's `crypto/x509` names ML-DSA keys, which 1.26 left unknown. The collector's parser boundary refuses names it does not know, so one ML-DSA certificate would have made its whole file unreadable. Such certificates are still reported with an unknown key algorithm, as on 1.26. Tests written first and seen failing. Reporting ML-DSA by name is a feature of its own, and is not done.
+- **Dependabot** no longer skips newer gremlins releases. It still skips Go minor versions of the build image, because a minor version moves every module and image together.

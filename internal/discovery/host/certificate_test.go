@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -197,5 +198,35 @@ func TestSubjectKeyAndIssuerSignatureAreIndependent(t *testing.T) {
 	}
 	if issuerSignature(x509.UnknownSignatureAlgorithm) != "" || !ValidIssuerSignature("") || ValidIssuerSignature("synthetic-private-issuer") {
 		t.Fatal("unknown signature metadata escaped the allowlist")
+	}
+}
+
+// Go 1.27 gave ML-DSA keys and signatures names of their own. The collector's
+// report is unchanged until ML-DSA is added on purpose: the key stays unknown
+// and the signature absent, and the bundle's other certificates are still read.
+func TestMLDSACertificatesAreReportedAsUnknown(t *testing.T) {
+	_, known := certificateFixture(t)
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		t.Run(params.String(), func(t *testing.T) {
+			key, err := mldsa.GenerateKey(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			template := &x509.Certificate{SerialNumber: big.NewInt(7)}
+			der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts, err := InspectCertificates(bytes.NewReader(append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), known...)))
+			if err != nil || len(facts) != 2 {
+				t.Fatalf("bundle: %v, %v", facts, err)
+			}
+			if f := facts[0]; f.Algorithm != "0" || f.IssuerSignature != "" || f.KeyBits != nil || f.Curve != nil {
+				t.Errorf("ML-DSA certificate: %+v", f)
+			}
+			if facts[1].Algorithm != "ECDSA" {
+				t.Errorf("certificate after it: %+v", facts[1])
+			}
+		})
 	}
 }
