@@ -1,10 +1,11 @@
-package main
+package worker
 
 import (
 	"bytes"
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Rockstarravo/quantumradar/internal/knowledge"
 )
@@ -15,7 +16,7 @@ func TestWorkerRefusesToStartWithoutItsRules(t *testing.T) {
 	loadRules = func() (*knowledge.Ruleset, error) { return nil, knowledge.ErrDigestMismatch }
 	t.Cleanup(func() { loadRules = knowledge.Baseline })
 	var logs bytes.Buffer
-	code := run(context.Background(), []string{"-database-url", "postgres://nobody@127.0.0.1:1/none"}, &logs)
+	code := Run(context.Background(), "postgres://nobody@127.0.0.1:1/none", time.Second, time.Minute, &logs)
 	if code != 1 || logs.String() != "error: the built-in assessment rules cannot be used: "+knowledge.ErrDigestMismatch.Error()+"\n" {
 		t.Fatalf("%d %q", code, logs.String())
 	}

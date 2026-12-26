@@ -17,6 +17,7 @@ import (
 
 // Flags are serve's settings; doctor and setup read the same ones.
 type Flags struct {
+	Worker           *bool
 	DatabaseURL      *string
 	IssuerChain      *string
 	IssuerKey        *string
@@ -47,6 +48,7 @@ func New(name string) (*flag.FlagSet, *Flags) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return fs, &Flags{
+		Worker:           fs.Bool("worker", true, "run one worker in this server"),
 		DatabaseURL:      fs.String("database-url", "", ""),
 		IssuerChain:      fs.String("issuer-chain", "", ""),
 		IssuerKey:        fs.String("issuer-key", "", ""),

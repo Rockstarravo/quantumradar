@@ -14,7 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math/big"
+
 	"net"
 	"net/url"
 	"os"
@@ -22,14 +22,14 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Rockstarravo/quantumradar/internal/identity"
 )
 
 // Lifetimes of the development certificates. The roots' keys are discarded
 // once their certificates are signed, so a leaked configuration directory
 // cannot mint more.
 const (
-	devRootValidity   = 10 * 365 * 24 * time.Hour
-	devIssuerValidity = 5 * 365 * 24 * time.Hour
 	// devLeafValidity stays within the 825 days some browsers accept for
 	// any TLS certificate.
 	devLeafValidity = 825 * 24 * time.Hour
@@ -136,11 +136,11 @@ func devFiles(hosts []string, origin, dbHost string, realm []byte) (map[string][
 	files := map[string][]byte{}
 
 	// TLS: a root that signs the server's and Keycloak's certificates.
-	tlsRoot, tlsRootKey, err := devCA("QuantumRadar development TLS root", nil, nil, now, devRootValidity)
+	tlsRoot, tlsRootKey, err := identity.NewCA("QuantumRadar development TLS root", nil, nil, now, identity.RootValidity)
 	if err != nil {
 		return nil, err
 	}
-	files["public/ca.pem"] = certPEM(tlsRoot)
+	files["public/ca.pem"] = identity.CertPEM(tlsRoot)
 	serverHosts := append([]string{"localhost", "127.0.0.1", "::1", "server"}, hosts...)
 	if files["server/tls.pem"], files["server/tls.key"], err = devLeaf("QuantumRadar server", serverHosts, tlsRoot, tlsRootKey, now); err != nil {
 		return nil, err
@@ -151,17 +151,17 @@ func devFiles(hosts []string, origin, dbHost string, realm []byte) (map[string][
 
 	// Collector identity: an offline root and the intermediate the server
 	// issues collector certificates with.
-	collectorRoot, collectorRootKey, err := devCA("QuantumRadar development collector root", nil, nil, now, devRootValidity)
+	collectorRoot, collectorRootKey, err := identity.NewCA("QuantumRadar development collector root", nil, nil, now, identity.RootValidity)
 	if err != nil {
 		return nil, err
 	}
-	issuer, issuerKey, err := devCA("QuantumRadar development collector issuer", collectorRoot, collectorRootKey, now, devIssuerValidity)
+	issuer, issuerKey, err := identity.NewCA("QuantumRadar development collector issuer", collectorRoot, collectorRootKey, now, identity.IssuerValidity)
 	if err != nil {
 		return nil, err
 	}
-	files["server/client-ca.pem"] = certPEM(collectorRoot)
-	files["server/issuer.pem"] = certPEM(issuer)
-	if files["server/issuer.key"], err = keyPEM(issuerKey); err != nil {
+	files["server/client-ca.pem"] = identity.CertPEM(collectorRoot)
+	files["server/issuer.pem"] = identity.CertPEM(issuer)
+	if files["server/issuer.key"], err = identity.KeyPEM(issuerKey); err != nil {
 		return nil, err
 	}
 
@@ -187,46 +187,13 @@ func randomSecret() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func serial() (*big.Int, error) {
-	return rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-}
-
-// devCA makes a CA certificate, self-signed when parent is nil.
-func devCA(name string, parent *x509.Certificate, parentKey crypto.Signer, now time.Time, validity time.Duration) (*x509.Certificate, *ecdsa.PrivateKey, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, nil, err
-	}
-	sn, err := serial()
-	if err != nil {
-		return nil, nil, err
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: sn, Subject: pkix.Name{CommonName: name},
-		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(validity),
-		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, BasicConstraintsValid: true, IsCA: true,
-		MaxPathLen: 1,
-	}
-	if parent == nil {
-		parent, parentKey = tmpl, key
-	} else {
-		tmpl.MaxPathLen, tmpl.MaxPathLenZero = 0, true
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &key.PublicKey, parentKey)
-	if err != nil {
-		return nil, nil, err
-	}
-	cert, err := x509.ParseCertificate(der)
-	return cert, key, err
-}
-
 // devLeaf makes a TLS server certificate for hosts, signed by ca.
 func devLeaf(name string, hosts []string, ca *x509.Certificate, caKey crypto.Signer, now time.Time) (certOut, keyOut []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}
-	sn, err := serial()
+	sn, err := identity.NewSerial()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -247,23 +214,11 @@ func devLeaf(name string, hosts []string, ca *x509.Certificate, caKey crypto.Sig
 	if err != nil {
 		return nil, nil, err
 	}
-	keyOut, err = keyPEM(key)
+	keyOut, err = identity.KeyPEM(key)
 	if err != nil {
 		return nil, nil, err
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), keyOut, nil
-}
-
-func certPEM(c *x509.Certificate) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
-}
-
-func keyPEM(k *ecdsa.PrivateKey) ([]byte, error) {
-	der, err := x509.MarshalPKCS8PrivateKey(k)
-	if err != nil {
-		return nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
 // renderRealm sets the web client's secret and redirect URI and adds a first
