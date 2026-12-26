@@ -12,7 +12,7 @@ updates:
     commit-message: { prefix: build, include: scope }
     open-pull-requests-limit: 5
   - package-ecosystem: npm
-    directories: [/web, /e2e]
+    directories: [/web, /e2e, /tools/ui-lint]
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     groups: { npm: { patterns: ['*'] } }

@@ -1,0 +1,99 @@
+.table {
+  width: 100%;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--qr-color-surface-raised);
+  font-size: var(--qr-text-secondary);
+}
+
+.table caption {
+  padding: 0 0 var(--qr-space-step-2);
+  color: var(--qr-color-text-primary);
+  font-size: var(--qr-text-section);
+  font-weight: var(--qr-weight-strong);
+  text-align: left;
+}
+
+.table th,
+.table td {
+  height: var(--qr-table-row-height-compact);
+  box-sizing: border-box;
+  padding: var(--qr-space-step-1) var(--qr-space-step-3);
+  border-bottom: 1px solid var(--qr-color-border-default);
+  font-weight: var(--qr-weight-regular);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.comfortable th,
+.comfortable td {
+  height: var(--qr-table-row-height-comfortable);
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--qr-color-surface-raised);
+  color: var(--qr-color-text-muted);
+  font-size: var(--qr-text-caption);
+  font-weight: var(--qr-weight-medium);
+}
+
+.table .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qr-space-step-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sort:hover {
+  color: var(--qr-color-text-primary);
+}
+
+.row {
+  position: relative;
+}
+.openable:hover {
+  background: var(--qr-color-surface-sunken);
+}
+
+/* The button in the row's first cell covers the whole row, so a press
+   anywhere opens it and the keyboard still finds one button. */
+.open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--qr-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.actions {
+  position: relative;
+  width: 1%;
+}
+
+.table .state {
+  padding: var(--qr-space-step-5);
+  text-align: center;
+}

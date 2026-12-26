@@ -1,7 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Assessment, type Finding, type FindingEvidence, type FindingFilters, type FindingSummary } from "../api";
-import { CopyButton } from "../CopyButton";
-import { Drawer } from "../Drawer";
 import { concernHelp, concernLabel, detectorLabel, kindLabel, stateLabel } from "../labels";
 import {
   classicalLabel,
@@ -26,6 +24,7 @@ import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { NextStep } from "./HomeView";
 import { authorityName, RatingCell, RatingDetails } from "./Ratings";
+import { Drawer, CopyButton, PriorityBadge } from "../ui";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
@@ -289,7 +288,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
                       {f.assessment ? <RatingCell assessment={f.assessment} /> : <span className="muted">Not rated yet</span>}
                     </td>
                     <td data-label="Priority">
-                      <PriorityBadge finding={f} />
+                      <PriorityCell finding={f} />
                     </td>
                     <td data-label="Host">{f.assetName}</td>
                     <td data-label="What was found">
@@ -416,21 +415,14 @@ function Concerns({ concerns, ranked }: { concerns: string[]; ranked: boolean })
   );
 }
 
-// PriorityBadge shows a finding's priority, marking one that rests on an
+// PriorityCell shows a finding's priority, marking one that rests on an
 // assumption or waits to be ranked again.
-export function PriorityBadge({ finding: f }: { finding: Finding }) {
+export function PriorityCell({ finding: f }: { finding: Finding }) {
   const a = f.assessment;
-  if (!a)
-    return (
-      <span className="priority priority-pending" title={priorityHelp[pending]}>
-        {priorityLabel(pending)}
-      </span>
-    );
+  if (!a) return <PriorityBadge level={pending} help={priorityHelp[pending]} />;
   return (
     <span className="priority-cell">
-      <span className={`priority priority-${a.priority}`} title={priorityHelpFor(a)}>
-        {priorityLabel(a.priority)}
-      </span>
+      <PriorityBadge level={a.priority} help={priorityHelpFor(a)} />
       {a.assumed && (
         <span className="assumed" title={`Rests on a default for ${a.assumedFacts.map(factLabel).join(", ")}.`}>
           assumed
@@ -454,8 +446,7 @@ function PriorityDetails({ finding: f, assessment: a }: { finding: Finding; asse
   return (
     <>
       <p className="priority-line">
-        <PriorityBadge finding={f} />{" "}
-        <span className="muted">{priorityReason(a, a.headlineAuthority ? authorityName(a.headlineAuthority) : "")}</span>
+        <PriorityCell finding={f} /> <span className="muted">{priorityReason(a, a.headlineAuthority ? authorityName(a.headlineAuthority) : "")}</span>
       </p>
       <dl>
         <dt>Evidence type</dt>

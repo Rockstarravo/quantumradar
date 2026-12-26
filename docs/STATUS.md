@@ -2141,3 +2141,15 @@ Dependabot raises them again if a fix arrives through Semgrep or GoReleaser; rev
 - **gremlins 0.7.0**, as #93 proposed. 0.6.0 ignored `--threshold-efficacy` on the command line; 0.7.0 applies it, so the 80% floor in `scripts/ci/mutation.sh` is now enforced.
 - **Changed behaviour found and contained**: Go 1.27's `crypto/x509` names ML-DSA keys, which 1.26 left unknown. The collector's parser boundary refuses names it does not know, so one ML-DSA certificate would have made its whole file unreadable. Such certificates are still reported with an unknown key algorithm, as on 1.26. Tests written first and seen failing. Reporting ML-DSA by name is a feature of its own, and is not done.
 - **Dependabot** no longer skips newer gremlins releases. It still skips Go minor versions of the build image, because a minor version moves every module and image together.
+
+## Console redesign, pull request A: design system and app shell (2026-12-25)
+
+**Owner decisions (2026-12-22 and 2026-12-25)**: the standard in [docs/design](design/README.md); two feature-sized pull requests, this one and one that moves every page; Stylelint outside `web/`; a built-in component gallery; the license allowlist unchanged. A pull request now covers a whole feature or a related group of fixes (CONTRIBUTING.md, AGENTS.md and the template say so).
+
+- **Tokens** (`web/src/ui/tokens`): every colour, size and space, in light and dark, generated from `tokens.json`. Tests hold each listed colour pair to WCAG 2.2 AA in both themes.
+- **Fonts and icons**: Inter 4.1, JetBrains Mono 2.304 (Latin subsets) and 30 Lucide 1.96.0 icons, served by the console itself. No runtime dependency was added.
+- **Components and layout** (`web/src/ui`), each with a test, a gallery entry and a README. A rating is outlined and names its source; a priority is filled and has a level icon, so the two no longer look alike.
+- **App shell**: a side menu in four groups and a user menu replace the top bar. Routes, role rules, deep links and sign-in are unchanged. **Pages keep their content and layout**; they move in pull request B.
+- **Lint**: pages may not use raw elements or raw values. Files from before the standard are in two baselines that a check only lets shrink.
+- **Third-party notices**: `THIRD_PARTY_NOTICES.txt` is generated, checked in CI, shipped in the server image and shown under Licences in the user menu. **Consequence**: an update of a shipped Go module, npm package or base image, Dependabot's included, fails CI until `make notices` is run and committed. **Assumption**: the console bundles the file rather than linking to it, because the server serves no `.txt` file and changing that is outside this pull request.
+- **Open**: the released collector archive does not carry the notices file; only the server image was asked for.

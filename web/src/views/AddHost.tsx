@@ -3,9 +3,9 @@ import { api, isDisplayName, isToken, tidyName } from "../api";
 import { Field } from "../Field";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
-import { CopyButton } from "../CopyButton";
 import { Enrollment } from "./Enrollment";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
+import { CopyButton } from "../ui";
 
 const stepTitles = ["Name the host", "What to look for", "Where to look", "Review", "Install the collector"];
 

@@ -1,0 +1,31 @@
+.badge {
+  display: inline-block;
+  padding: 0 var(--qr-space-step-2);
+  border: 1px solid var(--qr-color-rating-unknown-border);
+  border-radius: var(--qr-radius-badge);
+  color: var(--qr-color-rating-unknown-fg);
+  font-size: var(--qr-text-caption);
+  font-weight: var(--qr-weight-medium);
+  line-height: var(--qr-leading-text);
+  white-space: nowrap;
+}
+
+.broken {
+  border-color: var(--qr-color-rating-broken-border);
+  color: var(--qr-color-rating-broken-fg);
+}
+.disallowed {
+  border-color: var(--qr-color-rating-disallowed-border);
+  color: var(--qr-color-rating-disallowed-fg);
+}
+.deprecated {
+  border-color: var(--qr-color-rating-deprecated-border);
+  color: var(--qr-color-rating-deprecated-fg);
+}
+.acceptable {
+  border-color: var(--qr-color-rating-acceptable-border);
+  color: var(--qr-color-rating-acceptable-fg);
+}
+.unknown {
+  border-style: dashed;
+}

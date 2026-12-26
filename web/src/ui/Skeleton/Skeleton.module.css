@@ -1,0 +1,51 @@
+/* Placeholders fade in after a moment, so a quick answer never flashes. */
+.skeleton {
+  display: grid;
+  gap: var(--qr-space-step-3);
+  max-width: 40rem;
+  opacity: 0;
+  animation: show var(--qr-motion-quick) ease-out 250ms forwards;
+}
+
+.line {
+  display: block;
+  height: var(--qr-space-step-4);
+  border-radius: var(--qr-radius-badge);
+  background: var(--qr-color-border-default);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.line:last-child {
+  width: 60%;
+}
+
+.words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    opacity: 1;
+    animation: none;
+  }
+  .line {
+    animation: none;
+  }
+}

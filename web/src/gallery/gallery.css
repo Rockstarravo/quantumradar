@@ -1,0 +1,18 @@
+/* The gallery's own page; the components bring their styles. */
+main {
+  padding: var(--qr-space-step-5);
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--qr-space-step-4);
+}
+
+.theme {
+  padding: var(--qr-space-step-5);
+  border: 1px solid var(--qr-color-border-default);
+  border-radius: var(--qr-radius-card);
+  background: var(--qr-color-surface-page);
+  color: var(--qr-color-text-primary);
+}

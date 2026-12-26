@@ -1,0 +1,17 @@
+{
+  "name": "quantumradar-ui-lint",
+  "private": true,
+  "description": "Stylelint for the console's stylesheets. Apart from web/ because its packages use licences the console's allowlist refuses; nothing here ships.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "node --test && node ui-lint.mjs"
+  },
+  "devDependencies": {
+    "stylelint": "18.3.0",
+    "stylelint-declaration-strict-value": "1.13.0"
+  }
+}

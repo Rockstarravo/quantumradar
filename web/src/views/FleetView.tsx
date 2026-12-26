@@ -3,7 +3,6 @@ import { api, ApiError, isDisplayName, isToken, tidyName, type Asset, type Asset
 import { Field } from "../Field";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
-import { Drawer } from "../Drawer";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
@@ -11,8 +10,8 @@ import { AddHost } from "./AddHost";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 import { Enrollment } from "./Enrollment";
 import { AttentionCount, NextStep } from "./HomeView";
-import { Confirm } from "../Confirm";
 import { contextSummary, reachChoices, reachLabel, scaleChoices, scaleLabel } from "../priority";
+import { Drawer, Confirm } from "../ui";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
