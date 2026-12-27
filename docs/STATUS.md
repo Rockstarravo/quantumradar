@@ -259,7 +259,7 @@ Slice 4 merged to `main` through #9. Slice 5 is on `m3-renewal-limits`.
   |---|---|---|---|---|
   | Enrollment | source address | 1 per 5 s | 10 | before the body is read |
   | Collector | presenting certificate | 10/s | 50 | after chain verification, before any database work |
-  | Operator | source address | 20/s | 100 | before the bearer token is verified |
+  | Operator | source address | 20/s | 100 (raised on 2026-12-27, see "Operator request limits") | before the bearer token is verified |
   | Operator | token subject | 10/s | 50 | after verification |
 
   - **Source address**: the connection's address only; forwarded headers are never consulted. IPv6 addresses are keyed by their `/64`, since one host commonly controls a whole `/64`.
@@ -2153,3 +2153,14 @@ Dependabot raises them again if a fix arrives through Semgrep or GoReleaser; rev
 - **Lint**: pages may not use raw elements or raw values. Files from before the standard are in two baselines that a check only lets shrink.
 - **Third-party notices**: `THIRD_PARTY_NOTICES.txt` is generated, checked in CI, shipped in the server image and shown under Licences in the user menu. **Consequence**: an update of a shipped Go module, npm package or base image, Dependabot's included, fails CI until `make notices` is run and committed. **Assumption**: the console bundles the file rather than linking to it, because the server serves no `.txt` file and changing that is outside this pull request.
 - **Open**: the released collector archive does not carry the notices file; only the server image was asked for.
+
+## Operator request limits (2026-12-27)
+
+The browser tests of the console redesign failed now and then: `GET /auth/session` answered 429. The address budget (100 at once, then 20 a second) counted every script, style and font, so one first page load spent 8 to 13 of it. In 10 local runs of the dark project, 6 failed this way.
+
+**Owner decision (2026-12-27)**: the address check stays first, before any session lookup or token verification; the console's own files stop counting; the address budget goes up; the budget per user (50 at once, then 10 a second) stays.
+
+- **Files**: `GET` and `HEAD` of the page and of anything under `/assets/` spend no budget. They need no sign-in and no database.
+- **Address budget**: 500 at once, then 100 a second, which is ten users' budgets. Without files, opening Home costs 7 requests, so about 70 people behind one address can open it at the same moment.
+- **What it admits**: one address can now cause up to 100 session lookups or sign-in starts a second, against 20 before. A laptop with an in-memory database did about 11,000 of either a second. A sign-in start stores a row that expires after 10 minutes.
+- **Still true**: people behind one address share its budget, so enough traffic from one of them, signed in or not, can lock the others out. Avoiding that means looking up the session before the address check, which would let made-up cookies reach the database.
