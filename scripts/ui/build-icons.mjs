@@ -20,7 +20,7 @@ const entries = names.map((name) => {
     if (!shapes.has(tag)) throw new Error(`${name}.svg uses <${tag}>`);
     return [tag, Object.fromEntries([...attributes.matchAll(/([a-z0-9-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]))];
   });
-  if (parts.length === 0 || body.replaceAll(/<[a-z]+\s[^>]*?\/>/g, "").trim() !== "") throw new Error(`${name}.svg has markup this script does not read`);
+  if (parts.length === 0 || body.split(/<[a-z]+\s[^>]*?\/>/).some((rest) => rest.trim() !== "")) throw new Error(`${name}.svg has markup this script does not read`);
   return `  ${JSON.stringify(name)}: ${JSON.stringify(parts)},\n`;
 });
 
