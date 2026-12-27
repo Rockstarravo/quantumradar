@@ -2,7 +2,7 @@
 #
 #   docker compose up -d && docker compose logs -f welcome
 #
-# runs PostgreSQL, the server with the console, a worker and Keycloak. The
+# runs PostgreSQL, the server with the console, an embedded worker and Keycloak. The
 # first start generates development certificates and secrets into the
 # qr-config volume and prints where to sign in. Hosts are added from the
 # console (Fleet, Add a host), as in production.
@@ -131,18 +131,6 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
-    restart: unless-stopped
-
-  worker:
-    <<: *quantumradar
-    entrypoint: [/usr/local/bin/worker]
-    environment:
-      QR_DATABASE_URL_FILE: /config/server/database-url
-    volumes:
-      - qr-config:/config:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   # One-shot: prints where to sign in.

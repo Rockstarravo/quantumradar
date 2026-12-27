@@ -67,7 +67,7 @@ func flagValue(args []string, name string) string {
 func TestDoctorReportsAHealthyServer(t *testing.T) {
 	pool := pgtest.New(t)
 	files := serveFiles(t, identitytest.New(t))
-	args := append(slices.Clone(files), "-database-url", pool.Config().ConnString())
+	args := append(slices.Clone(files), "-database-url", pool.Config().ConnString(), "-worker=false")
 
 	// The test server certificate lives a day, so it is reported as due.
 	out, err := runDoctor(t, time.Now(), args...)

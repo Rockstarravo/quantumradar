@@ -254,7 +254,8 @@ func TestRoles(t *testing.T) {
 		c    claims
 		want Role
 	}{
-		{roles("quantumradar-viewer", "quantumradar-administrator", "quantumradar-analyst"), RoleAdministrator},
+		{roles("quantumradar-viewer", "quantumradar-administrator"), RoleAdministrator},
+		{roles("quantumradar-analyst"), RoleNone},
 		{roles("quantumradar-operator"), RoleOperator},
 		{roles("administrator", "admin", "quantumradar-root", "QUANTUMRADAR-VIEWER", 7), RoleNone},
 		{roles(), RoleNone},
@@ -278,8 +279,8 @@ func TestRoles(t *testing.T) {
 		cfg.RolePrefix = "qr:"
 	})
 	m := good()
-	m["resource_access"] = map[string]any{"quantumradar-api": map[string]any{"roles": []any{"qr:analyst"}}}
-	if got, err := cv.Verify(context.Background(), sign(t, jose.RS256, rsaKey, "rsa", m)); err != nil || got.Role != RoleAnalyst {
+	m["resource_access"] = map[string]any{"quantumradar-api": map[string]any{"roles": []any{"qr:viewer"}}}
+	if got, err := cv.Verify(context.Background(), sign(t, jose.RS256, rsaKey, "rsa", m)); err != nil || got.Role != RoleViewer {
 		t.Fatalf("client roles: %v %v", got.Role, err)
 	}
 }

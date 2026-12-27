@@ -40,7 +40,7 @@ func newWriteEnv(t *testing.T) *writeEnv {
 	store := inventory.New(pool, issuer, nil)
 	v := fakeVerifier{
 		"viewer":   {Subject: "viewer-1", Role: oidc.RoleViewer},
-		"analyst":  {Subject: "analyst-1", Role: oidc.RoleAnalyst},
+		"peer":     {Subject: "peer-1", Role: oidc.RoleViewer},
 		"operator": {Subject: "operator-1", Role: oidc.RoleOperator},
 		"admin":    {Subject: "admin-1", Role: oidc.RoleAdministrator},
 		"odd":      {Subject: "CN=Some User,O=Example", Role: oidc.RoleOperator},
@@ -119,11 +119,11 @@ const (
 
 func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 	e := newWriteEnv(t)
-	for _, token := range []string{"viewer", "analyst"} {
+	for _, token := range []string{"viewer", "peer"} {
 		expectError(t, e.json(t, token, http.MethodPut, "/v1/assets/"+newAsset, assetBody), http.StatusForbidden, "forbidden")
 	}
 	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors", "", ""), http.StatusForbidden, "forbidden")
-	expectError(t, e.do(t, "analyst", http.MethodGet, "/v1/assets", "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "peer", http.MethodGet, "/v1/assets", "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/audit", "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "operator", http.MethodGet, "/v1/system/health", "", ""), http.StatusForbidden, "forbidden")
 	// A denied write never reaches the store.
@@ -137,9 +137,9 @@ func TestOperatorWritesRequireOperatorRoleAndAuditDenials(t *testing.T) {
 	want := []string{
 		"operator:oidc:operator-1 health.read none denied",
 		"operator:oidc:operator-1 audit.list none denied",
-		"operator:oidc:analyst-1 asset.list none denied",
+		"operator:oidc:peer-1 asset.list none denied",
 		"operator:oidc:viewer-1 collector.list none denied",
-		"operator:oidc:analyst-1 asset.register " + newAsset + " denied",
+		"operator:oidc:peer-1 asset.register " + newAsset + " denied",
 		"operator:oidc:viewer-1 asset.register " + newAsset + " denied",
 	}
 	if len(events) != len(want) {
@@ -201,7 +201,7 @@ func TestOperatorAssetAndScopeWrites(t *testing.T) {
 	expectError(t, e.do(t, "operator", http.MethodPost, badID, "", ""), http.StatusBadRequest, "invalid_request")
 	missing := strings.Replace(manual, scopeID, "aaaaaaaa-0000-4000-8000-00000000ffff", 1)
 	expectError(t, e.do(t, "operator", http.MethodPost, missing, "", ""), http.StatusNotFound, "asset_not_found")
-	expectError(t, e.do(t, "analyst", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "peer", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.do(t, "viewer", http.MethodPost, manual, "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.json(t, "operator", http.MethodPost, manual, "{}"), http.StatusBadRequest, "unexpected_body")
 	expectAck(t, e.do(t, "operator", http.MethodPost, manual, "", ""), http.StatusAccepted, scopeID, false)
@@ -323,7 +323,7 @@ func TestOperatorRetriesFailedProjection(t *testing.T) {
 	path := func(scan string) string { return "/v1/scans/" + scan + "/projection/retry" }
 
 	expectError(t, e.do(t, "viewer", http.MethodPost, path(failed), "", ""), http.StatusForbidden, "forbidden")
-	expectError(t, e.do(t, "analyst", http.MethodPost, path(failed), "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "peer", http.MethodPost, path(failed), "", ""), http.StatusForbidden, "forbidden")
 	expectError(t, e.json(t, "operator", http.MethodPost, path(failed), "{}"), http.StatusBadRequest, "unexpected_body")
 	expectError(t, e.do(t, "operator", http.MethodPost, path(done), "", ""), http.StatusNotFound, "projection_not_failed")
 	expectError(t, e.do(t, "operator", http.MethodPost, path("not-a-uuid"), "", ""), http.StatusNotFound, "projection_not_failed")
@@ -349,7 +349,7 @@ func TestOperatorRetriesFailedProjection(t *testing.T) {
 		"operator:oidc:operator-1 projection.retry " + failed + " allowed",
 		"operator:oidc:operator-1 projection.retry invalid failed",
 		"operator:oidc:operator-1 projection.retry " + done + " failed",
-		"operator:oidc:analyst-1 projection.retry " + failed + " denied",
+		"operator:oidc:peer-1 projection.retry " + failed + " denied",
 		"operator:oidc:viewer-1 projection.retry " + failed + " denied",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -382,7 +382,7 @@ func TestOperatorSetsHostContext(t *testing.T) {
 	body := `{"revision":1,"sensitivity":"high","confidentialityYears":10,"exposure":"internet","criticality":"high"}`
 
 	expectError(t, e.json(t, "viewer", http.MethodPut, path, body), http.StatusForbidden, "forbidden")
-	expectError(t, e.json(t, "analyst", http.MethodPut, path, body), http.StatusForbidden, "forbidden")
+	expectError(t, e.json(t, "peer", http.MethodPut, path, body), http.StatusForbidden, "forbidden")
 	expectAck(t, e.json(t, "operator", http.MethodPut, path, body), http.StatusOK, newAsset, false)
 	expectAck(t, e.json(t, "operator", http.MethodPut, path, body), http.StatusOK, newAsset, true)
 
@@ -429,7 +429,7 @@ func TestOperatorSetsHostContext(t *testing.T) {
 	}
 	// Newest first: the second revision, then each refusal and failure, the
 	// replay, the first revision and the two denials.
-	if len(trail) < 10 || trail[len(trail)-1] != "operator:oidc:viewer-1 denied" || trail[len(trail)-2] != "operator:oidc:analyst-1 denied" {
+	if len(trail) < 10 || trail[len(trail)-1] != "operator:oidc:viewer-1 denied" || trail[len(trail)-2] != "operator:oidc:peer-1 denied" {
 		t.Fatalf("audit: %q", trail)
 	}
 }

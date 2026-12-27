@@ -60,3 +60,13 @@ This is a dependency direction, not a requirement to create empty packages. HTTP
 | Licensing | Repository already has MIT text, while dependency and official knowledge distribution terms are unresolved. | Preserve MIT. Confirm official KB license, third-party attribution and license compatibility before bundled distribution. |
 
 [ADRs](adr/README.md) · [Discovery support](DISCOVERY_SUPPORT.md) · [Storage](DATA_MODEL.md) · [API](api/openapi.yaml) · [Security](SECURITY.md) · [Knowledge](KNOWLEDGE_BASE.md) · [Operations and roadmap](OPERATIONS_AND_ROADMAP.md)
+
+## Worker deployment
+
+Each `server serve` runs one worker by default. For separate processing, add
+`-worker=false` to the serve arguments and start one or more matching
+`worker` binaries with `QR_DATABASE_URL_FILE` pointing to a private copy of
+the server's database URL. Workers need no TLS or issuer keys. Both modes
+can overlap during scaling. They share PostgreSQL leases, assessment basis
+and queue health checks. Shutdown cancels the loop and waits for it before
+closing the pool.

@@ -35,10 +35,11 @@ import (
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 	"github.com/Rockstarravo/quantumradar/internal/postgres"
 	"github.com/Rockstarravo/quantumradar/internal/serverconfig"
+	"github.com/Rockstarravo/quantumradar/internal/worker"
 )
 
 const usage = `usage:
-  server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-enroll-addr ADDR] [-collector-addr ADDR]
+  server serve  -database-url URL -issuer-chain FILE -issuer-key FILE -tls-cert FILE -tls-key FILE -client-ca FILE [-worker=false] [-enroll-addr ADDR] [-collector-addr ADDR]
                 [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
                  [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-oidc-token-url URL] [-web-root DIR]
                   [-collector-host HOST] [-collector-ca FILE] [-collector-release vX.Y.Z]]]
@@ -236,6 +237,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	store := inventory.New(pool, issuer, nil)
 	store.UseRules(rules)
+	if *c.Worker {
+		done, err := worker.Start(ctx, pool, rules, logger)
+		if err != nil {
+			return err
+		}
+		defer func() { <-done }()
+	}
 	limits := httpapi.DefaultLimits(nil)
 	operators := operatorStore{Store: store, pool: pool, now: time.Now, certs: []namedCertificate{
 		{"collector issuer", issuer.Certificate()}, {"TLS certificate", serverCert.Leaf}}}
@@ -264,6 +272,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	case <-ctx.Done():
 	case runErr = <-errs:
 	}
+	stop()
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	for _, s := range servers {

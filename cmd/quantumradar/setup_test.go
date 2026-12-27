@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Rockstarravo/quantumradar/deploy/production"
+	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/identity/identitytest"
 	"github.com/Rockstarravo/quantumradar/internal/postgres/pgtest"
 )
@@ -210,7 +212,7 @@ func TestSetupWritesACheckedPrivateConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ".env compose.yaml server/client-ca.pem server/database-url server/issuer.key server/issuer.pem server/oidc-ca.pem " +
-		"server/tls-ca.pem server/tls.key server/tls.pem server/web-client-secret worker/database-url"
+		"server/tls-ca.pem server/tls.key server/tls.pem server/web-client-secret"
 	if got := strings.Join(files, " "); got != want {
 		t.Fatalf("files:\n got %s\nwant %s", got, want)
 	}
@@ -238,7 +240,7 @@ func TestSetupWritesACheckedPrivateConfiguration(t *testing.T) {
 	}
 	// The database URL keeps the containers' host name; secrets lose only
 	// their newline.
-	if db := read("server/database-url"); !strings.Contains(db, "@host.docker.internal:") || strings.HasSuffix(db, "\n") || db != read("worker/database-url") {
+	if db := read("server/database-url"); !strings.Contains(db, "@host.docker.internal:") || strings.HasSuffix(db, "\n") {
 		t.Fatalf("database URL: %q", db)
 	}
 	if read("server/web-client-secret") != "s3cret-value" {
@@ -419,5 +421,64 @@ func TestSetupDefaultsToItsOwnRelease(t *testing.T) {
 	env, err := os.ReadFile(filepath.Join(f.dir, ".env"))
 	if err != nil || !strings.Contains(string(env), "\nQR_VERSION=v1.4.0\n") {
 		t.Fatalf("%v %q", err, env)
+	}
+}
+
+func TestSetupCollectorCA(t *testing.T) {
+	f := newFixture(t)
+	flags := []string{"issuer-key", "issuer-chain", "collector-root"}
+	for mask := 1; mask < 7; mask++ {
+		var omit []string
+		for i, k := range flags {
+			if mask&(1<<i) != 0 {
+				omit = append(omit, k, "")
+			}
+		}
+		if code, _, msg := runSetup(t, "", f.args(omit...)...); code == 0 || !strings.Contains(msg, "all three") {
+			t.Fatalf("partial %d: %d %q", mask, code, msg)
+		}
+	}
+	for _, k := range flags {
+		delete(f.flags, k)
+	}
+	code, out, msg := runSetup(t, "", f.args()...)
+	if code != 0 || !strings.Contains(out, "collector-root.key") || strings.Contains(out+msg, "PRIVATE KEY") {
+		t.Fatalf("generated setup: exit %d", code)
+	}
+	read := func(name string) []byte {
+		path := filepath.Join(f.dir, name)
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("unsafe or missing %s", name)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	root := read("server/client-ca.pem")
+	if _, err := tls.X509KeyPair(root, read("collector-root.key")); err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := identity.NewIssuer(read("server/issuer.pem"), read("server/issuer.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, request := identitytest.CSR(t, nil)
+	csr, err := identity.ParseCSR(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := issuer.Issue(csr, "aaaaaaaa-0000-4000-8000-000000000001", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chain [][]byte
+	for _, c := range certificates([]byte(strings.Join(cert.Chain, "\n"))) {
+		chain = append(chain, c.Raw)
+	}
+	if err := verifyChain(chain, root, x509.ExtKeyUsageClientAuth); err != nil {
+		t.Fatal(err)
 	}
 }

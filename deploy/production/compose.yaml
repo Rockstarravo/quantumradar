@@ -1,12 +1,12 @@
 # QuantumRadar in production. `quantumradar setup` writes this file next to
-# its configuration (.env, server/, worker/); see the README's "Production".
+# its configuration (.env, server/); see the README's "Production".
 #
 #   docker compose up -d                              start
 #   docker compose exec server quantumradar doctor    check
 #   set QR_VERSION in .env, then
 #   docker compose pull && docker compose up -d       upgrade
 #
-# It runs the server and the worker from the signed release image. The
+# It runs the server with its worker from the signed release image. The
 # database, Keycloak and the certificates are yours; setup checked each of
 # them. The containers run as the user who ran setup, read-only, with no
 # capabilities, and see only their own files.
@@ -58,15 +58,3 @@ services:
       - 10443:10443
     volumes:
       - ./server:/config/server:ro
-
-  worker:
-    <<: *quantumradar
-    entrypoint: [/usr/local/bin/worker]
-    environment:
-      QR_DATABASE_URL_FILE: /config/worker/database-url
-    volumes:
-      - ./worker:/config/worker:ro
-    # The server applies database migrations when it starts.
-    depends_on:
-      server:
-        condition: service_started

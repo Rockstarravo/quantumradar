@@ -10,10 +10,8 @@ import (
 
 func TestCollectorHealthReadsNeedTheOperatorRole(t *testing.T) {
 	e := newWriteEnv(t)
-	for _, token := range []string{"viewer", "analyst"} {
-		expectError(t, e.do(t, token, http.MethodGet, "/v1/collectors/summary", "", ""), http.StatusForbidden, "forbidden")
-		expectError(t, e.do(t, token, http.MethodGet, "/v1/collectors?state=attention", "", ""), http.StatusForbidden, "forbidden")
-	}
+	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors/summary", "", ""), http.StatusForbidden, "forbidden")
+	expectError(t, e.do(t, "viewer", http.MethodGet, "/v1/collectors?state=attention", "", ""), http.StatusForbidden, "forbidden")
 	for _, token := range []string{"operator", "admin"} {
 		r := e.do(t, token, http.MethodGet, "/v1/collectors/summary", "", "")
 		by, _ := r.body["byState"].(map[string]any)
@@ -26,8 +24,7 @@ func TestCollectorHealthReadsNeedTheOperatorRole(t *testing.T) {
 	for _, ev := range events {
 		denied = append(denied, ev["principalId"].(string)+" "+ev["action"].(string)+" "+ev["outcome"].(string))
 	}
-	want := "operator:oidc:analyst-1 collector.list denied,operator:oidc:analyst-1 collector.summary denied," +
-		"operator:oidc:viewer-1 collector.list denied,operator:oidc:viewer-1 collector.summary denied"
+	want := "operator:oidc:viewer-1 collector.list denied,operator:oidc:viewer-1 collector.summary denied"
 	if strings.Join(denied, ",") != want {
 		t.Fatalf("audit %v", denied)
 	}

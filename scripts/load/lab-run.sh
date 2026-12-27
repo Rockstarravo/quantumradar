@@ -32,7 +32,7 @@ pids=()
 # shellcheck disable=SC2317,SC2329 # called by the EXIT trap below
 cleanup() { [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT
-bin/server serve -database-url "$QR_DATABASE_URL" -issuer-chain pki/issuer.pem -issuer-key pki/issuer.key \
+bin/server serve -worker=false -database-url "$QR_DATABASE_URL" -issuer-chain pki/issuer.pem -issuer-key pki/issuer.key \
 	-tls-cert pki/server.pem -tls-key pki/server.key -client-ca pki/root.pem \
 	-enroll-addr 127.0.0.1:18443 -collector-addr 127.0.0.1:19443 >server.log 2>&1 &
 pids+=($!)
