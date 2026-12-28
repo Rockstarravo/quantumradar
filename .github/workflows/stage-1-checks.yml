@@ -37,7 +37,7 @@ jobs:
           for dir in tools tools/lint tools/gitleaks; do
             (cd "$dir" && go mod tidy -diff)
           done
-          # OSV-Scanner's module needs a newer Go, downloaded on demand.
+          # OSV-Scanner's module is on the project's Go, like every module.
           (cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff)
       - name: go vet
         run: |

@@ -5,7 +5,7 @@ description: >-
   checkout must come first.
 inputs:
   osv:
-    description: Also build OSV-Scanner, which needs a newer Go.
+    description: Also build OSV-Scanner, from tools/osv.
     default: 'false'
   golangci-lint:
     description: Also build golangci-lint, from tools/lint.
@@ -14,7 +14,7 @@ inputs:
     description: Also build gitleaks, from tools/gitleaks.
     default: 'false'
   goreleaser:
-    description: Also build GoReleaser, from tools/goreleaser, which needs a newer Go.
+    description: Also build GoReleaser, from tools/goreleaser.
     default: 'false'
 runs:
   using: composite
