@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { ApiError, describe, type Ack } from "./api";
+import { sharedText } from "./labels";
 import { SignInLink } from "./signin";
-import { useToast } from "./ui";
+import { Banner, Text, useToast } from "./ui";
 
 export interface Outcome {
   busy: boolean;
@@ -47,24 +48,19 @@ export function saved(ack: Ack): string {
 export function OutcomeLine({ outcome }: { outcome: Outcome }) {
   if (outcome.busy)
     return (
-      <p className="muted busy" role="status">
-        <span className="spinner" aria-hidden="true" /> Saving…
-      </p>
+      <Text tone="muted" live>
+        {sharedText.saving}
+      </Text>
     );
   if (outcome.error)
     return (
-      <p className="error" role="alert">
+      <Banner tone="error" action={outcome.signedOut && <SignInLink />}>
         {outcome.error}
-        {outcome.signedOut && (
-          <>
-            {" "}
-            <SignInLink />
-          </>
-        )}
-      </p>
+        {outcome.signedOut && " "}
+      </Banner>
     );
   // Announced once, by the toast; kept here for whoever looks back.
-  if (outcome.message) return <p className="saved">{outcome.message}</p>;
+  if (outcome.message) return <Text>{outcome.message}</Text>;
   return null;
 }
 

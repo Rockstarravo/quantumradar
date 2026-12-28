@@ -1,16 +1,38 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, isDisplayName, isToken, tidyName } from "../api";
-import { Field } from "../ui";
+import { detectorLabel, fleetText, freshnessText, scheduleText, scopeText, wizardText as text } from "../labels";
+import { contextSummary } from "../priority";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
 import { Enrollment } from "./Enrollment";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
-import { CopyButton } from "../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  CheckField,
+  CodeBlock,
+  DescriptionList,
+  Field,
+  FieldGroup,
+  Inline,
+  List,
+  Muted,
+  Section,
+  Stack,
+  Steps,
+  Text,
+} from "../ui";
 
-const stepTitles = ["Name the host", "What to look for", "Where to look", "Review", "Install the collector"];
+const review = 3;
+const install = 4;
+const firstScan = 5;
+// What ranking uses until someone sets the host's details.
+const undescribed = { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 };
 
 // AddHost walks an operator through a new host: its name, what to look
-// for, which folders to read, then enrollment. It registers the host and
+// for, which folders to read, enrollment, then its first scan and what it
+// found. It registers the host and
 // its first scope with IDs chosen once, so sending again after a lost
 // answer replays instead of creating a second host.
 export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose: () => void }) {
@@ -43,17 +65,9 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const displayName = tidyName(title) || name;
   const badTitle = !isDisplayName(displayName);
   const problems = [
-    !isToken(name)
-      ? "Enter the host's name: letters, digits and _ . : - only."
-      : badTitle
-        ? "The display name has a character it may not hold, or is too long."
-        : !isToken(group)
-          ? "The group uses letters, digits and _ . : - only."
-          : "",
-    detectors.size === 0 ? "Choose at least one thing to look for." : "",
+    !isToken(name) ? text.badHost : badTitle ? fleetText.badName : !isToken(group) ? text.badGroup : "",
+    detectors.size === 0 ? scopeText.needDetector : "",
     foldersProblem(folders),
-    "",
-    "",
   ];
   const next = (e: FormEvent) => {
     e.preventDefault();
@@ -79,7 +93,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
         ...scheduleFields(schedule),
       });
       onChanged();
-      setStep(4);
+      setStep(install);
       return "";
     });
 
@@ -91,129 +105,139 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
       return out;
     });
 
+  const form = (body: ReactNode) => (
+    <form onSubmit={next} noValidate>
+      <Stack>
+        {body}
+        {tried && problems[step] && <Banner tone="error">{problems[step]}</Banner>}
+        <Inline>
+          {step > 0 && <Button onClick={back}>{text.back}</Button>}
+          <Button type="submit" variant="primary">
+            {text.next}
+          </Button>
+        </Inline>
+      </Stack>
+    </form>
+  );
+
   return (
-    <section className="panel wizard" aria-labelledby="add-host-title">
-      <div className="wizard-head">
-        <h2 id="add-host-title">Add a host</h2>
-        <button type="button" onClick={onClose}>
-          {step === 4 ? "Done" : "Cancel"}
-        </button>
-      </div>
-      <ol className="steps" aria-label="Steps">
-        {stepTitles.map((t, i) => (
-          <li key={t} className={i < step ? "done" : i === step ? "current" : undefined} aria-current={i === step ? "step" : undefined}>
-            {t}
-          </li>
-        ))}
-      </ol>
-      <h3 ref={heading} tabIndex={-1}>
-        {stepTitles[step]}
-      </h3>
-
-      {step === 0 && (
-        <form className="grid" onSubmit={next} noValidate>
-          <Field
-            label="Host name"
-            value={name}
-            onChange={setName}
-            invalid={tried && !isToken(name)}
-            hint="The machine's own name, such as web-1."
-            disabled={registered}
-          />
-          <Field
-            label="Display name (optional)"
-            value={title}
-            onChange={setTitle}
-            invalid={tried && badTitle}
-            hint="How it appears in QuantumRadar; spaces are fine, such as Web server 1. Left empty, the host name is used."
-            disabled={registered}
-          />
-          <Field
-            label="Group"
-            value={group}
-            onChange={setGroup}
-            invalid={tried && !isToken(group)}
-            hint="Hosts with the same name must be in different groups."
-            disabled={registered}
-          />
-          <StepButtons tried={tried} problem={problems[0]!} />
-        </form>
-      )}
-
-      {step === 1 && (
-        <form className="grid" onSubmit={next} noValidate>
-          <fieldset className="checks">
-            <legend>Look for</legend>
-            {hostDetectors.map((d) => (
-              <label key={d.id} className="check">
-                <input type="checkbox" checked={detectors.has(d.id)} onChange={(e) => toggle(d.id, e.target.checked)} />
-                <span>
-                  <strong>{d.label}</strong>
-                  <small className="muted">{d.description}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <Schedule value={schedule} onChange={setSchedule} />
-          <StepButtons tried={tried} problem={problems[1]!} onBack={back} />
-        </form>
-      )}
-
-      {step === 2 && (
-        <form className="grid" onSubmit={next} noValidate>
-          <p>
-            The collector reads only the folders the host itself allows, in its <code>policy.json</code>. QuantumRadar sees each folder's name, never
-            its path.
-          </p>
-          <FolderRows folders={folders} onChange={setFolders} tried={tried} />
-          <Suggestions folders={folders} detectors={detectors} onAdd={(f) => setFolders((cur) => [...cur, f])} />
-          <PolicyPreview folders={folders} />
-          <StepButtons tried={tried} problem={problems[2]!} onBack={back} />
-        </form>
-      )}
-
-      {step === 3 && (
-        <div>
-          <dl>
-            <dt>Host</dt>
-            <dd>
-              {displayName} <span className="muted">{displayName === name ? `in group ${group}` : `(${name}, in group ${group})`}</span>
-            </dd>
-            <dt>Looks for</dt>
-            <dd>
-              {hostDetectors
-                .filter((d) => detectors.has(d.id))
-                .map((d) => d.label)
-                .join(", ")}
-            </dd>
-            <dt>Scans</dt>
-            <dd>
-              {schedule.dailyUTC ? `Daily at ${schedule.dailyUTC} UTC` : `Every ${schedule.scanHours} h`} · stale after {schedule.freshnessHours} h
-            </dd>
-            <dt>Folders</dt>
-            <dd>{folders.map((f) => `${f.handle} (${f.root})`).join(", ")}</dd>
-          </dl>
-          <p className="actions">
-            <button type="button" onClick={back} disabled={outcome.busy}>
-              Back
-            </button>
-            <button type="button" className="primary" onClick={create} disabled={outcome.busy}>
-              Add the host
-            </button>
-          </p>
-          <OutcomeLine outcome={outcome} />
-        </div>
-      )}
-
-      {step === 4 && (
-        <div>
-          <p role="status">
-            <strong>{displayName}</strong> is added. Install a collector on it to start scanning.
-          </p>
-          <Enrollment assetId={ids.asset} selectors={selectorFlags(folders)} onEnrolled={onChanged} heading={false} />
-        </div>
-      )}
-    </section>
+    <Card title={text.title} id="add-host-title" action={<Button onClick={onClose}>{step >= install ? text.done : text.cancel}</Button>}>
+      <Stack gap="5">
+        <Steps label={text.stepsLabel} titles={text.steps} current={step} />
+        <Section title={text.steps[step] ?? ""} level={3} headingRef={heading}>
+          {step === 0 &&
+            form(
+              <>
+                <Field
+                  label={text.hostName}
+                  value={name}
+                  onChange={setName}
+                  invalid={tried && !isToken(name)}
+                  hint={text.hostNameHint}
+                  disabled={registered}
+                />
+                <Field
+                  label={text.displayName}
+                  value={title}
+                  onChange={setTitle}
+                  invalid={tried && badTitle}
+                  hint={text.displayNameHint}
+                  disabled={registered}
+                />
+                <Field
+                  label={text.group}
+                  value={group}
+                  onChange={setGroup}
+                  invalid={tried && !isToken(group)}
+                  hint={text.groupHint}
+                  disabled={registered}
+                />
+              </>,
+            )}
+          {step === 1 &&
+            form(
+              <>
+                <FieldGroup legend={scopeText.lookFor} invalid={tried && detectors.size === 0}>
+                  {hostDetectors.map((d) => (
+                    <CheckField
+                      key={d.id}
+                      label={d.label}
+                      description={d.description}
+                      checked={detectors.has(d.id)}
+                      onChange={(on) => toggle(d.id, on)}
+                    />
+                  ))}
+                </FieldGroup>
+                <Schedule value={schedule} onChange={setSchedule} />
+              </>,
+            )}
+          {step === 2 &&
+            form(
+              <>
+                <Text>{text.policy}</Text>
+                <FolderRows folders={folders} onChange={setFolders} tried={tried} />
+                <Suggestions folders={folders} detectors={detectors} onAdd={(f) => setFolders((cur) => [...cur, f])} />
+                <CodeBlock title={text.policyPath} label={text.policyLabel} text={policyJSON(folders)} />
+              </>,
+            )}
+          {step === review && (
+            <Stack>
+              <DescriptionList
+                facts={[
+                  {
+                    label: text.host,
+                    value: (
+                      <>
+                        {displayName} <Muted>{displayName === name ? text.inGroup(group) : text.namedInGroup(name, group)}</Muted>
+                      </>
+                    ),
+                  },
+                  {
+                    label: text.looksFor,
+                    value: hostDetectors
+                      .filter((d) => detectors.has(d.id))
+                      .map((d) => detectorLabel(d.id))
+                      .join(", "),
+                  },
+                  { label: text.scanned, value: `${scheduleText(schedule)}. ${freshnessText(schedule.freshnessHours)}` },
+                  { label: text.folders, value: folders.map((f) => `${f.handle} (${f.root})`).join(", ") },
+                  {
+                    label: text.details,
+                    value: (
+                      <>
+                        {contextSummary(undescribed)} <Muted>{text.detailsHelp}</Muted>
+                      </>
+                    ),
+                  },
+                ]}
+              />
+              <Inline>
+                <Button onClick={back} disabled={outcome.busy}>
+                  {text.back}
+                </Button>
+                <Button variant="primary" onClick={create} disabled={outcome.busy}>
+                  {text.create}
+                </Button>
+              </Inline>
+              <OutcomeLine outcome={outcome} />
+            </Stack>
+          )}
+          {step >= install && (
+            <Stack>
+              {step === install && <Banner tone="success">{text.added(displayName)}</Banner>}
+              <Enrollment
+                assetId={ids.asset}
+                selectors={selectorFlags(folders)}
+                onEnrolled={() => {
+                  onChanged();
+                  setStep(firstScan);
+                }}
+              />
+            </Stack>
+          )}
+        </Section>
+      </Stack>
+    </Card>
   );
 }
 
@@ -223,106 +247,66 @@ function foldersProblem(folders: Folder[]): string {
     const p = folderProblem(f);
     if (p) return p;
   }
-  if (new Set(folders.map((f) => f.handle)).size !== folders.length) return "Give each folder its own name.";
+  if (new Set(folders.map((f) => f.handle)).size !== folders.length) return text.sameName;
   const both = overlapping(folders);
-  if (both) return `${both[0].root} and ${both[1].root} overlap; files would be counted twice. Keep one.`;
-  return "";
-}
-
-function StepButtons({ tried, problem, onBack }: { tried: boolean; problem: string; onBack?: () => void }) {
-  return (
-    <>
-      {tried && problem && (
-        <p className="error" role="alert">
-          {problem}
-        </p>
-      )}
-      <p className="actions">
-        {onBack && (
-          <button type="button" onClick={onBack}>
-            Back
-          </button>
-        )}
-        <button type="submit" className="primary">
-          Next
-        </button>
-      </p>
-    </>
-  );
+  return both ? text.overlap(both[0].root, both[1].root) : "";
 }
 
 function FolderRows({ folders, onChange, tried }: { folders: Folder[]; onChange: (f: Folder[]) => void; tried: boolean }) {
   const set = (i: number, f: Folder) => onChange(folders.map((x, j) => (j === i ? f : x)));
   return (
-    <fieldset className="folders">
-      <legend>Folders</legend>
+    <FieldGroup legend={text.folders}>
       {folders.map((f, i) => (
         // Rows hold no state of their own: every field is controlled from folders.
         // oxlint-disable-next-line react/no-array-index-key
-        <div key={i} className="folder-row">
+        <Inline key={i} align="end" wrap={false}>
           <Field
-            label="Name"
+            label={text.folderName}
             value={f.handle}
             onChange={(v) => set(i, { ...f, handle: v })}
             invalid={tried && (!isToken(f.handle) || folders.findIndex((x) => x.handle === f.handle) !== i)}
           />
           <Field
-            label="Folder on the host"
+            label={text.folderRoot}
             value={f.root}
             onChange={(v) => set(i, { ...f, root: v })}
             invalid={tried && folderProblem({ handle: "x", root: f.root }) !== ""}
           />
-          <button
-            type="button"
+          <Button
             onClick={() => onChange(folders.filter((_, j) => j !== i))}
-            aria-label={`Remove folder ${f.handle || i + 1}`}
+            aria-label={text.removeFolder(f.handle || i + 1)}
             disabled={folders.length === 1}
           >
-            Remove
-          </button>
-        </div>
+            {text.remove}
+          </Button>
+        </Inline>
       ))}
-      <p>
-        <button type="button" onClick={() => onChange([...folders, { handle: "", root: "" }])}>
-          Add a folder
-        </button>
-      </p>
-    </fieldset>
+      <div>
+        <Button icon="plus" onClick={() => onChange([...folders, { handle: "", root: "" }])}>
+          {text.addFolder}
+        </Button>
+      </div>
+    </FieldGroup>
   );
 }
 
 // Suggestions offers the folder a ticked detector needs, once.
 function Suggestions({ folders, detectors, onAdd }: { folders: Folder[]; detectors: Set<string>; onAdd: (f: Folder) => void }) {
-  const missing = hostDetectors.filter((d) => d.needs && detectors.has(d.id) && !folders.some((f) => f.root === d.needs!.root));
+  const missing = hostDetectors.flatMap((d) =>
+    d.needs && detectors.has(d.id) && !folders.some((f) => f.root === d.needs?.root) ? [{ id: d.id, label: d.label, needs: d.needs }] : [],
+  );
   if (missing.length === 0) return null;
   return (
-    <ul className="plain">
-      {missing.map((d) => (
-        <li key={d.id}>
-          {d.label} needs {d.needs!.why} in <code>{d.needs!.root}</code>.{" "}
-          <button type="button" onClick={() => onAdd({ handle: d.needs!.handle, root: d.needs!.root })}>
-            Add {d.needs!.root}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function PolicyPreview({ folders }: { folders: Folder[] }) {
-  const text = policyJSON(folders);
-  return (
-    <div>
-      <div className="code-head">
-        <span>
-          <code>/etc/quantumradar/policy.json</code> on the host
-        </span>
-        <CopyButton text={text} />
-      </div>
-      {/* Focusable, so a keyboard can scroll a line wider than the screen. */}
-      <pre className="code" role="region" aria-label="policy.json" tabIndex={0}>
-        {text}
-      </pre>
-    </div>
+    <List
+      items={missing.map(({ id, label, needs }) => ({
+        key: id,
+        body: (
+          <Inline between>
+            <span>{text.needs(label, needs.why, needs.root)}</span>
+            <Button onClick={() => onAdd({ handle: needs.handle, root: needs.root })}>{text.addRoot(needs.root)}</Button>
+          </Inline>
+        ),
+      }))}
+    />
   );
 }

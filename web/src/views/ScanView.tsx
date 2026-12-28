@@ -1,22 +1,36 @@
 import { useCallback } from "react";
-import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus } from "../api";
-import { Ago, Id, Status } from "../Status";
-import { detectorLabel, omissionText } from "../labels";
+import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus, type CoverageUnit } from "../api";
+import { Ago, Status } from "../Status";
+import { detectorLabel, omissionText, routeText, scansText as text, sharedText } from "../labels";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
 import { usePoll } from "../usePoll";
 import { OutcomeLine, useAction } from "../useAction";
-import { CopyButton, StateBadge, type State } from "../ui";
+import {
+  Banner,
+  Button,
+  CopyField,
+  DescriptionList,
+  Disclosure,
+  FilterBar,
+  Inline,
+  Muted,
+  PageHeader,
+  Progress,
+  Section,
+  Stack,
+  StateBadge,
+  Table,
+  Text,
+  type State,
+  type TableColumn,
+} from "../ui";
+import { NextStep, PagedTable } from "./shared";
 
 // refreshMs is how often the scans pages read again while open.
 export const refreshMs = 15_000;
 
-const shows: { value: ScanState | ""; label: string }[] = [
-  { value: "", label: "All scans" },
-  { value: "open", label: "Running" },
-  { value: "sealed", label: "Finished" },
-  { value: "expired", label: "Timed out" },
-];
+const shows = Object.entries(text.shows).map(([value, label]) => ({ value, label }));
 
 // scanFiltersFrom reads the list's filters from the fragment's query.
 // Values it does not know are dropped rather than sent.
@@ -41,14 +55,14 @@ export function listHash(f: ScanFilters): string {
 // scanChips names where a scan is, in words: whether it is still running,
 // how it ended, and whether its results have reached the findings yet.
 export function scanChips(s: ScanStatus): { text: string; tone: State }[] {
-  if (s.state === "open") return [{ text: "Running", tone: "running" }];
-  if (s.state === "expired") return [{ text: "Timed out", tone: "bad" }];
+  if (s.state === "open") return [{ text: text.running, tone: "running" }];
+  if (s.state === "expired") return [{ text: text.timedOut, tone: "bad" }];
   const chips: { text: string; tone: State }[] = [];
-  if (s.outcome === "complete") chips.push({ text: "Complete", tone: "ok" });
-  else if (s.outcome === "partial") chips.push({ text: "Partial", tone: "warn" });
-  else chips.push({ text: "Failed", tone: "bad" });
-  if (s.projection === "pending") chips.push({ text: "Updating findings", tone: "running" });
-  else if (s.projection === "failed") chips.push({ text: "Findings not updated", tone: "bad" });
+  if (s.outcome === "complete") chips.push({ text: text.complete, tone: "ok" });
+  else if (s.outcome === "partial") chips.push({ text: text.partial, tone: "warn" });
+  else chips.push({ text: text.failed, tone: "bad" });
+  if (s.projection === "pending") chips.push({ text: text.updating, tone: "running" });
+  else if (s.projection === "failed") chips.push({ text: text.notUpdated, tone: "bad" });
   return chips;
 }
 
@@ -56,23 +70,32 @@ export function scanChips(s: ScanStatus): { text: string; tone: State }[] {
 // sentence, or nothing when the scan is not partial or gave no reason.
 export function partialReason(s: ScanStatus): string {
   if (s.outcome !== "partial" || s.omissions.length === 0) return "";
-  const text = s.omissions.map(omissionText).join("; ");
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  const why = s.omissions.map(omissionText).join("; ");
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
 }
 
-function Chips({ scan }: { scan: ScanStatus }) {
-  const reason = partialReason(scan);
+// shortfall says why a scan did not end well, in words: a partial one from
+// what it missed, a failed one from what its collector said, or that it
+// gave no reason.
+export function shortfall(s: ScanStatus): string {
+  if (s.state === "expired") return text.stopped;
+  if (s.state !== "sealed" || s.outcome === "complete") return "";
+  return partialReason({ ...s, outcome: "partial" }) || text.noReason;
+}
+
+export function Chips({ scan }: { scan: ScanStatus }) {
+  const reason = shortfall(scan);
   return (
-    <>
-      <span className="chips">
+    <Stack gap="1">
+      <Inline>
         {scanChips(scan).map((c) => (
           <StateBadge key={c.text} state={c.tone}>
             {c.text}
           </StateBadge>
         ))}
-      </span>
-      {reason && <small className="muted">{reason}</small>}
-    </>
+      </Inline>
+      {reason && <Muted>{reason}</Muted>}
+    </Stack>
   );
 }
 
@@ -87,21 +110,13 @@ export function progressText(s: ScanStatus): string {
   return `Read ${s.visited.toLocaleString("en")} of ${s.eligible.toLocaleString("en")}`;
 }
 
-function Progress({ scan }: { scan: ScanStatus }) {
-  const text = progressText(scan);
-  const known = scan.state === "sealed" && scan.eligible !== null;
-  return (
-    <span className="scan-progress">
-      {scan.state === "open" && <progress aria-label={text} />}
-      {known && <progress aria-label={text} value={scan.eligible === 0 ? 1 : scan.visited} max={scan.eligible || 1} />}
-      <small>{text}</small>
-    </span>
-  );
-}
-
-// Live says the page refreshes itself.
-function Live() {
-  return <p className="muted live">Updates every {refreshMs / 1000} seconds while this page is open.</p>;
+// ScanProgress is the same as a bar, where there is something to measure. A
+// scan with nothing to read is done, not empty.
+export function ScanProgress({ scan: s }: { scan: ScanStatus }) {
+  const words = progressText(s);
+  if (s.state === "open") return <Progress text={words} />;
+  if (s.state === "sealed" && s.eligible !== null) return <Progress text={words} value={s.eligible === 0 ? 1 : s.visited} max={s.eligible || 1} />;
+  return <span>{words}</span>;
 }
 
 export function scanGuidance(scan: ScanStatus | undefined): string {
@@ -121,6 +136,17 @@ export function scanGuidance(scan: ScanStatus | undefined): string {
   return "Results processed. Open this host’s findings to review priorities.";
 }
 
+function openScan(s: ScanStatus) {
+  window.location.hash = `#/scan/${encodeURIComponent(s.id)}`;
+}
+
+const columns: TableColumn<ScanStatus>[] = [
+  { key: "host", header: text.columns.host, heading: true, cell: (s) => s.assetName },
+  { key: "started", header: text.columns.started, cell: (s) => <Ago value={s.receivedAt} /> },
+  { key: "state", header: text.columns.state, cell: (s) => <Chips scan={s} /> },
+  { key: "progress", header: text.columns.progress, cell: (s) => <ScanProgress scan={s} /> },
+];
+
 function ScanList({ query }: { query: string }) {
   const { assetId, state } = scanFiltersFrom(query);
   const pager = usePager();
@@ -129,94 +155,58 @@ function ScanList({ query }: { query: string }) {
   const [load, retry, refresh] = useLoad(fetcher, `scans:${assetId}:${state}:${cursor ?? ""}`);
   usePoll(refresh, refreshMs);
   const hostName = load.state === "ok" ? load.value.items.find((s) => s.assetId === assetId)?.assetName : undefined;
+  const show = (f: ScanFilters) => {
+    window.location.hash = listHash(f);
+  };
+  const active = [
+    ...(state ? [{ label: text.show, value: text.shows[state] ?? state, onRemove: () => show({ assetId, state: "" }) }] : []),
+    ...(assetId ? [{ label: text.columns.host, value: hostName ?? text.chosenHost, onRemove: () => show({ assetId: "", state }) }] : []),
+  ];
+  const all = () => show({ assetId: "", state: "" });
   return (
     <>
-      <div className="filters">
-        <label>
-          <span>Show</span>
-          <select value={state} onChange={(e) => (window.location.hash = listHash({ assetId, state: e.target.value as ScanState | "" }))}>
-            {shows.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {assetId && (
-          <p>
-            Host <strong>{hostName ?? <Id value={assetId} />}</strong> <a href={listHash({ assetId: "", state })}>Show all hosts</a>
-          </p>
-        )}
-      </div>
-      <Live />
+      <FilterBar
+        label={text.filters}
+        selects={[{ label: text.show, value: state, options: shows, onChange: (v) => show({ assetId, state: v as ScanState | "" }) }]}
+        active={active}
+        onClear={all}
+      />
       {assetId && !state && pager.page === 1 && load.state === "ok" && (
-        <p aria-live="polite">
-          {scanGuidance(load.value.items[0])} <a href={`#/findings?assetId=${encodeURIComponent(assetId)}`}>View host findings</a>
-        </p>
+        <Banner action={<a href={`#/findings?assetId=${encodeURIComponent(assetId)}`}>{text.hostFindings}</a>}>
+          {scanGuidance(load.value.items[0])}
+        </Banner>
       )}
-      <Status load={load} retry={retry} />
-      {load.state === "ok" &&
-        !(assetId && !state && pager.page === 1 && load.value.items.length === 0) &&
-        (load.value.items.length === 0 && pager.page === 1 ? (
-          <p className="muted">
-            {state || assetId
-              ? "No scans match. Show all scans to see the rest."
-              : "No scans yet. Collectors check for due scans every 15 minutes by default. Check the schedule in Fleet."}
-          </p>
-        ) : (
-          <>
-            <table className="stack">
-              <thead>
-                <tr>
-                  <th scope="col">Host</th>
-                  <th scope="col">Started</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Progress</th>
-                  <th scope="col">
-                    <span className="visually-hidden">Details</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {load.value.items.map((s) => (
-                  <tr key={s.id}>
-                    <td data-label="Host">
-                      <a href={listHash({ assetId: s.assetId, state })}>{s.assetName}</a>
-                    </td>
-                    <td data-label="Started">
-                      <Ago value={s.receivedAt} />
-                    </td>
-                    <td data-label="State">
-                      <Chips scan={s} />
-                    </td>
-                    <td data-label="Progress">
-                      <Progress scan={s} />
-                    </td>
-                    <td>
-                      <a href={`#/scan/${encodeURIComponent(s.id)}`} aria-label={`Details of the scan of ${s.assetName}`}>
-                        Details
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <nav className="pager" aria-label="Pages">
-              <button type="button" onClick={pager.back} disabled={!pager.canGoBack}>
-                Previous
-              </button>
-              <span>Page {pager.page}</span>
-              <button type="button" onClick={() => load.value.nextCursor && pager.next(load.value.nextCursor)} disabled={!load.value.nextCursor}>
-                Next
-              </button>
-            </nav>
-          </>
-        ))}
+      <PagedTable
+        load={load}
+        retry={retry}
+        pager={pager}
+        caption={text.caption}
+        columns={columns}
+        rowKey={(s) => s.id}
+        onOpen={openScan}
+        actions={(s) => ({
+          label: sharedText.more(text.oneOf(s.assetName)),
+          items: [
+            { label: text.onlyHost(s.assetName), href: listHash({ assetId: s.assetId, state }) },
+            { label: text.hostFindings, href: `#/findings?assetId=${encodeURIComponent(s.assetId)}` },
+          ],
+        })}
+        empty={
+          state || assetId ? (
+            <NextStep title={text.noMatch} action={text.showAll} onClick={all}>
+              {text.noMatchHelp}
+            </NextStep>
+          ) : (
+            <NextStep title={text.none} action={text.goHome} href="#/home">
+              {text.noneHelp}
+            </NextStep>
+          )
+        }
+      />
+      <Text tone="muted">{sharedText.updates(refreshMs / 1000)}</Text>
     </>
   );
 }
-
-const sources: Record<string, string> = { host: "Files on the host", git: "A Git repository" };
 
 // nextSteps says, for a scan that did not go to plan, what happens now and
 // what anyone can do. Scans are started by collectors on their own
@@ -250,28 +240,42 @@ function NextSteps({ scan, role, onRetried }: { scan: ScanStatus; role: Role; on
       } finally {
         onRetried();
       }
-      return "Queued again. The findings will update shortly.";
+      return text.queued;
     });
   return (
-    <section className="next-steps" aria-labelledby="next-title">
-      <h2 id="next-title">What happens next</h2>
+    <Section title={text.next}>
       {lines.map((l) => (
-        <p key={l}>{l}</p>
+        <Text key={l}>{l}</Text>
       ))}
       {failed &&
         (operator ? (
-          <p>
-            <button type="button" disabled={outcome.busy} onClick={() => void retry()}>
-              Update the findings again
-            </button>
-          </p>
+          <div>
+            <Button variant="primary" disabled={outcome.busy} onClick={() => void retry()}>
+              {text.updateAgain}
+            </Button>
+          </div>
         ) : (
-          <p className="muted">Ask an operator to update the findings again from this scan.</p>
+          <Text tone="muted">{text.askOperator}</Text>
         ))}
       <OutcomeLine outcome={outcome} />
-    </section>
+    </Section>
   );
 }
+
+const coverageColumns: TableColumn<CoverageUnit>[] = [
+  {
+    key: "detector",
+    header: text.coverage.detector,
+    heading: true,
+    cell: (u) => <span title={`${u.detector}@${u.detectorVersion}`}>{detectorLabel(u.detector)}</span>,
+  },
+  { key: "eligible", header: text.coverage.eligible, numeric: true, cell: (u) => u.eligible ?? <Muted>{text.notKnown}</Muted> },
+  { key: "visited", header: text.coverage.visited, numeric: true, cell: (u) => u.visited },
+  { key: "skipped", header: text.coverage.skipped, numeric: true, cell: (u) => u.skipped },
+  { key: "inaccessible", header: text.coverage.inaccessible, numeric: true, cell: (u) => u.inaccessible },
+  { key: "unsupported", header: text.coverage.unsupported, numeric: true, cell: (u) => u.unsupported },
+  { key: "budget", header: text.coverage.budget, numeric: true, cell: (u) => u.budgetExceeded },
+];
 
 function ScanDetail({ id, role }: { id: string; role: Role }) {
   const fetcher = useCallback((background: boolean) => api.scan(id, background), [id]);
@@ -279,107 +283,37 @@ function ScanDetail({ id, role }: { id: string; role: Role }) {
   // A scan changes only while it runs or its findings are being updated.
   const live = load.state === "ok" && (load.value.state === "open" || load.value.projection === "pending");
   usePoll(refresh, refreshMs, live);
+  if (load.state !== "ok") return <Status load={load} retry={retry} />;
+  const s = load.value;
   return (
     <>
-      <p>
-        <a href="#/scan">All scans</a>
-      </p>
-      <Status load={load} retry={retry} />
-      {load.state === "ok" && (
-        <>
-          {live && <Live />}
-          <dl>
-            <dt>Host</dt>
-            <dd>
-              <a href={listHash({ assetId: load.value.assetId, state: "" })}>{load.value.assetName}</a>
-            </dd>
-            <dt>State</dt>
-            <dd>
-              <Chips scan={load.value} />
-            </dd>
-            <dt>Progress</dt>
-            <dd>
-              <Progress scan={load.value} />
-            </dd>
-            <dt>Started</dt>
-            <dd>
-              <Ago value={load.value.startedAt} />
-            </dd>
-            <dt>Finished</dt>
-            <dd>
-              <Ago value={load.value.finishedAt} never={load.value.state === "open" ? "still running" : "did not finish"} />
-            </dd>
-            <dt>What it read</dt>
-            <dd>
-              {sources[load.value.source] ?? load.value.source}, {load.value.mode === "full" ? "everything" : "only what changed"}
-            </dd>
-            <dt>Collector</dt>
-            <dd>
-              <Id value={load.value.collectorId} copy />
-            </dd>
-            <dt>Scan ID</dt>
-            <dd>
-              <code>{load.value.id}</code> <CopyButton text={load.value.id} ariaLabel="Copy the scan ID" small />
-            </dd>
-          </dl>
-          <NextSteps scan={load.value} role={role} onRetried={refresh} />
-          {load.value.coverage.length > 0 && (
-            <table className="stack">
-              <caption>What each detector read</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Detector</th>
-                  <th scope="col" className="num">
-                    To read
-                  </th>
-                  <th scope="col" className="num">
-                    Read
-                  </th>
-                  <th scope="col" className="num">
-                    Skipped
-                  </th>
-                  <th scope="col" className="num">
-                    No access
-                  </th>
-                  <th scope="col" className="num">
-                    Unsupported
-                  </th>
-                  <th scope="col" className="num">
-                    Over budget
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {load.value.coverage.map((u) => (
-                  <tr key={u.detector}>
-                    <th scope="row" title={`${u.detector}@${u.detectorVersion}`}>
-                      {detectorLabel(u.detector)}
-                    </th>
-                    <td data-label="To read" className="num">
-                      {u.eligible ?? <span className="muted">unknown</span>}
-                    </td>
-                    <td data-label="Read" className="num">
-                      {u.visited}
-                    </td>
-                    <td data-label="Skipped" className="num">
-                      {u.skipped}
-                    </td>
-                    <td data-label="No access" className="num">
-                      {u.inaccessible}
-                    </td>
-                    <td data-label="Unsupported" className="num">
-                      {u.unsupported}
-                    </td>
-                    <td data-label="Over budget" className="num">
-                      {u.budgetExceeded}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
-      )}
+      {live && <Text tone="muted">{sharedText.updates(refreshMs / 1000)}</Text>}
+      <DescriptionList
+        facts={[
+          { label: text.columns.host, value: <a href={listHash({ assetId: s.assetId, state: "" })}>{s.assetName}</a> },
+          { label: text.columns.state, value: <Chips scan={s} /> },
+          { label: text.columns.progress, value: <ScanProgress scan={s} /> },
+          { label: text.columns.started, value: <Ago value={s.startedAt} /> },
+          { label: text.finished, value: <Ago value={s.finishedAt} never={s.state === "open" ? text.stillRunning : text.didNotFinish} /> },
+          { label: text.read, value: `${text.sources[s.source] ?? s.source}, ${s.mode === "full" ? text.everything : text.changes}` },
+        ]}
+      />
+      <NextSteps scan={s} role={role} onRetried={refresh} />
+      <Table
+        caption={text.detectors}
+        columns={coverageColumns}
+        rows={s.coverage}
+        rowKey={(u) => u.detector}
+        empty={<Text tone="muted">{text.noDetectors}</Text>}
+      />
+      <Disclosure title={sharedText.technical}>
+        <DescriptionList
+          facts={[
+            { label: text.scanID, value: <CopyField value={s.id} label={sharedText.copyID(text.scanID)} /> },
+            { label: text.collectorID, value: <CopyField value={s.collectorId} label={sharedText.copyID(text.collectorID)} /> },
+          ]}
+        />
+      </Disclosure>
     </>
   );
 }
@@ -388,20 +322,24 @@ function ScanDetail({ id, role }: { id: string; role: Role }) {
 // names it. Both refresh themselves while something is still changing.
 export function ScanView({ scanId, query = "", role = "viewer" }: { scanId: string; query?: string; role?: Role }) {
   const id = scanId.toLowerCase();
-  return (
-    <section aria-labelledby="scan-title">
-      <h1 id="scan-title">{scanId ? "Scan" : "Scans"}</h1>
-      {scanId ? (
-        isUUID(id) ? (
-          <ScanDetail key={id} id={id} role={role} />
-        ) : (
-          <p className="error" role="alert">
-            This link does not name a scan. <a href="#/scan">See all scans</a>
-          </p>
-        )
-      ) : (
+  if (!scanId)
+    return (
+      <Stack>
+        <PageHeader title={routeText.pages.scan} description={text.about} />
         <ScanList key={query} query={query} />
+      </Stack>
+    );
+  return (
+    <Stack>
+      <a href="#/scan">{text.allScans}</a>
+      <PageHeader title={text.one} />
+      {isUUID(id) ? (
+        <ScanDetail key={id} id={id} role={role} />
+      ) : (
+        <Banner tone="error" action={<a href="#/scan">{text.seeAll}</a>}>
+          {text.badLink}
+        </Banner>
       )}
-    </section>
+    </Stack>
   );
 }

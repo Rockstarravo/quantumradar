@@ -1,17 +1,65 @@
-import { useId, useState, type FormEvent } from "react";
-import { api, ApiError, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector, type HostContext } from "../api";
-import { Field } from "../ui";
+import { useState, type FormEvent } from "react";
+import {
+  api,
+  ApiError,
+  isDisplayName,
+  isToken,
+  tidyName,
+  type Asset,
+  type AssetInput,
+  type Collector,
+  type HostContext,
+  type Page,
+  type ScanStatus,
+} from "../api";
 import { hostDetectors } from "../hostScope";
-import { Id, Status, Time } from "../Status";
-import { useLoad } from "../useLoad";
+import {
+  assignText,
+  collectorName,
+  detectorLabel,
+  fleetText as text,
+  freshnessText,
+  hostText,
+  nameHint,
+  routeText,
+  scheduleText,
+  scopeText,
+  sharedText,
+  enrollText,
+  tokenHint,
+} from "../labels";
+import { Ago, relativeTime, Status, useNow } from "../Status";
+import { useLoad, type Load } from "../useLoad";
 import { usePager } from "../usePager";
 import { OutcomeLine, saved, useAction, words } from "../useAction";
 import { AddHost } from "./AddHost";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 import { Enrollment } from "./Enrollment";
-import { AttentionCount, NextStep } from "./shared";
+import { Chips } from "./ScanView";
+import { AttentionCount, NextStep, PagedTable, PriorityCounts } from "./shared";
 import { contextSummary, reachChoices, reachLabel, scaleChoices, scaleLabel } from "../priority";
-import { Drawer, Confirm } from "../ui";
+import {
+  Banner,
+  Button,
+  CheckField,
+  Confirm,
+  CopyField,
+  DescriptionList,
+  Disclosure,
+  Drawer,
+  Field,
+  FieldGroup,
+  Inline,
+  List,
+  Muted,
+  PageHeader,
+  Section,
+  SelectField,
+  Stack,
+  Table,
+  Text,
+  type TableColumn,
+} from "../ui";
 
 // FleetView lists assets with their scopes and assigned collectors, and
 // lets an operator register assets and manage one asset at a time. The
@@ -20,7 +68,13 @@ import { Drawer, Confirm } from "../ui";
 // host wizard opens.
 export function FleetView({ add = false }: { add?: boolean }) {
   const pager = usePager();
-  const [load, retry, refresh] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
+  const [load, retry, refreshList] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
+  // The newest scans of all hosts in one read, for the Last scan column.
+  const [scans, , refreshScans] = useLoad(() => api.scans({ assetId: "", state: "" }, undefined, false, latestScans), "latest-scans");
+  const refresh = () => {
+    refreshList();
+    refreshScans();
+  };
   // The managed asset is kept apart from the page, so reloading the list
   // after a write does not close the panel or lose what it shows.
   const [selected, setSelected] = useState<Asset | null>(null);
@@ -34,6 +88,8 @@ export function FleetView({ add = false }: { add?: boolean }) {
   }
   const closeWizard = () => {
     setAdding(false);
+    // The new host may have been scanned while the wizard was open.
+    refresh();
     // Leave #/fleet/add, so the same link opens the wizard again.
     if (window.location.hash === "#/fleet/add") window.location.hash = "#/fleet";
   };
@@ -42,171 +98,110 @@ export function FleetView({ add = false }: { add?: boolean }) {
   const managed = selected && load.state === "ok" ? (load.value.items.find((a) => a.id === selected.id) ?? selected) : selected;
   // The count is a hint: if it cannot be read, the page goes on without it.
   const [summary] = useLoad(() => api.collectorSummary(), "collector-summary");
+  const empty = load.state === "ok" && load.value.items.length === 0 && pager.page === 1;
 
+  const columns = fleetColumns(scans, setSelected);
   return (
-    <section aria-labelledby="fleet-title">
-      <h1 id="fleet-title">Fleet</h1>
-      <AttentionCount summary={summary.state === "ok" ? summary.value : null} />
-      {adding ? (
-        <AddHost onChanged={retry} onClose={closeWizard} />
-      ) : (
+    <Stack>
+      <PageHeader
+        title={routeText.pages.fleet}
+        description={text.about}
         // An empty list offers the same button in its empty state.
-        !(load.state === "ok" && load.value.items.length === 0 && pager.page === 1) && (
-          <p className="actions">
-            <button type="button" className="primary" onClick={() => setAdding(true)}>
-              Add a host
-            </button>
-          </p>
-        )
-      )}
-      <Status load={load} retry={retry} />
-      {load.state === "ok" &&
-        (load.value.items.length === 0 && pager.page === 1 ? (
-          !adding && (
-            <NextStep
-              title="No hosts are registered yet. Add the first one to start the inventory."
-              action="Add a host"
-              onClick={() => setAdding(true)}
-            >
-              {null}
-            </NextStep>
+        action={
+          !adding &&
+          !empty && (
+            <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
+              {text.add}
+            </Button>
           )
-        ) : (
-          <>
-            <table className="stack">
-              <thead>
-                <tr>
-                  <th scope="col">Asset</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Identity</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Scopes</th>
-                  <th scope="col">Collectors</th>
-                  <th scope="col">For ranking</th>
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {load.value.items.map((a) => (
-                  <tr key={a.id}>
-                    <td data-label="Asset">
-                      <span>
-                        {a.displayHandle} <Id value={a.id} copy />
-                      </span>
-                    </td>
-                    <td data-label="Kind">{kindText[a.kind] ?? a.kind}</td>
-                    <td data-label="Identity">
-                      <span>
-                        {a.namespace} / {a.externalIdentity}
-                      </span>
-                    </td>
-                    <td data-label="Status">
-                      <span className={`state state-${a.status}`}>{assetStatusText[a.status] ?? a.status}</span>
-                    </td>
-                    <td data-label="Scopes">
-                      <ScopeList asset={a} />
-                    </td>
-                    <td data-label="Collectors">
-                      <CollectorList asset={a} />
-                    </td>
-                    <td data-label="For ranking">
-                      <span className={a.context.revision === 0 ? "muted" : undefined}>{contextSummary(a.context)}</span>
-                    </td>
-                    <td className="row-actions">
-                      <button type="button" onClick={() => setSelected(a)} aria-label={`Manage ${a.displayHandle}`}>
-                        Manage
-                      </button>
-                      <a href={`#/scan?assetId=${encodeURIComponent(a.id)}`} aria-label={`Scans of ${a.displayHandle}`}>
-                        Scans
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <nav className="pager" aria-label="Pages">
-              <button type="button" onClick={pager.back} disabled={!pager.canGoBack}>
-                Previous
-              </button>
-              <span>Page {pager.page}</span>
-              <button type="button" onClick={() => load.value.nextCursor && pager.next(load.value.nextCursor)} disabled={!load.value.nextCursor}>
-                Next
-              </button>
-            </nav>
-          </>
-        ))}
+        }
+      />
+      <AttentionCount summary={summary.state === "ok" ? summary.value : null} />
+      {adding && <AddHost onChanged={refresh} onClose={closeWizard} />}
+      {!(adding && empty) && (
+        <PagedTable
+          load={load}
+          retry={retry}
+          pager={pager}
+          caption={text.caption}
+          columns={columns}
+          rowKey={(a) => a.id}
+          onOpen={setSelected}
+          actions={(a) => ({
+            label: sharedText.more(a.displayHandle),
+            items: [
+              { label: text.openHost, onSelect: () => setSelected(a) },
+              { label: text.viewScans, href: `#/scan?assetId=${encodeURIComponent(a.id)}` },
+              { label: text.viewFindings, href: `#/findings?assetId=${encodeURIComponent(a.id)}` },
+            ],
+          })}
+          empty={
+            <NextStep title={text.none} action={text.add} onClick={() => setAdding(true)}>
+              {text.noneHelp}
+            </NextStep>
+          }
+        />
+      )}
       {/* A save reloads the list quietly, so the table behind the drawer, and
           the button focus returns to, stay in place. */}
       {managed && <AssetPanel key={managed.id} asset={managed} onChanged={refresh} onClose={() => setSelected(null)} />}
-      <RegisterAsset onSaved={retry} />
-    </section>
+      <RegisterAsset onSaved={refresh} />
+    </Stack>
   );
 }
 
-const kindText: Record<string, string> = { host: "Host", repository: "Repository" };
-// The schema allows only these two; Coverage counts "expected" assets too.
-const assetStatusText: Record<string, string> = { expected: "Expected", retired: "Retired" };
+const fleetColumns = (scans: Load<Page<ScanStatus>>, open: (a: Asset) => void): TableColumn<Asset>[] => [
+  { key: "name", header: text.columns.name, heading: true, cell: (a) => a.displayHandle },
+  { key: "kind", header: text.columns.kind, cell: (a) => text.kinds[a.kind] ?? a.kind },
+  { key: "status", header: text.columns.status, cell: (a) => text.statuses[a.status] ?? a.status },
+  { key: "lastScan", header: text.columns.lastScan, cell: (a) => LastScan({ asset: a, scans }) },
+  { key: "findings", header: text.columns.findings, cell: findingsCell },
+  { key: "details", header: text.columns.details, cell: (a) => DetailsCell({ asset: a, open }) },
+];
 
-function ScanNow({ assetId, scopeId }: { assetId: string; scopeId: string }) {
-  const [outcome, run] = useAction();
-  const request = () =>
-    run(async () => {
-      await api.requestScan(assetId, scopeId);
-      return "Scan queued for the next collector check-in. The default check-in interval is 15 minutes.";
-    });
+function findingsCell(a: Asset) {
+  return <PriorityCounts label={text.findingsOn(a.displayHandle)} counts={a.findingsByPriority} />;
+}
+
+function DetailsCell({ asset: a, open }: { asset: Asset; open: (a: Asset) => void }) {
   return (
-    <div>
-      <button type="button" disabled={outcome.busy} onClick={request}>
-        Scan now
-      </button>
-      <OutcomeLine outcome={outcome} />
-    </div>
+    <Inline>
+      <Muted>{contextSummary(a.context)}</Muted>
+      {a.context.revision === 0 && (
+        <Button size="sm" onClick={() => open(a)} aria-label={text.setDetailsOf(a.displayHandle)}>
+          {text.setDetails}
+        </Button>
+      )}
+    </Inline>
   );
 }
 
-function ScopeList({ asset }: { asset: Asset }) {
-  const canQueue = asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0;
-  if (asset.scopes.length === 0) return <span className="muted">none</span>;
+// The most scans one read returns.
+const latestScans = 100;
+
+// LastScan is how a host's newest scan went, from the newest scans of all
+// hosts. A host that is not among them has not been scanned only when that
+// list is whole; otherwise it links to the host's own scans.
+function LastScan({ asset, scans }: { asset: Asset; scans: Load<Page<ScanStatus>> }) {
+  if (scans.state === "loading") return null;
+  if (scans.state === "error") return <Muted>{text.scanUnknown}</Muted>;
+  const scan = scans.value.items.find((s) => s.assetId === asset.id);
+  if (scan)
+    return (
+      <Stack gap="1">
+        <Chips scan={scan} />
+        <Muted>
+          <Ago value={scan.receivedAt} />
+        </Muted>
+      </Stack>
+    );
+  if (!scans.value.nextCursor) return <Muted>{text.notScanned}</Muted>;
   return (
-    <ul className="plain">
-      {asset.scopes.map((s) => (
-        <li key={s.scopeId}>
-          {s.selectorHandles.join(", ")} → {s.detectors.join(", ")} · revision {s.revision} ·{" "}
-          {s.dailyUTC ? `daily at ${s.dailyUTC} UTC` : s.scanHours ? `every ${s.scanHours} h` : "legacy schedule"} ·{" "}
-          {s.freshnessHours ? `stale after ${s.freshnessHours} h` : "no freshness limit"}
-          {canQueue && <ScanNow assetId={asset.id} scopeId={s.scopeId} />}
-        </li>
-      ))}
-      {asset.scopesTruncated && <li className="muted">and more not shown</li>}
-    </ul>
+    <a href={`#/scan?assetId=${encodeURIComponent(asset.id)}`} aria-label={text.scansOf(asset.displayHandle)}>
+      {text.notRecent}
+    </a>
   );
 }
-
-function CollectorList({ asset }: { asset: Asset }) {
-  if (asset.collectors.length === 0) return <span className="muted">none</span>;
-  return (
-    <ul className="plain">
-      {asset.collectors.map((c) => (
-        <li key={c.collectorId}>
-          <Id value={c.collectorId} />{" "}
-          {c.expiresAt ? (
-            <>
-              until <Time value={c.expiresAt} />
-            </>
-          ) : (
-            "with no end"
-          )}
-        </li>
-      ))}
-      {asset.collectorsTruncated && <li className="muted">and more not shown</li>}
-    </ul>
-  );
-}
-
-const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
-export const nameHint = "How it appears in QuantumRadar. Spaces are fine, such as Web server 1.";
 
 // RegisterAsset registers any kind of asset by its raw fields, for
 // repositories and for hosts the wizard does not fit.
@@ -234,71 +229,140 @@ function RegisterAsset({ onSaved }: { onSaved: () => void }) {
       setTried(false);
     }
   };
+  const badField = bad.namespace || bad.externalIdentity;
   return (
-    <details className="panel">
-      <summary>Register a repository or another asset</summary>
-      <form className="grid" onSubmit={submit} noValidate>
-        <label>
-          <span>Kind</span>
-          <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as AssetInput["kind"] })}>
-            <option value="host">host</option>
-            <option value="repository">repository</option>
-          </select>
-        </label>
-        <Field
-          label="Namespace"
-          value={form.namespace}
-          onChange={(v) => setForm({ ...form, namespace: v })}
-          invalid={tried && bad.namespace}
-          hint={tokenHint}
-        />
-        <Field
-          label="Identifier"
-          value={form.externalIdentity}
-          onChange={(v) => setForm({ ...form, externalIdentity: v })}
-          invalid={tried && bad.externalIdentity}
-          hint={`Unique within the namespace, such as the repository's path. ${tokenHint}`}
-        />
-        <Field
-          label="Display name"
-          value={form.displayHandle}
-          onChange={(v) => setForm({ ...form, displayHandle: v })}
-          invalid={tried && bad.displayHandle}
-          hint={nameHint}
-        />
-        <div>
-          <button type="submit" disabled={outcome.busy}>
-            Register
-          </button>
-        </div>
+    <Disclosure title={text.register}>
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <SelectField
+            label={text.kind}
+            value={form.kind}
+            options={Object.entries(text.kinds).map(([value, label]) => ({ value, label }))}
+            onChange={(v) => setForm({ ...form, kind: v as AssetInput["kind"] })}
+          />
+          <Field
+            label={text.namespace}
+            value={form.namespace}
+            onChange={(v) => setForm({ ...form, namespace: v })}
+            invalid={tried && bad.namespace}
+            hint={tokenHint}
+          />
+          <Field
+            label={text.identifier}
+            value={form.externalIdentity}
+            onChange={(v) => setForm({ ...form, externalIdentity: v })}
+            invalid={tried && bad.externalIdentity}
+            hint={text.identifierHint}
+          />
+          <Field
+            label={text.displayName}
+            value={form.displayHandle}
+            onChange={(v) => setForm({ ...form, displayHandle: v })}
+            invalid={tried && bad.displayHandle}
+            hint={nameHint}
+          />
+          {tried && (badField || bad.displayHandle) && <Banner tone="error">{badField ? text.badToken : text.badName}</Banner>}
+          <div>
+            <Button type="submit" disabled={outcome.busy}>
+              {text.registerButton}
+            </Button>
+          </div>
+          <OutcomeLine outcome={outcome} />
+        </Stack>
       </form>
-      {tried && (bad.namespace || bad.externalIdentity || bad.displayHandle) && (
-        <p className="error" role="alert">
-          {bad.namespace || bad.externalIdentity
-            ? `The namespace and identifier use letters, digits and _ . : - only, up to 96 characters.`
-            : "The display name has a character it may not hold, or is too long."}
-        </p>
-      )}
-      <OutcomeLine outcome={outcome} />
-    </details>
+    </Disclosure>
   );
 }
 
 function AssetPanel({ asset, onChanged, onClose }: { asset: Asset; onChanged: () => void; onClose: () => void }) {
   return (
-    <Drawer
-      title={
-        <>
-          Manage {asset.displayHandle} <Id value={asset.id} />
-        </>
-      }
-      onClose={onClose}
-    >
-      <HostForm asset={asset} onChanged={onChanged} />
-      <ScopeForm asset={asset} onChanged={onChanged} />
-      <Assignments asset={asset} onChanged={onChanged} />
-      <Enrollment assetId={asset.id} onEnrolled={onChanged} />
+    <Drawer title={asset.displayHandle} onClose={onClose}>
+      <Stack gap="5">
+        <HostForm asset={asset} onChanged={onChanged} />
+        <Section title={scopeText.scanned} level={3}>
+          <Scopes asset={asset} />
+        </Section>
+        <ScopeForm asset={asset} onChanged={onChanged} />
+        <Assignments asset={asset} onChanged={onChanged} />
+        <Section title={enrollText.title} level={3}>
+          <Enrollment assetId={asset.id} onEnrolled={onChanged} />
+        </Section>
+        <Disclosure title={sharedText.technical}>
+          <DescriptionList
+            facts={[
+              { label: text.hostID, value: <CopyField value={asset.id} label={sharedText.copyID(text.hostID)} /> },
+              { label: text.namespace, value: asset.namespace },
+              { label: text.identifier, value: asset.externalIdentity },
+              ...asset.scopes.map((s) => ({
+                label: text.scopeOf(s.selectorHandles.join(", ")),
+                value: (
+                  <Inline>
+                    <span>{text.revision(s.revision)}</span>
+                    <CopyField value={s.scopeId} label={sharedText.copyID(text.scopeOf(s.selectorHandles.join(", ")))} />
+                  </Inline>
+                ),
+              })),
+              ...asset.collectors.map((c, i) => ({
+                label: text.collectorN(i + 1),
+                value: <CopyField value={c.collectorId} label={sharedText.copyID(text.collectorN(i + 1))} />,
+              })),
+            ]}
+          />
+        </Disclosure>
+      </Stack>
     </Drawer>
+  );
+}
+
+function ScanNow({ assetId, scopeId }: { assetId: string; scopeId: string }) {
+  const [outcome, run] = useAction();
+  const request = () =>
+    run(async () => {
+      await api.requestScan(assetId, scopeId);
+      return scopeText.queued;
+    });
+  return (
+    <Stack gap="2">
+      <div>
+        <Button disabled={outcome.busy} onClick={request}>
+          {scopeText.scanNow}
+        </Button>
+      </div>
+      <OutcomeLine outcome={outcome} />
+    </Stack>
+  );
+}
+
+// Scopes says what is scanned on a host and when, with a button to scan
+// now where a collector can take it.
+function Scopes({ asset }: { asset: Asset }) {
+  const canQueue = asset.kind === "host" && asset.status === "expected" && asset.collectors.length > 0;
+  if (asset.scopes.length === 0) return <Text tone="muted">{scopeText.none}</Text>;
+  return (
+    <>
+      {asset.scopes.map((s) => (
+        <Stack key={s.scopeId} gap="3">
+          <DescriptionList
+            facts={[
+              { label: scopeText.folders, value: s.selectorHandles.join(", ") },
+              { label: scopeText.looksFor, value: s.detectors.map(detectorLabel).join(", ") },
+              {
+                label: scopeText.when,
+                value: (
+                  <>
+                    {asset.kind === "host" ? scheduleText(s) : scopeText.uploaded}
+                    {". "}
+                    <Muted>{freshnessText(s.freshnessHours)}</Muted>
+                  </>
+                ),
+              },
+            ]}
+          />
+          {canQueue && <ScanNow assetId={asset.id} scopeId={s.scopeId} />}
+        </Stack>
+      ))}
+      {asset.scopesTruncated && <Text tone="muted">{sharedText.notShown}</Text>}
+    </>
   );
 }
 
@@ -356,59 +420,58 @@ function HostForm({ asset, onChanged }: { asset: Asset; onChanged: () => void })
     if (stale) setRefused(true);
     onChanged();
   };
+  // A value this console does not offer stays selectable, so saving never
+  // changes it silently.
+  const offered = (choices: readonly string[], value: string, label: (v: string) => string) =>
+    [...new Set([...choices, value])].map((v) => ({ value: v, label: label(v) }));
   return (
-    <section aria-labelledby="host-form-title">
-      <h3 id="host-form-title">Describe for ranking</h3>
-      <p className="muted">Findings are ranked by what you say here. Findings that rest on a default are marked assumed.</p>
+    <Section title={hostText.title} level={3}>
+      <DescriptionList facts={[{ label: hostText.now, value: contextSummary(c) }]} />
+      <Text tone="muted">{hostText.about}</Text>
       {conflict && (
-        <HostConflict current={c} draft={draft} draftYears={y === "" ? "Not known" : y} waiting={c.revision === base.revision} onReload={reload} />
+        <HostConflict
+          current={c}
+          draft={draft}
+          draftYears={y === "" ? hostText.notKnown : y}
+          waiting={c.revision === base.revision}
+          onReload={reload}
+        />
       )}
-      <form className="grid" onSubmit={submit} noValidate>
-        <Choice
-          label="Reachable from"
-          value={exposure}
-          set={setExposure}
-          choices={reachChoices}
-          text={reachLabel}
-          hint="Can the internet reach this host? If not known, ranking assumes the internet can reach it."
-        />
-        <Choice
-          label="Criticality"
-          value={criticality}
-          set={setCriticality}
-          choices={scaleChoices}
-          text={scaleLabel}
-          hint="How much would it matter if this host were compromised? If not known, nothing is assumed: internet-facing signatures stay Medium."
-        />
-        <Choice
-          label="Sensitivity"
-          value={sensitivity}
-          set={setSensitivity}
-          choices={scaleChoices}
-          text={scaleLabel}
-          hint="Recorded for reference. Does not affect Policy v1."
-        />
-        <Field
-          label="Years the data must stay secret"
-          value={years}
-          onChange={setYears}
-          invalid={tried && badYears}
-          hint="A whole number from 0 to 200. 5 or more ranks its key exchange High. If empty, ranking assumes 2 years."
-        />
-        <div>
-          <button type="submit" disabled={outcome.busy || conflict}>
-            Save description
-          </button>
-        </div>
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <SelectField
+            label={hostText.reach}
+            value={exposure}
+            options={offered(reachChoices, exposure, reachLabel)}
+            onChange={setExposure}
+            hint={hostText.reachHint}
+          />
+          <SelectField
+            label={hostText.criticality}
+            value={criticality}
+            options={offered(scaleChoices, criticality, scaleLabel)}
+            onChange={setCriticality}
+            hint={hostText.criticalityHint}
+          />
+          <SelectField
+            label={hostText.sensitivity}
+            value={sensitivity}
+            options={offered(scaleChoices, sensitivity, scaleLabel)}
+            onChange={setSensitivity}
+            hint={hostText.sensitivityHint}
+          />
+          <Field label={hostText.years} value={years} onChange={setYears} invalid={tried && badYears} hint={hostText.yearsHint} />
+          {tried && badYears && <Banner tone="error">{hostText.badYears}</Banner>}
+          <div>
+            <Button type="submit" variant="primary" disabled={outcome.busy || conflict}>
+              {hostText.save}
+            </Button>
+          </div>
+        </Stack>
       </form>
-      {tried && badYears && (
-        <p className="error" role="alert">
-          The years must be a whole number from 0 to 200, or empty.
-        </p>
-      )}
       <OutcomeLine outcome={outcome} />
-      {outcome.message && <a href={`#/findings?assetId=${asset.id}`}>Check updated priorities for this host</a>}
-    </section>
+      {outcome.message && <a href={`#/findings?assetId=${encodeURIComponent(asset.id)}`}>{hostText.check}</a>}
+    </Section>
   );
 }
 
@@ -416,13 +479,26 @@ function yearsText(years: number | null): string {
   return years === null ? "" : String(years);
 }
 
-function yearsLabel(years: number | null): string {
-  return years === null ? "Not known" : String(years);
+interface Differing {
+  label: string;
+  saved: string;
+  draft: string;
 }
 
-// HostConflict shows a newer saved description beside the draft. Only
-// reloading, which replaces the draft with the saved values, lets the
-// operator save again.
+const conflictColumns = (revision: number): TableColumn<Differing>[] => [
+  { key: "field", header: hostText.field, heading: true, cell: (r) => r.label },
+  { key: "saved", header: hostText.saved(revision), cell: (r) => r.saved },
+  { key: "draft", header: hostText.draft, cell: draftCell },
+];
+
+// What differs from the saved value stands out.
+function draftCell(r: Differing) {
+  return r.saved === r.draft ? r.draft : <strong>{r.draft}</strong>;
+}
+
+// HostConflict shows newer saved details beside the draft. Only reloading,
+// which replaces the draft with the saved values, lets the operator save
+// again.
 function HostConflict({
   current,
   draft,
@@ -436,86 +512,24 @@ function HostConflict({
   waiting: boolean;
   onReload: () => void;
 }) {
-  const id = useId();
-  const rows: [string, string, string][] = [
-    ["Reachable from", reachLabel(current.exposure), reachLabel(draft.exposure)],
-    ["Criticality", scaleLabel(current.criticality), scaleLabel(draft.criticality)],
-    ["Sensitivity", scaleLabel(current.sensitivity), scaleLabel(draft.sensitivity)],
-    ["Years the data must stay secret", yearsLabel(current.confidentialityYears), draftYears],
+  const rows = [
+    { label: hostText.reach, saved: reachLabel(current.exposure), draft: reachLabel(draft.exposure) },
+    { label: hostText.criticality, saved: scaleLabel(current.criticality), draft: scaleLabel(draft.criticality) },
+    { label: hostText.sensitivity, saved: scaleLabel(current.sensitivity), draft: scaleLabel(draft.sensitivity) },
+    { label: hostText.years, saved: yearsText(current.confidentialityYears) || hostText.notKnown, draft: draftYears },
   ];
   return (
-    <section className="conflict" aria-labelledby={id}>
-      <h4 id={id}>Someone else saved this host&apos;s description</h4>
-      {waiting ? (
-        <p className="muted">Your save was refused because a newer description is saved. Reload to see it.</p>
-      ) : (
-        <>
-          <p>It changed after you started. Your draft was not saved. Compare, reload, then make your change again.</p>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">
-                  <span className="visually-hidden">Field</span>
-                </th>
-                <th scope="col">Saved (revision {current.revision})</th>
-                <th scope="col">Your draft</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(([label, a, b]) => (
-                <tr key={label} className={a === b ? undefined : "changed"}>
-                  <th scope="row">{label}</th>
-                  <td>{a}</td>
-                  <td>{b}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+    <Section title={hostText.conflict} level={4}>
+      <Banner tone="warning">{waiting ? hostText.refused : hostText.changed}</Banner>
+      {!waiting && (
+        <Table caption={hostText.conflict} hideCaption columns={conflictColumns(current.revision)} rows={rows} rowKey={(r) => r.label} empty={null} />
       )}
-      <p className="actions">
-        <button type="button" className="primary" onClick={onReload}>
-          Reload the saved description
-        </button>
-      </p>
-    </section>
-  );
-}
-
-// Choice is a labelled select with a hint.
-function Choice({
-  label,
-  value,
-  set,
-  choices,
-  text,
-  hint,
-}: {
-  label: string;
-  value: string;
-  set: (v: string) => void;
-  choices: readonly string[];
-  text: (v: string) => string;
-  hint: string;
-}) {
-  const id = useId();
-  // A value this console does not offer stays selectable, so saving never
-  // changes it silently.
-  const all = choices.includes(value) ? choices : [...choices, value];
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => set(e.target.value)} aria-describedby={`${id}-hint`}>
-        {all.map((v) => (
-          <option key={v} value={v}>
-            {text(v)}
-          </option>
-        ))}
-      </select>
-      <small id={`${id}-hint`} className="muted">
-        {hint}
-      </small>
-    </div>
+      <div>
+        <Button variant="primary" onClick={onReload}>
+          {hostText.reload}
+        </Button>
+      </div>
+    </Section>
   );
 }
 
@@ -582,85 +596,65 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
       setTried(false);
     }
   };
+  const problem = bad.handles ? scopeText.needFolder : bad.detectors ? scopeText.needDetector : "";
   return (
-    <form className="grid" onSubmit={submit} noValidate aria-labelledby="scope-title">
-      <h3 id="scope-title">What to scan</h3>
-      <label>
-        <span>Scope</span>
-        <select value={target} onChange={(e) => choose(e.target.value)}>
-          <option value={newScope}>New scope</option>
-          {asset.scopes.map((s) => (
-            <option key={s.scopeId} value={s.scopeId}>
-              {s.selectorHandles.join(", ")}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Field
-        label="Folder names"
-        value={handles}
-        onChange={setHandles}
-        invalid={tried && bad.handles}
-        hint="Names from the host's policy.json, separated by commas, such as etc."
-      />
-      {host ? (
-        <fieldset className="checks" aria-invalid={tried && bad.detectors ? "true" : undefined}>
-          <legend>Look for</legend>
-          {hostDetectors.map((x) => (
-            <label key={x.id} className="check">
-              <input type="checkbox" checked={chosen.includes(x.id)} onChange={(e) => toggle(x.id, e.target.checked)} />
-              <span>
-                <strong>{x.label}</strong>
-                <small className="muted">{x.description}</small>
-              </span>
-            </label>
-          ))}
-          {extra.map((id) => (
-            <label key={id} className="check">
-              <input type="checkbox" checked onChange={(e) => toggle(id, e.target.checked)} />
-              <span>
-                <strong>{id}</strong>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      ) : (
-        <Field label="Detectors" value={typed} onChange={setTyped} invalid={tried && bad.detectors} hint="Separated by commas." />
-      )}
-      {host ? (
-        <Schedule value={schedule} onChange={setSchedule} legacy={current?.scanHours ? undefined : current?.freshnessHours} />
-      ) : (
-        <label>
-          <span>Stale after</span>
-          <select value={freshness} onChange={(e) => setFreshness(Number(e.target.value))}>
-            {choices.map((hours) => (
-              <option key={hours} value={hours}>
-                {hours} hours
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div>
-        {stale && (
-          <p>
-            The scope changed. Review the latest settings before editing again.{" "}
-            <button type="button" onClick={() => choose(current ? target : newScope)}>
-              Discard draft and reload scope
-            </button>
-          </p>
-        )}
-        <button type="submit" disabled={outcome.busy || stale}>
-          {current ? "Save changes" : "Add scope"}
-        </button>
-      </div>
-      {tried && (bad.handles || bad.detectors) && (
-        <p className="error" role="alert">
-          {bad.handles ? "Enter at least one folder name from the host's policy.json." : "Choose at least one thing to look for."}
-        </p>
-      )}
-      <OutcomeLine outcome={outcome} />
-    </form>
+    <Section title={scopeText.title} level={3}>
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <SelectField
+            label={scopeText.scope}
+            value={target}
+            options={[
+              { value: newScope, label: scopeText.newScope },
+              ...asset.scopes.map((s) => ({ value: s.scopeId, label: s.selectorHandles.join(", ") })),
+            ]}
+            onChange={choose}
+          />
+          <Field label={scopeText.folderNames} value={handles} onChange={setHandles} invalid={tried && bad.handles} hint={scopeText.folderHint} />
+          {host ? (
+            <>
+              <FieldGroup legend={scopeText.lookFor} invalid={tried && bad.detectors}>
+                {hostDetectors.map((x) => (
+                  <CheckField
+                    key={x.id}
+                    label={x.label}
+                    description={x.description}
+                    checked={chosen.includes(x.id)}
+                    onChange={(on) => toggle(x.id, on)}
+                  />
+                ))}
+                {extra.map((id) => (
+                  <CheckField key={id} label={id} checked onChange={(on) => toggle(id, on)} />
+                ))}
+              </FieldGroup>
+              <Schedule value={schedule} onChange={setSchedule} legacy={current?.scanHours ? undefined : current?.freshnessHours} />
+            </>
+          ) : (
+            <>
+              <Field label={scopeText.detectors} value={typed} onChange={setTyped} invalid={tried && bad.detectors} hint={scopeText.detectorsHint} />
+              <SelectField
+                label={scopeText.staleAfter}
+                value={String(freshness)}
+                options={choices.map((hours) => ({ value: String(hours), label: scopeText.hours(hours) }))}
+                onChange={(v) => setFreshness(Number(v))}
+              />
+            </>
+          )}
+          {stale && (
+            <Banner tone="warning" action={<Button onClick={() => choose(current ? target : newScope)}>{scopeText.discard}</Button>}>
+              {scopeText.changed}
+            </Banner>
+          )}
+          {tried && problem && <Banner tone="error">{problem}</Banner>}
+          <div>
+            <Button type="submit" disabled={outcome.busy || stale}>
+              {current ? scopeText.save : scopeText.add}
+            </Button>
+          </div>
+          <OutcomeLine outcome={outcome} />
+        </Stack>
+      </form>
+    </Section>
   );
 }
 
@@ -697,79 +691,96 @@ function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void
       onChanged();
       return saved(ack);
     });
+  const now = useNow();
+  const known = collectors.state === "ok" ? collectors.value.items : [];
   return (
-    <div>
-      <h3>Collectors</h3>
+    <Section title={assignText.title} level={3}>
       {asset.collectors.length === 0 ? (
-        <p className="muted">No collector is assigned.</p>
+        <Text tone="muted">{assignText.none}</Text>
       ) : (
-        <ul className="plain">
-          {asset.collectors.map((c) => (
-            <li key={c.collectorId}>
-              <Id value={c.collectorId} />{" "}
-              {c.expiresAt ? (
-                <>
-                  until <Time value={c.expiresAt} />
-                </>
-              ) : (
-                "with no end"
-              )}{" "}
-              <Confirm
-                label="End assignment"
-                ariaLabel={`End assignment of ${c.collectorId}`}
-                question={`Stop collector ${c.collectorId.slice(0, 8)} from scanning ${asset.displayHandle}? A scan it is sending now is refused.`}
-                action="End assignment"
-                disabled={outcome.busy}
-                onConfirm={() => void unassign(c.collectorId)}
-              />
-            </li>
-          ))}
-        </ul>
+        <List
+          items={asset.collectors.map((c, i) => {
+            const info = known.find((k) => k.id === c.collectorId);
+            return {
+              key: c.collectorId,
+              body: (
+                <Inline between>
+                  <span>
+                    {text.collectorN(i + 1)}{" "}
+                    <Muted>
+                      {info && (
+                        <>
+                          {`${assignText.version(info.version)}, ${assignText.heard}`} <Ago value={info.heartbeat} />
+                        </>
+                      )}{" "}
+                      {c.expiresAt && (
+                        <>
+                          {assignText.until} <Ago value={c.expiresAt} />
+                        </>
+                      )}
+                    </Muted>
+                  </span>
+                  <Confirm
+                    label={assignText.end}
+                    ariaLabel={assignText.endOf(i + 1)}
+                    question={assignText.endAsk(asset.displayHandle)}
+                    action={assignText.end}
+                    disabled={outcome.busy}
+                    onConfirm={() => void unassign(c.collectorId)}
+                  />
+                </Inline>
+              ),
+            };
+          })}
+        />
       )}
+      {asset.collectorsTruncated && <Text tone="muted">{sharedText.notShown}</Text>}
       {collectors.state === "error" && <Status load={collectors} />}
       {collectors.state === "ok" && free.length === 0 ? (
-        <p className="muted">No other active collector is enrolled. Issue an enrollment below and install the collector on the host.</p>
+        <Text tone="muted">{assignText.noOther}</Text>
       ) : (
-        <form className="grid" onSubmit={submit} noValidate aria-label="Assign a collector">
-          <label>
-            <span>Collector</span>
-            <select value={collectorId} onChange={(e) => setCollectorId(e.target.value)} aria-invalid={tried && bad.collector ? "true" : undefined}>
-              <option value="">Choose a collector</option>
-              {free.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {collectorLabel(c)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Field
-            label="Until (optional)"
-            type="datetime-local"
-            value={until}
-            onChange={setUntil}
-            invalid={tried && bad.until}
-            hint="Leave empty for no end; otherwise a time in the future."
-          />
-          <div>
-            <button type="submit" disabled={outcome.busy}>
-              Assign
-            </button>
-          </div>
-          {tried && (bad.collector || bad.until) && (
-            <p className="error" role="alert">
-              {bad.collector ? "Choose a collector." : "The end must be in the future."}
-            </p>
-          )}
+        <form onSubmit={submit} noValidate aria-label={assignText.form}>
+          <Stack>
+            <SelectField
+              label={assignText.collector}
+              value={collectorId}
+              options={[{ value: "", label: assignText.choose }, ...collectorOptions(free, now)]}
+              onChange={setCollectorId}
+              invalid={tried && bad.collector}
+            />
+            <Field
+              label={assignText.untilOptional}
+              type="datetime-local"
+              value={until}
+              onChange={setUntil}
+              invalid={tried && bad.until}
+              hint={assignText.untilHint}
+            />
+            {tried && (bad.collector || bad.until) && (
+              <Banner tone="error">{bad.collector ? assignText.needCollector : assignText.needFuture}</Banner>
+            )}
+            <div>
+              <Button type="submit" disabled={outcome.busy}>
+                {assignText.assign}
+              </Button>
+            </div>
+          </Stack>
         </form>
       )}
       <OutcomeLine outcome={outcome} />
-    </div>
+    </Section>
   );
 }
 
-// collectorLabel names a collector in a list until collectors report host
-// names: the start of its ID, its version and when it was last heard.
-export function collectorLabel(c: Collector): string {
-  const heard = c.heartbeat ? `last heard ${new Date(c.heartbeat).toLocaleString()}` : "not heard from yet";
-  return `${c.id.slice(0, 8)} · ${c.version || "unknown version"} · ${heard}`;
+// collectorOptions names collectors by the hosts they scan, their version
+// and when they were last heard from. The start of the ID is added only to
+// tell apart two that would read the same.
+export function collectorOptions(list: Collector[], now: number): { value: string; label: string }[] {
+  const label = (c: Collector) =>
+    `${collectorName(c)} · ${assignText.version(c.version).toLowerCase()} · ${assignText.heard} ${c.heartbeat ? relativeTime(c.heartbeat, now) : sharedText.never}`;
+  const labels = list.map(label);
+  return list.map((c, i) => {
+    const own = labels[i] ?? "";
+    return { value: c.id, label: labels.filter((l) => l === own).length > 1 ? `${own} · ${c.id.slice(0, 8)}` : own };
+  });
 }

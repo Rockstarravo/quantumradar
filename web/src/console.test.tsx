@@ -11,12 +11,13 @@ import { ApiError, csrfToken, describe, getJSON, isDisplayName, isToken, sentenc
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
+import { FirstScan } from "./views/FirstScan";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
 import { listHash, partialReason, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
-import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
+import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, freshnessText, scheduleText, type CollectorFacts } from "./labels";
 import { Status, relativeTime } from "./Status";
 import { Drawer, ToastProvider, toastMs, useToast } from "./ui";
 import { rememberPlace, safePlace, takePlace } from "./signin";
@@ -66,6 +67,12 @@ afterEach(() => {
 // expectLabelledByColumn checks a table: every cell carries its own column's
 // heading, a row is named by its heading cell, and only a row's actions may
 // go unlabelled.
+// loadedTable waits for the rows: the table shows placeholders until then.
+const loadedTable = async () => {
+  await screen.findAllByRole("rowheader");
+  return screen.getByRole("table");
+};
+
 function expectLabelledByColumn(table: HTMLElement) {
   const headings = [...table.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
   const problems: string[] = [];
@@ -353,8 +360,8 @@ group("console", () => {
     expect(complete?.textContent).toContain("50%");
     expectLabelledByColumn(screen.getByRole("table"));
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toMatch(/^The findings could not be updated from 2 finished scans\. In Scans, they are marked "Findings not updated"/);
-    expect(within(alert).getByRole("link", { name: "Scans" }).getAttribute("href")).toBe("#/scan");
+    expect(alert.textContent).toMatch(/^The findings could not be updated from 2 finished scans\. They are marked “Findings not updated” in Scans/);
+    expect(within(alert).getByRole("link", { name: "Open Scans" }).getAttribute("href")).toBe("#/scan");
   });
 
   it("shows collectors to operators", async () => {
@@ -417,11 +424,6 @@ group("console", () => {
   };
   // openRow opens a finding from the button that names its row.
   const openRow = (row: HTMLElement) => fireEvent.click(within(within(row).getByRole("rowheader")).getByRole("button"));
-  // loadedTable waits for the rows: the table shows placeholders until then.
-  const loadedTable = async () => {
-    await screen.findAllByRole("rowheader");
-    return screen.getByRole("table");
-  };
   const findingsQuery = () =>
     requests
       .filter((r) => r.url.startsWith("/v1/findings?"))
@@ -1348,6 +1350,13 @@ group("fleet", () => {
     collectors: [{ collectorId: collectorC, expiresAt: null }],
     collectorsTruncated: true,
     context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
+    findingsByPriority: [
+      { key: "high", count: 2 },
+      { key: "medium", count: 5 },
+      { key: "low", count: 0 },
+      { key: "unknown", count: 0 },
+      { key: "pending", count: 0 },
+    ],
   };
   const ack = (id: string, replayed = false) => json(200, { resourceId: id, replayed });
 
@@ -1371,7 +1380,7 @@ group("fleet", () => {
     });
     window.location.hash = "#/fleet";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const [first, second] = within(table).getAllByRole("row").slice(1);
     expect(within(first!).getByText("Host")).toBeTruthy();
     expect(within(first!).getByText("Expected")).toBeTruthy();
@@ -1387,7 +1396,8 @@ group("fleet", () => {
     replies[path] = ack(scopeS);
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Scan now" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Scan now" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({ method: "POST", url: path });
     expect((await screen.findAllByText(/Scan queued for the next collector/)).length).toBeGreaterThan(0);
@@ -1398,8 +1408,18 @@ group("fleet", () => {
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    expect(await screen.findByText(/etc → x509 · revision 3 · legacy schedule/)).toBeTruthy();
-    expect(screen.getByText("and more not shown")).toBeTruthy();
+    // What is scanned and when, in words; the revision waits in the technical details.
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    const drawer = within(screen.getByRole("dialog"));
+    const scanned = drawer.getByRole("region", { name: "What is scanned" });
+    expect([...scanned.querySelectorAll("dd")].map((d) => d.textContent)).toEqual([
+      "etc",
+      "x509",
+      "12 hours after its last complete scan. Results count as out of date after 24 hours.",
+    ]);
+    expect(drawer.getByText("Revision 3").closest("details")).toBeTruthy();
+    expect(drawer.getByText("and more not shown")).toBeTruthy();
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByText("Register a repository or another asset"));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(screen.getByRole("alert").textContent).toMatch(/namespace and identifier use letters/);
@@ -1428,7 +1448,7 @@ group("fleet", () => {
     const form = screen.getByRole("button", { name: "Register" }).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     // The same words are announced once, in a toast that goes after a while.
     expect(within(screen.getByRole("status")).getByText("Saved.")).toBeTruthy();
     const sent = writes();
@@ -1497,7 +1517,7 @@ group("fleet", () => {
     });
     window.location.hash = "#/fleet";
     render(<App />);
-    const manage = await screen.findByRole("button", { name: "Manage web-1" });
+    const manage = await screen.findByRole("button", { name: "web-1" });
     manage.focus();
     fireEvent.click(manage);
 
@@ -1511,14 +1531,14 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
     replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 4 }] }], nextCursor: null });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({
       method: "PUT",
       url: `/v1/assets/${assetA}/scopes/${scopeS}`,
       body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg-installed"], freshnessHours: 24 },
     });
 
-    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 4/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Revision 4")).toBeTruthy());
     expect(screen.queryByText(/The scope changed/)).toBeNull();
     expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -1528,7 +1548,7 @@ group("fleet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/scope_revision_stale.*req-5/);
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
-    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 7/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Revision 7")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
     expect(writes().at(-1)?.body).toMatchObject({ revision: 5 });
@@ -1549,7 +1569,7 @@ group("fleet", () => {
     expect(writes().length).toBe(none);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Programs using crypto libraries/ }));
     fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "6" } });
-    expect(screen.getByText(/Inventory becomes stale after 8 hours/)).toBeTruthy();
+    expect(screen.getByText(/Results count as out of date after 8 hours/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "168" } });
     // Every mocked ID answers, so the test learns which one the form chose.
     for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
@@ -1562,7 +1582,7 @@ group("fleet", () => {
     const other = "eeeeeeee-0000-4000-8000-000000000001";
     const select = screen.getByLabelText("Collector") as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["", other]);
-    expect(select.options[1]?.textContent).toBe("eeeeeeee · 0.4.0 · not heard from yet");
+    expect(select.options[1]?.textContent).toBe("Collector with no host · version 0.4.0 · last heard from never");
     fireEvent.click(screen.getByRole("button", { name: "Assign" }));
     expect(screen.getByText("Choose a collector.")).toBeTruthy();
     replies[`/v1/collectors/${other}/assignments/${assetA}`] = ack(assetA);
@@ -1587,22 +1607,22 @@ group("fleet", () => {
     // Ending an assignment asks first. Nothing is sent until confirmed;
     // focus rests on Cancel, and Escape cancels without closing the drawer.
     const sent = writes().length;
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    const ask = screen.getByRole("group", { name: /^Stop collector cccccccc from scanning web-1\? A scan it is sending now is refused\.$/ });
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
+    const ask = screen.getByRole("group", { name: /^Stop this collector from scanning web-1\? A scan it is sending now is refused\.$/ });
     expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
     // Only Escape answers the question; other keys leave it open.
     fireEvent.keyDown(document.activeElement!, { key: "Shift" });
-    expect(screen.getByRole("group", { name: /Stop collector/ })).toBeTruthy();
+    expect(screen.getByRole("group", { name: /Stop this collector/ })).toBeTruthy();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    expect(screen.queryByRole("group", { name: /Stop collector/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /Stop this collector/ })).toBeNull();
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "End assignment of collector 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(writes().length).toBe(sent);
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
-    expect(await screen.findByText("No change: it was already so.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("No change: it was already so.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
 
     // An enrollment's authorization is shown once and can be revoked.
@@ -1628,12 +1648,12 @@ group("fleet", () => {
     expect(screen.getByRole("button", { name: "Issue a new enrollment" })).toBeTruthy();
 
     // The panel stays open while the list reloads, and closes on request.
-    expect(screen.getByRole("heading", { name: /Manage web-1/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "web-1" })).toBeTruthy();
     // Saves reload the list quietly: the table never left, so focus goes
     // back to the very button that opened the drawer.
     expect(manage.isConnected).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("heading", { name: /Manage web-1/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "web-1" })).toBeNull();
     expect(document.activeElement).toBe(manage);
   });
 
@@ -1669,9 +1689,13 @@ group("fleet", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: `Change status of ${collectorC}` }));
-    // A revoked collector cannot change again.
-    expect(screen.queryByRole("button", { name: `Change status of ${revoked}` })).toBeNull();
+    // A revoked collector cannot change again: only the active one has a menu.
+    expect(within(await loadedTable()).getAllByRole("rowheader")).toHaveLength(2);
+    const more = screen.getAllByRole("button", { name: /^More for/ });
+    expect(more).toHaveLength(1);
+    expect(more[0]!.closest("tr")!.textContent).toContain("Active");
+    fireEvent.click(more[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
     const select = screen.getByLabelText("New status") as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["suspended", "revoked"]);
 
@@ -1683,7 +1707,7 @@ group("fleet", () => {
     fireEvent.change(screen.getByLabelText("Reason code"), { target: { value: "maintenance" } });
     const listed = requests.filter((r) => r.url.startsWith("/v1/collectors?")).length;
     fireEvent.click(screen.getByRole("button", { name: "Change status" }));
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes()).toMatchObject([{ method: "PUT", url: path, body: { status: "suspended", reasonCode: "maintenance" } }]);
     // The list reads again, so the new status shows behind the drawer.
     await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/collectors?")).length).toBe(listed + 1));
@@ -1884,7 +1908,7 @@ group("fleet", () => {
     window.location.hash = "#/fleet";
     render(<App />);
     expect(await screen.findByText("Assumed: faces the internet, data secret 2 years")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("unknown");
     fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "internet" } });
@@ -1895,13 +1919,13 @@ group("fleet", () => {
     const years = form.getByLabelText("Years the data must stay secret");
     for (const bad of ["201", "1.5", "-1", "ten"]) {
       fireEvent.change(years, { target: { value: bad } });
-      fireEvent.click(form.getByRole("button", { name: "Save description" }));
+      fireEvent.click(form.getByRole("button", { name: "Save details" }));
       expect((await form.findByRole("alert")).textContent).toBe("The years must be a whole number from 0 to 200, or empty.");
     }
     expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
 
     fireEvent.change(years, { target: { value: " 10 " } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("Saved.")).toBeTruthy();
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(put.init?.method).toBe("PUT");
@@ -1926,11 +1950,11 @@ group("fleet", () => {
     window.location.hash = "#/fleet";
     render(<App />);
     expect(await screen.findByText("Internal network only · criticality low · sensitivity secret · secret 1 year")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     expect((form.getByLabelText("Sensitivity") as HTMLSelectElement).value).toBe("secret");
     fireEvent.change(form.getByLabelText("Years the data must stay secret"), { target: { value: "" } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-9/);
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
@@ -1938,19 +1962,19 @@ group("fleet", () => {
     replies["/v1/assets"] = json(200, { items: [newer], nextCursor: null });
     // The list read after the refusal still showed revision 3: the refusal
     // is explained, and Save stays disabled. No second save is sent.
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(requests.filter((r) => r.url === `/v1/assets/${assetA}/context`)).toHaveLength(1);
-    expect(form.getByText(/Your save was refused because a newer description is saved/)).toBeTruthy();
+    expect(form.getByText(/Your save was refused because newer details are saved/)).toBeTruthy();
     // Reloading before the list caught up keeps the draft and its revision;
     // once revision 4 arrives, it is shown beside the draft.
-    const reload = form.getByRole("button", { name: "Reload the saved description" });
+    const reload = form.getByRole("button", { name: "Reload the saved details" });
     fireEvent.click(reload);
     expect(await form.findByText("Saved (revision 4)")).toBeTruthy();
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
     expect(save.disabled).toBe(true);
-    fireEvent.click(form.getByRole("button", { name: "Reload the saved description" }));
+    fireEvent.click(form.getByRole("button", { name: "Reload the saved details" }));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("isolated");
     expect(save.disabled).toBe(false);
   });
@@ -1970,15 +1994,15 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = json(409, { code: "context_revision_stale", requestId: "req-7" });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "isolated" } });
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
     // Another operator saved revision 1 after this draft began at revision 0.
     current = theirs;
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-7/);
-    const conflict = within(await form.findByRole("region", { name: "Someone else saved this host's description" }));
+    const conflict = within(await form.findByRole("region", { name: "Someone else saved this host's details" }));
     // Until the list catches up, the refusal is explained without values.
     expect(await conflict.findByText("Saved (revision 1)")).toBeTruthy();
     expect(JSON.parse(String(requests.find((r) => r.url.endsWith("/context"))?.init?.body))).toMatchObject({ revision: 1 });
@@ -1993,19 +2017,19 @@ group("fleet", () => {
       ["Years the data must stay secret", "7", "Not known"],
     ]);
     // Saving again is refused: nothing more is sent until a reload.
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(requests.filter((r) => r.url.endsWith("/context"))).toHaveLength(1);
 
     // Reloading replaces the draft with what is saved, at that revision.
     replies[`/v1/assets/${assetA}/context`] = ack(assetA);
-    fireEvent.click(conflict.getByRole("button", { name: "Reload the saved description" }));
-    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    fireEvent.click(conflict.getByRole("button", { name: "Reload the saved details" }));
+    expect(form.queryByRole("region", { name: "Someone else saved this host's details" })).toBeNull();
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
     expect((form.getByLabelText("Years the data must stay secret") as HTMLInputElement).value).toBe("7");
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("Saved.")).toBeTruthy();
     const puts = requests.filter((r) => r.url.endsWith("/context"));
     expect(puts).toHaveLength(2);
@@ -2026,17 +2050,17 @@ group("fleet", () => {
     replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(collectorC);
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
     // Another write on the panel reloads the list, which now holds revision 1.
     current = { ...asset, context: { ...asset.context, criticality: "moderate", revision: 1 } };
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
-    expect(await form.findByRole("region", { name: "Someone else saved this host's description" })).toBeTruthy();
+    expect(await form.findByRole("region", { name: "Someone else saved this host's details" })).toBeTruthy();
     // The draft is kept as typed, and cannot be sent over revision 1.
     expect((form.getByLabelText("Criticality") as HTMLSelectElement).value).toBe("high");
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.submit(save.closest("form")!);
     expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
@@ -2048,7 +2072,7 @@ group("fleet", () => {
     replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     const hint = (label: string) => {
       const id = form.getByLabelText(label).getAttribute("aria-describedby")!;
@@ -2071,18 +2095,180 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = json(403, { code: "csrf_failed", requestId: "req-4" });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/security check failed.*req-4/);
-    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    expect(form.queryByRole("region", { name: "Someone else saved this host's details" })).toBeNull();
     // The operator may try again: the draft still rests on revision 0.
     replies[`/v1/assets/${assetA}/context`] = ack(assetA, true);
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("No change: it was already so.")).toBeTruthy();
     const puts = requests.filter((r) => r.url.endsWith("/context")).map((r) => JSON.parse(String(r.init?.body)).revision);
     expect(puts).toEqual([1, 1]);
   });
+
+  // Each host's last scan comes from one read of the newest scans.
+  group("shows how each host's last scan went", () => {
+    const at = "2026-12-12T11:58:00Z";
+    const newest = {
+      id: "33333333-3333-4333-8333-333333333333",
+      assetId: assetA,
+      assetName: "web-1",
+      collectorId: collectorC,
+      mode: "full",
+      source: "host",
+      startedAt: at,
+      receivedAt: at,
+      finishedAt: at,
+      state: "sealed",
+      outcome: "partial",
+      projectedAt: at,
+      projection: "projected",
+      batches: 1,
+      observations: 3,
+      visited: 5,
+      eligible: 8,
+      coverage: [],
+      omissions: [],
+    };
+    const cell = async (scans: () => Reply) => {
+      replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+      replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+      replies["/v1/scans"] = scans;
+      window.location.hash = "#/fleet";
+      render(<App />);
+      await loadedTable();
+      await waitFor(() => expect(document.querySelector('td[data-label="Last scan"]')?.textContent).not.toBe(""));
+      return within(document.querySelector<HTMLElement>('td[data-label="Last scan"]')!);
+    };
+
+    it("by its newest scan", async () => {
+      const older = { ...newest, id: "44444444-4444-4444-8444-444444444444", outcome: "complete" };
+      const last = await cell(() => json(200, { items: [newest, older], nextCursor: null }));
+      expect(last.getByText("Partial")).toBeTruthy();
+      expect(last.queryByText("Complete")).toBeNull();
+    });
+    it("saying not scanned only when the list is whole", async () => {
+      expect((await cell(() => json(200, { items: [], nextCursor: null }))).getByText("Not scanned yet")).toBeTruthy();
+      cleanup();
+      const last = await cell(() => json(200, { items: [], nextCursor: "more" }));
+      expect(last.getByRole("link", { name: "Scans of web-1" }).getAttribute("href")).toBe(`#/scan?assetId=${assetA}`);
+      expect(last.queryByText("Not scanned yet")).toBeNull();
+    });
+    it("saying so when it cannot be read", async () => {
+      const last = await cell(() => json(503, { code: "unavailable", requestId: "r" }));
+      expect(last.getByText("Could not be read just now")).toBeTruthy();
+    });
+  });
+
+  it("does not claim a schedule for a repository, which the server never plans", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [{ ...asset, kind: "repository" }], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    const scanned = within(screen.getByRole("dialog")).getByRole("region", { name: "What is scanned" });
+    expect(scanned.textContent).toContain("When a scan report is uploaded for it.");
+    expect(scanned.textContent).not.toContain("last complete scan");
+    expect(within(scanned).queryByRole("button", { name: "Scan now" })).toBeNull();
+  });
+
+  it("shows findings by priority, and offers to set details only where nobody has", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    const known = {
+      ...asset,
+      id: "aaaaaaaa-0000-4000-8000-0000000000a8",
+      displayHandle: "db-1",
+      context: { ...asset.context, exposure: "internal", revision: 2 },
+    };
+    replies["/v1/assets"] = json(200, { items: [asset, known], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    await loadedTable();
+    const counts = screen.getByRole("list", { name: "Findings on web-1" });
+    expect(counts.textContent).toMatch(/2.*5/);
+    expect(screen.queryByRole("button", { name: "Set details of db-1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set details of web-1" }));
+    expect(within(screen.getByRole("dialog")).getByRole("region", { name: "Host details" })).toBeTruthy();
+  });
+
+  it("goes from adding a host to its first findings without leaving the flow", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    let enrolled = false;
+    let scans: unknown[] = [];
+    replies["/v1/scans"] = () => json(200, { items: scans, nextCursor: null });
+    window.location.hash = "#/fleet/add";
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Host name"), { target: { value: "web-9" } });
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // What the ranking will assume is said before anything is created.
+    expect(screen.getByText("Assumed: faces the internet, data secret 2 years")).toBeTruthy();
+    // Every mocked ID answers.
+    const e = "ffffffff-0000-4000-8000-000000000003";
+    const ids = Array.from({ length: 9 }, (_, i) => `dddddddd-0000-4000-8000-00000000000${i + 1}`);
+    for (const id of ids) {
+      replies[`/v1/assets/${id}`] = ack(id);
+      for (const s of ids) replies[`/v1/assets/${id}/scopes/${s}`] = ack(s);
+      replies[`/v1/assets/${id}/enrollments`] = json(201, { enrollmentId: e, authorization: "secret-auth-3", expiresAt: "2099-01-01T00:00:00Z" });
+      replies[`/v1/assets/${id}/enrollments/${e}`] = () =>
+        json(200, {
+          enrollmentId: e,
+          state: enrolled ? "enrolled" : "waiting",
+          expiresAt: "2099-01-01T00:00:00Z",
+          collectorId: enrolled ? collectorC : null,
+        });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Issue an enrollment" }));
+    await screen.findByText("secret-auth-3");
+    const step = () => screen.getByRole("listitem", { current: "step" }).textContent;
+    expect(step()).toBe("Install the collector");
+
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    enrolled = true;
+    await waitFor(() => expect(step()).toBe("See its findings"), { timeout: pollMs * 2 });
+    expect(document.activeElement?.textContent).toBe("See its findings");
+    expect(screen.queryByText("secret-auth-3")).toBeNull();
+    const first = await screen.findByRole("region", { name: "First scan" });
+    expect(await within(first).findByText(/first scan/)).toBeTruthy();
+    expect(within(first).queryByRole("link", { name: "Open the scan" })).toBeNull();
+
+    // Closing and following the host's scan is the same question again.
+    cleanup();
+    const at = "2026-12-12T11:58:00Z";
+    scans = [
+      {
+        id: "33333333-3333-4333-8333-333333333333",
+        assetId: assetA,
+        assetName: "web-9",
+        collectorId: collectorC,
+        mode: "full",
+        source: "host",
+        startedAt: at,
+        receivedAt: at,
+        finishedAt: at,
+        state: "sealed",
+        outcome: "complete",
+        projectedAt: at,
+        projection: "projected",
+        batches: 1,
+        observations: 3,
+        visited: 5,
+        eligible: 5,
+        coverage: [],
+        omissions: [],
+      },
+    ];
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    render(<FirstScan assetId={assetA} />);
+    expect(await screen.findByRole("link", { name: "RSA 1024-bit" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the scan" }).getAttribute("href")).toBe("#/scan/33333333-3333-4333-8333-333333333333");
+    expect(screen.getByRole("link", { name: "See all of this host's findings" }).getAttribute("href")).toBe(`#/findings?assetId=${assetA}`);
+    expect(requests.some((r) => r.url.startsWith("/v1/findings?") && r.url.includes(`assetId=${assetA}`))).toBe(true);
+  }, 15_000);
 
   it("explains a refused write", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
@@ -2091,8 +2277,8 @@ group("fleet", () => {
     replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/security check failed.*req-3/);
   });
@@ -2472,7 +2658,7 @@ group("enrollment", () => {
     expect(requests.some((r) => r.url.includes("secret-auth-9") || String(r.init?.body ?? "").includes("secret-auth-9"))).toBe(false);
     state = "enrolled";
     await tick(pollMs);
-    expect(screen.getByRole("status").textContent).toMatch(/^Collector cccccccc enrolled and is assigned to this host/);
+    expect(screen.getByRole("status").textContent).toMatch(/^The collector is enrolled and assigned to this host/);
     expect(screen.queryByText("secret-auth-9")).toBeNull();
     expect(screen.queryByLabelText("Install command")).toBeNull();
     expect(onEnrolled).toHaveBeenCalledTimes(1);
@@ -2567,8 +2753,10 @@ group("enrollment", () => {
   it("asks for settings the server does not have", async () => {
     replies["/v1/install"] = json(200, { server: "qr.example", ca: "", release: "" });
     await issue();
+    // Without a command there is nothing to copy, and the page says what is missing.
     expect(screen.queryByLabelText("Install command")).toBeNull();
-    expect((screen.getByRole("button", { name: "Copy command" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+    expect(screen.getByText("Fill in the server address and the collector release to see the command.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Collector release"), { target: { value: "v2.0.0" } });
     const c = screen.getByLabelText("Install command").textContent!;
     expect(c.startsWith("curl ")).toBe(true);
@@ -2733,14 +2921,17 @@ group("live views", () => {
     expect(within(table).getByText("Running")).toBeTruthy();
     expect(within(table).getByText("2 minutes ago")).toBeTruthy();
     expect(within(table).getByText("Partial")).toBeTruthy();
-    expect(within(table).getByText("Some files could not be read.").className).toBe("muted");
+    expect(within(table).getByText("Some files could not be read.").closest("tr")!.textContent).toContain("Partial");
     expect(within(table).getByRole("progressbar", { name: "Read 5 of 8" })).toBeTruthy();
     expect(within(table).getByRole("progressbar", { name: "2 batches and 140 items received so far" })).toBeTruthy();
     // A scan with nothing to read is done, not empty.
     const none = within(table).getByRole("progressbar", { name: "Read 0 of 0" }) as HTMLProgressElement;
     expect([none.value, none.max]).toEqual([1, 1]);
-    expect(within(table).getByRole("link", { name: "db-01" }).getAttribute("href")).toBe("#/scan?assetId=22222222-2222-4222-8222-222222222222");
-    expect(within(table).getByRole("link", { name: "Details of the scan of web-01" }).getAttribute("href")).toBe(`#/scan/${scanA}`);
+    fireEvent.click(within(table).getByRole("button", { name: "More for Scan of db-01" }));
+    expect(screen.getByRole("link", { name: "Only scans of db-01" }).getAttribute("href")).toBe(
+      "#/scan?assetId=22222222-2222-4222-8222-222222222222",
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     const first = reads("/v1/scans");
     expect(first).toHaveLength(1);
     expect(background(first[0]!)).toBe(false);
@@ -2761,6 +2952,10 @@ group("live views", () => {
     await tick(refreshMs);
     expect(within(screen.getByRole("table")).getByText("Updating findings")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // Opening a row shows that scan; its host is the row's name.
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "web-01" }));
+    expect(window.location.hash).toBe(`#/scan/${scanA}`);
+    window.location.hash = "#/scan";
     // One that finds the session over says so.
     replies["/v1/scans"] = json(401, { code: "unauthenticated", requestId: "req-10" });
     await tick(refreshMs);
@@ -2776,16 +2971,19 @@ group("live views", () => {
     const q = () => new URLSearchParams(reads("/v1/scans?").at(-1)!.url.split("?")[1]);
     expect(q().get("assetId")).toBe(host);
     expect(q().has("state")).toBe(false);
-    expect(screen.getByText("web-01", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove filter Host: web-01" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "View host findings" }).getAttribute("href")).toBe(`#/findings?assetId=${host}`);
-    expect(screen.getByRole("link", { name: "Show all hosts" }).getAttribute("href")).toBe("#/scan");
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "expired" } });
     expect(window.location.hash).toBe(`#/scan?assetId=${host}&state=expired`);
     // The browser announces the new address on its own schedule.
     await vi.waitFor(() => expect(q().get("state")).toBe("expired"));
     await tick(0);
     expect(screen.queryByRole("link", { name: "View host findings" })).toBeNull();
-    expect(screen.getByText("No scans match. Show all scans to see the rest.")).toBeTruthy();
+    expect(screen.getByText("No scans match")).toBeTruthy();
+    expect(screen.getByText("Show all scans to see the rest.")).toBeTruthy();
+    // Taking the host off shows every host's scans, still in that state.
+    fireEvent.click(screen.getByRole("button", { name: /^Remove filter Host:/ }));
+    expect(window.location.hash).toBe("#/scan?state=expired");
   });
 
   it("shows one scan, refreshing only while it can still change", async () => {
@@ -2939,10 +3137,7 @@ group("live views", () => {
     await tick(0);
     expectLabelledByColumn(screen.getByRole("table"));
     const [first, second] = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-    expect(within(first!).getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
-    expect(within(first!).getByText("in 2 hours")).toBeTruthy();
-    expect(within(first!).getByText("in 2 hours").parentElement!.textContent).toBe(" · assignment ends in 2 hours");
-    expect(within(first!).getByText("and more not shown")).toBeTruthy();
+    expect(within(first!).getByRole("rowheader").textContent).toBe("Collector on Web server 1, db-01 and more");
     expect(within(first!).getByText("Suspended")).toBeTruthy();
     expect(within(first!).getByText("Public keys, future-detector")).toBeTruthy();
     expect(
@@ -2950,14 +3145,22 @@ group("live views", () => {
         .getByRole("link", { name: /Latest scan/ })
         .getAttribute("href"),
     ).toBe(`#/scan/${scanA}`);
-    expect(within(second!).getByText("no host")).toBeTruthy();
+    expect(within(second!).getByText("Collector with no host")).toBeTruthy();
     expect(within(second!).getByText("none")).toBeTruthy();
-    const copy = within(first!).getByRole("button", { name: `Copy the ID ${id}` });
+    // The drawer names every host it scans, and keeps the ID in the technical details.
+    fireEvent.click(within(first!).getByRole("button", { name: /^Collector on/ }));
+    const drawer = within(screen.getByRole("dialog"));
+    expect(drawer.getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
+    expect(drawer.getByText("in 2 hours")).toBeTruthy();
+    expect(drawer.getByText("in 2 hours").parentElement!.textContent!.trim()).toBe("until in 2 hours");
+    expect(drawer.getByText("and more not shown")).toBeTruthy();
+    expect(drawer.getByTitle(id).closest("details")).toBeTruthy();
+    const copy = drawer.getByRole("button", { name: "Copy the collector ID" });
     await act(async () => fireEvent.click(copy));
     expect(clipboard).toEqual([id]);
     expect(copy.textContent).toBe("Copied");
     // Once copied, a screen reader hears that, not the instruction again.
-    expect(within(first!).getByRole("button", { name: "Copied" })).toBe(copy);
+    expect(drawer.getByRole("button", { name: "Copied" })).toBe(copy);
     expect(capabilityLabel("x509-certificate:1")).toBe("Certificates");
   });
 
@@ -3140,12 +3343,13 @@ group("feedback", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    const open = await screen.findByRole("button", { name: /Change status of/ });
+    const open = await screen.findByRole("button", { name: /^More for/ });
     open.focus();
     fireEvent.click(open);
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(document.activeElement?.textContent).toMatch(/^Change status of cccccccc/);
+    expect(document.activeElement?.textContent).toBe("Change status: Collector with no host");
     expect(document.body.className).toMatch(/locked/);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -3330,14 +3534,14 @@ group("collector health", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    const details = await screen.findByRole("button", { name: /Details of collector/ });
+    const details = await screen.findByRole("button", { name: "Collector on web-1" });
     expect(screen.getByRole("table").querySelector("[data-state]")?.textContent).toBe("Behind");
     expectLabelledByColumn(screen.getByRole("table"));
     details.focus();
     fireEvent.click(details);
     const dialog = screen.getByRole("dialog");
     // Focus lands on the heading, so a screen reader starts there.
-    expect(document.activeElement?.textContent).toMatch(/^Collector dddddddd/);
+    expect(document.activeElement?.textContent).toBe("Collector on web-1");
     expect(within(dialog).getByText("3 scans are waiting to send, the oldest from 2 days ago.")).toBeTruthy();
     expect(within(dialog).getByText("It resends them on every run.")).toBeTruthy();
     expect(within(dialog).getByText("the server could not be reached")).toBeTruthy();
@@ -3364,11 +3568,11 @@ group("collector health", () => {
         <App />
       </ToastProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: `Details of collector ${id}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Collector on web-1" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Refused")).toBeTruthy();
     expect(within(dialog).getByText("This collector is suspended, so the server refuses its scans.")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: `Reactivate collector ${id}` }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate: Collector on web-1" }));
     // Asking changes nothing yet; focus rests on Cancel.
     expect(requests.some((r) => r.init?.method === "PUT")).toBe(false);
     expect(document.activeElement?.textContent).toBe("Cancel");
@@ -3388,6 +3592,7 @@ group("collector health", () => {
         collector({ state: "refused", lastError: "rejected" }),
         collector({
           id: "dddddddd-0000-4000-8000-000000000002",
+          assets: [{ assetId: "11111111-1111-4111-8111-111111111111", name: "web-2", expiresAt: null }],
           state: "dropping",
           scansDropped: { dropped: 2, expired: 2, damaged: 0, refused: 0 },
         }),
@@ -3396,10 +3601,10 @@ group("collector health", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000001" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Collector on web-1" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Add a host" }).getAttribute("href")).toBe("#/fleet/add");
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000002" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collector on web-2" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("2 scans from this host were dropped, so its findings may be out of date.")).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: "Open the host's scans" }).getAttribute("href")).toBe(
@@ -3414,7 +3619,7 @@ group("collector health", () => {
       json(200, { items: url.includes("state=behind") ? [collector({ state: "behind", scansWaiting: 1 })] : [], nextCursor: null });
     window.location.hash = "#/collectors?state=attention";
     render(<App />);
-    expect(await screen.findByText("No collectors that need attention.")).toBeTruthy();
+    expect(await screen.findByText("No collectors that need attention")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Show all collectors" }).getAttribute("href")).toBe("#/collectors");
     expect(requests.some((r) => r.url.startsWith("/v1/collectors?") && r.url.includes("state=attention"))).toBe(true);
     const select = screen.getByLabelText("Show") as HTMLSelectElement;
@@ -3479,6 +3684,21 @@ group("collector health", () => {
     replies["/v1/collectors/summary"] = json(200, { byState: {}, attention: 0, total: 0 });
     render(<App />);
     expect(within(await screen.findByRole("region", { name: "Collector health" })).getByText("No collector is enrolled yet.")).toBeTruthy();
+  });
+
+  it("says in words when a scope is scanned", () => {
+    const every = (scanHours?: number, freshnessHours = 0, dailyUTC?: string) =>
+      scheduleText({ freshnessHours, ...(scanHours ? { scanHours } : {}), ...(dailyUTC ? { dailyUTC } : {}) });
+    expect([every(24, 30, "04:30"), every(1), every(6), every(168), every(0, 24), every(0, 2), every(0, 0)]).toEqual([
+      "Every day at 04:30 UTC",
+      "Every hour",
+      "Every 6 hours",
+      "Every week",
+      "12 hours after its last complete scan",
+      "1 hour after its last complete scan",
+      "Each time the collector checks in",
+    ]);
+    expect(freshnessText(0)).toBe("Results never count as out of date.");
   });
 
   it("counts current findings by headline rating on Home", async () => {
