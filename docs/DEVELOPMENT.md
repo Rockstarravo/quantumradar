@@ -146,21 +146,69 @@ Branch protection needs only **✅ All required checks**. A daily vulnerability 
 
 ## Releases
 
-A version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`. It publishes:
+The owner can rehearse with `vX.Y.Z-rc.N` or ship with `vX.Y.Z`. Both use `.github/workflows/release.yml`. The tagged commit must be on `main` with successful CI and CodeQL push runs. Configure the `release` environment to require the owner's approval before any build can sign or push. Candidates use the same checks, signatures and attestations as stable releases. GitHub marks them as pre-releases and excludes them from Latest. Stable notes include every commit since the preceding stable release, or the whole history for the first release.
 
-- `server`, `worker`, `collector` and `quantumradar` (the admin tool) for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`;
-- `SHA256SUMS`, which lists every file, and its Sigstore signature `SHA256SUMS.sigstore.json`;
-- `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages;
+### Rehearsal
+
+For a local check without publishing, run `make release-snapshot` and `make reproducible` on a clean committed checkout. The first command is an alias for `make build`. It puts unsigned assets in `dist/release/`. Snapshot versions can differ from the tagged binaries.
+
+For a **live rehearsal**, the owner chooses a fresh candidate number and confirms the environment protection and successful runs on the exact commit. These commands start a real publication.
+
+```sh
+git fetch origin main
+tag=v0.1.0-rc.1
+git tag -a "$tag" origin/main -m "Rehearse $tag"
+git push origin "refs/tags/$tag"
+```
+
+Review the SHA and approve the pending release deployment in Actions. Review any further deployment prompt at publication. Check the GitHub release is a pre-release, the previous Latest is unchanged and both image tags have amd64 and arm64 manifests. Download into a fresh directory.
+
+```sh
+gh release view "$tag" --json tagName,isPrerelease
+mkdir "$tag" && cd "$tag"
+gh release download "$tag" --repo Rockstarravo/quantumradar
+```
+
+The release publishes these assets.
+
+- `server`, `worker`, `collector` and `quantumradar` (the admin tool) for Linux amd64 and arm64, built by GoReleaser (`.goreleaser.yaml`), with `collector-install.sh`
+- `LICENSE` and `THIRD_PARTY_NOTICES.txt` alongside the plain binaries
+- `SHA256SUMS` covering the eight binaries, installer and both legal files, with its Sigstore signature `SHA256SUMS.sigstore.json`
+- `quantumradar-sbom.cdx.json`, a CycloneDX SBOM of the Go modules and the console's packages
 - the images `ghcr.io/rockstarravo/quantumradar-server` and `ghcr.io/rockstarravo/quantumradar-scanner`, for amd64 and arm64 under one tag, each signed with Sigstore.
 
-Every binary and image also has attested build provenance and an SBOM. Signing uses the workflow's short-lived GitHub identity, so there is no key to keep or leak. To check a download:
+### Verification and cleanup
+
+Every binary and image also has attested build provenance and an SBOM. Signing uses the workflow's short-lived GitHub identity, so there is no key to keep or leak. Set `tag` to the exact downloaded release as above. Verify the signature before checking the complete download.
 
 ```sh
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-sha256sum --check --ignore-missing SHA256SUMS
+sha256sum --check SHA256SUMS
 gh attestation verify collector-linux-amd64 --repo Rockstarravo/quantumradar
+for component in server scanner; do
+  image="ghcr.io/rockstarravo/quantumradar-$component:$tag"
+  docker buildx imagetools inspect "$image"
+  cosign verify "$image" \
+    --certificate-identity "https://github.com/Rockstarravo/quantumradar/.github/workflows/release.yml@refs/tags/$tag" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  gh attestation verify "oci://$image" --repo Rockstarravo/quantumradar
+done
 ```
 
-The binaries are reproducible. On the tagged commit, `make build` gives `server` and `worker` with the same SHA-256 as the release; `collector` and `quantumradar` embed their version, so for it run `.bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag, which reproduces every file in `SHA256SUMS`. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.
+Use `quantumradar setup -release "$tag"` with the usual setup arguments and `deploy/collector/install.sh --version "$tag"` with the usual enrollment arguments. The console install command accepts stable releases only. Candidate setup leaves `QR_COLLECTOR_RELEASE=` empty to keep that suggestion off. Remove the override when switching to a stable `QR_VERSION`.
+
+After the rehearsal, record the run and digests. From the download directory, return to the checkout and confirm the candidate name before deleting the GitHub pre-release and its remote and local tags.
+
+```sh
+cd ..
+if [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+  gh release delete "$tag" --cleanup-tag
+  git tag -d "$tag"
+fi
+```
+
+GitHub release deletion leaves GHCR images in place. In each package's version list, review the candidate and its `-amd64` and `-arm64` tags. Remove only candidate-exclusive versions. Keep any digest shared with a stable release. Use a new number for the next rehearsal.
+
+To reproduce all files listed in `SHA256SUMS`, build the tool with `make "$PWD/.bin/goreleaser"` and run `GORELEASER_CURRENT_TAG="$tag" .bin/goreleaser release --clean --skip=publish,sign` on a clean checkout of the tag. The collector and admin tool embed their version. `make reproducible` builds the current commit twice in different folders and compares. The images are not bit-for-bit reproducible, because they take Debian's security updates when they are built; their provenance records how each was made.

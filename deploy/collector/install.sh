@@ -29,7 +29,7 @@
 # --ask-authorization   ask for the authorization at the terminal instead,
 #                 without showing it, and only if this host still has to enroll
 # --binary/--sha256     a collector binary you downloaded, and its checksum
-# --version       download that release's collector for this machine and
+# --version       vX.Y.Z or vX.Y.Z-rc.N. Download its collector for this machine and
 #                 check it against the release's SHA256SUMS
 # --selector      handle=absolute-root, repeatable: what scopes may scan here
 #                 (default etc=/etc). The server only ever sees the handle.
@@ -62,7 +62,13 @@ while [ $# -gt 0 ]; do
     --ask-authorization) ask=1; shift ;;
     --binary) binary=${2:?}; shift 2 ;;
     --sha256) sum=${2:?}; shift 2 ;;
-    --version) version=${2:?}; shift 2 ;;
+    --version)
+      version=${2:?}
+      # A single argument must match in full, even if it contains newlines.
+      case "$version" in *[!v0-9.rc-]*) die "--version must look like v1.2.3 or v1.2.3-rc.1" ;; esac
+      printf '%s\n' "$version" | LC_ALL=C grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' ||
+        die "--version must look like v1.2.3 or v1.2.3-rc.1"
+      shift 2 ;;
     --enroll-url) enroll_url=${2:?}; shift 2 ;;
     --collector-url) collector_url=${2:?}; shift 2 ;;
     --selector) selectors="$selectors ${2:?}"; shift 2 ;;
@@ -168,7 +174,6 @@ trap 'exit 130' INT TERM HUP
 # The binary, checked before it is installed.
 if [ -n "$version" ]; then
   [ -z "$binary" ] || die "give --binary or --version, not both"
-  printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || die "--version must look like v1.2.3"
   case "$(uname -m)" in
     x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) die "no release build for $(uname -m)" ;;
   esac

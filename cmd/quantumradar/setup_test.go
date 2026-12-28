@@ -482,3 +482,27 @@ func TestSetupCollectorCA(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReleaseForms(t *testing.T) {
+	for _, v := range []string{"v0.1.0", "v0.1.0-rc.1", "v12.34.56-rc.78"} {
+		if !release.MatchString(v) {
+			t.Errorf("refused %q", v)
+		}
+	}
+	for _, v := range []string{"v0.1", "v0.1.0-beta", "v0.1.0-rc", "v0.1.0-rc.1x", "v0.1.0-rc.", "v0.1.0\n", "v0.1.0+test", "0.1.0"} {
+		if release.MatchString(v) {
+			t.Errorf("accepted %q", v)
+		}
+	}
+}
+
+func TestSetupCandidate(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errOut := runSetup(t, "", f.args("release", "v0.1.0-rc.1")...); code != 0 {
+		t.Fatalf("candidate setup: %d %s", code, errOut)
+	}
+	env, err := os.ReadFile(filepath.Join(f.dir, ".env"))
+	if err != nil || !strings.Contains(string(env), "\nQR_VERSION=v0.1.0-rc.1\n") || !strings.Contains(string(env), "\nQR_COLLECTOR_RELEASE=\n") {
+		t.Fatal("candidate must select the image without passing a candidate to the console")
+	}
+}

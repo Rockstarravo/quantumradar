@@ -52,7 +52,7 @@ provide all three of -issuer-chain, -issuer-key and -collector-root.
   -oidc-client-id ID          the console's client (default quantumradar-web)
   -oidc-client-secret-file F  a file holding that client's secret
   -oidc-audience AUD          the API's audience (default quantumradar-api)
-  -release vX.Y.Z             the release to run (default: this tool's)
+  -release vX.Y.Z             or vX.Y.Z-rc.N (default: this tool's release)
   -no-input                   never ask; fail on a missing value
 `
 
@@ -61,7 +61,7 @@ const setupTimeout = 5 * time.Second
 
 var (
 	hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
-	release  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	release  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`)
 	clientID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	// realmPath is Keycloak's issuer path.
 	realmPath = regexp.MustCompile(`^/realms/[A-Za-z0-9._-]{1,64}$`)
@@ -348,9 +348,9 @@ func setup(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer
 	}); err != nil {
 		return err
 	}
-	if in.release, err = a.value(*rel, "release", "Release to run (e.g. v1.2.3)", func(v string) (string, error) {
+	if in.release, err = a.value(*rel, "release", "Release to run (e.g. v1.2.3 or v1.2.3-rc.1)", func(v string) (string, error) {
 		if !release.MatchString(v) {
-			return "", errors.New("a release looks like v1.2.3")
+			return "", errors.New("a release looks like v1.2.3 or v1.2.3-rc.1")
 		}
 		return v, nil
 	}); err != nil {
@@ -620,6 +620,11 @@ func writeConfig(dir string, in setupInputs) error {
 	}
 	var b strings.Builder
 	b.WriteString("# Written by quantumradar setup. To upgrade, change QR_VERSION, then\n# docker compose pull && docker compose up -d\n")
+	// The console can only suggest stable collector downloads. Keep the
+	// candidate image, but leave the optional install suggestion unset.
+	if strings.Contains(in.release, "-rc.") {
+		b.WriteString("# Remove this override when switching to a stable release.\nQR_COLLECTOR_RELEASE=\n")
+	}
 	for _, kv := range env {
 		if !envValue.MatchString(kv[1]) {
 			return fmt.Errorf("refusing to write %s: unexpected characters", kv[0])

@@ -124,6 +124,10 @@ jobs:
         run: find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
       - name: Pull request title check, tested
         run: scripts/ci/pr-title-test.sh
+      - name: Release order, versions and pinned tool scan selection
+        run: |
+          scripts/ci/release-test.sh
+          scripts/ci/osv-tools-test.sh
       - name: hadolint
         run: scripts/ci/hadolint.sh
 

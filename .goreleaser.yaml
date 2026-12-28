@@ -53,6 +53,8 @@ checksum:
   name_template: SHA256SUMS
   algorithm: sha256
   extra_files:
+    - glob: LICENSE
+    - glob: THIRD_PARTY_NOTICES.txt
     - glob: deploy/collector/install.sh
       name_template: collector-install.sh
 

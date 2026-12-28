@@ -4,17 +4,39 @@
 # outside the allowlist. With --tools it scans the pinned tool modules
 # instead, for vulnerabilities only, since tools are not distributed: the Go
 # tool modules, Semgrep, the browser tests (e2e/) and Stylelint.
-# usage: scripts/ci/osv.sh [--tools] [BINDIR]
+# usage: scripts/ci/osv.sh [--tools | --tools-if-changed BASE HEAD] [BINDIR]
 set -eu
 mode=shipped
-if [ "${1:-}" = --tools ]; then mode=tools; shift; fi
+range=
+case "${1:-}" in
+  --tools) mode=tools; shift ;;
+  --tools-if-changed) mode=tools; range="${2:?base required}...${3:?head required}"; shift 3 ;;
+esac
 bin=${1:-.bin}
+if [ "$mode" = tools ]; then
+  # One list drives both the pull request diff and the scanner's -L flags.
+  set -- tools/go.mod tools/osv/go.mod tools/lint/go.mod tools/gitleaks/go.mod tools/goreleaser/go.mod \
+    tools/semgrep/requirements.txt e2e/package-lock.json tools/ui-lint/package-lock.json
+  if [ -n "$range" ]; then
+    if git diff --quiet "$range" -- scripts/ci/osv.sh "$@"; then
+      echo "No pinned tool inputs changed."
+      exit 0
+    else
+      status=$?
+      [ "$status" = 1 ] || exit "$status"
+    fi
+  fi
+  # Replace each original argument with its lockfile option.
+  for path do
+    shift
+    set -- "$@" -L "$path"
+  done
+fi
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 set +e
 if [ "$mode" = tools ]; then
-  "$bin/osv-scanner" scan source --no-call-analysis=go -L tools/go.mod -L tools/osv/go.mod -L tools/lint/go.mod -L tools/gitleaks/go.mod -L tools/goreleaser/go.mod \
-    -L tools/semgrep/requirements.txt -L e2e/package-lock.json -L tools/ui-lint/package-lock.json \
+  "$bin/osv-scanner" scan source --no-call-analysis=go "$@" \
     --format markdown --output-file "$out"
 else
   "$bin/osv-scanner" scan source --no-call-analysis=go -L go.mod -L web/package-lock.json \

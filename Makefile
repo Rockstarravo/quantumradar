@@ -8,7 +8,7 @@ BIN := $(CURDIR)/.bin
 GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint $(BIN)/gremlins
 LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 
-.PHONY: help tools notices lint web-lint test cover mutation fuzz security sbom build reproducible web ci e2e load-smoke clean
+.PHONY: help tools notices lint web-lint test cover mutation fuzz security sbom build release-snapshot reproducible web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
@@ -23,7 +23,7 @@ help:
 	@echo "               Semgrep with the project rules"
 	@echo "make sbom      CycloneDX SBOM into .bin/sbom.cdx.json (needs Docker, or TRIVY=path)"
 	@echo "make build     release binaries and SHA256SUMS for linux amd64 and arm64"
-	@echo "               into dist/ with GoReleaser (unsigned, nothing published), then checks"
+	@echo "               into dist/ with GoReleaser (alias: make release-snapshot), then checks"
 	@echo "               dist/release holds exactly what a release publishes"
 	@echo "make reproducible  builds the committed HEAD twice and compares every checksum"
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
@@ -65,6 +65,8 @@ lint: tools web-lint
 	$(BIN)/actionlint
 	scripts/ci/zizmor.sh $(BIN)
 	find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+	scripts/ci/release-test.sh
+	scripts/ci/osv-tools-test.sh
 	scripts/ci/hadolint.sh
 
 web-lint:
@@ -113,6 +115,8 @@ notices: $(BIN)/go-licenses
 sbom:
 	@mkdir -p $(BIN)
 	scripts/ci/sbom.sh $(BIN)/sbom.cdx.json
+
+release-snapshot: build
 
 build: $(BIN)/goreleaser
 	$(BIN)/goreleaser release --snapshot --clean --skip=publish,sign
