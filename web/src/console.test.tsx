@@ -2407,6 +2407,105 @@ group("home", () => {
     expect(screen.queryByRole("listitem", { current: "step" })).toBeNull();
   });
 
+  // serve answers the findings list as the server does: in priority order,
+  // by priority filter, a page at a time.
+  const order = ["high", "medium", "low", "unknown", "pending"];
+  const serve = (all: { priority: string; reason?: string; name: string }[]) => {
+    const rows = order
+      .flatMap((level) => all.filter((f) => f.priority === level))
+      .map(({ priority, reason, name }, i) => ({
+        priority,
+        row: finding(2, {
+          fingerprint: String(i).padStart(64, "0"),
+          state: "present",
+          identity: name,
+          assessment:
+            priority === "pending" ? null : { priority, classical: "acceptable", reasonCodes: [reason ?? "x"], assumed: false, assumedFacts: [] },
+          rankingPending: priority === "pending",
+        }),
+      }));
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = (url: string) => {
+      const q = new URL(url, "https://qr.example").searchParams;
+      const [from, limit, priority] = [Number(q.get("cursor") ?? 0), Number(q.get("limit")), q.get("priority")];
+      if (limit > 100) return json(400, { code: "invalid_limit", requestId: "r" });
+      const some = rows.filter((r) => !priority || r.priority === priority);
+      const next = from + limit;
+      return json(200, { items: some.slice(from, next).map((r) => r.row), nextCursor: next < some.length ? String(next) : null });
+    };
+  };
+  const safe = (n: number) => Array.from({ length: n }, (_, i) => ({ priority: "low", reason: "not_quantum_vulnerable", name: `SAFE-${i}` }));
+  const fixNextCard = async () => within(await screen.findByRole("region", { name: "Fix next" }));
+  const fixNextNames = async () => {
+    const rows = await (await fixNextCard()).findAllByRole("rowheader");
+    return rows.map((r) => within(r).getByRole("link").textContent);
+  };
+
+  it("leaves quantum-safe Low findings out of Fix next, and keeps the rest in order", async () => {
+    serve([...safe(3), { priority: "medium", name: "RSA" }, { priority: "high", name: "MD5" }, { priority: "medium", name: "ECDSA" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MD5", "RSA", "ECDSA"]);
+    expect((await fixNextCard()).queryByText(/were checked/)).toBeNull();
+  });
+
+  it("shows the first five findings to fix, reading no more than it needs", async () => {
+    serve([...safe(3), ...["A", "B", "C", "D", "E", "F"].map((name) => ({ priority: "high", name }))]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["A", "B", "C", "D", "E"]);
+    expect(requests.filter((r) => r.url.startsWith("/v1/findings?"))).toHaveLength(2);
+  });
+
+  it("still shows what is not known to be safe behind many safe findings", async () => {
+    serve([
+      ...safe(130),
+      { priority: "low", reason: "version_recorded_needs_verification", name: "TLSv1.3" },
+      { priority: "unknown", reason: "not_enough_to_rank", name: "MYSTERY" },
+      { priority: "pending", name: "NEW" },
+      { priority: "high", reason: "weak_today", name: "MD5" },
+    ]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MD5", "TLS 1.3", "MYSTERY", "NEW"]);
+  });
+
+  it("lists each finding once when only a few are safe", async () => {
+    serve([...safe(1), { priority: "unknown", name: "MYSTERY" }, { priority: "pending", name: "NEW" }, { priority: "medium", name: "RSA" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["RSA", "MYSTERY", "NEW"]);
+  });
+
+  it("says there is nothing to fix when every finding is quantum-safe", async () => {
+    serve(safe(130));
+    render(<App />);
+    const card = await fixNextCard();
+    expect(card.getByText("Nothing to fix: no current finding is weak today or open to a quantum computer")).toBeTruthy();
+    expect(card.queryByText(/found no cryptography/)).toBeNull();
+    expect(card.getByRole("link", { name: "Check that the scans covered everything" }).getAttribute("href")).toBe("#/coverage");
+  });
+
+  it("says the scans found nothing when there are no findings", async () => {
+    serve([]);
+    render(<App />);
+    expect((await fixNextCard()).getByText("Nothing to fix: the last scans found no cryptography to report")).toBeTruthy();
+  });
+
+  it("never says there is nothing to fix when it did not read every Low finding", async () => {
+    serve(safe(501));
+    render(<App />);
+    let card = await fixNextCard();
+    expect(card.queryByText(/Nothing to fix/)).toBeNull();
+    expect(card.getByText("None to fix among the findings checked")).toBeTruthy();
+    expect(card.getByText(/Only the first 500 Low findings were checked/)).toBeTruthy();
+    expect(card.getByRole("link", { name: "Open the Low findings" }).getAttribute("href")).toBe("#/findings?priority=low");
+    cleanup();
+    // With something to show, the list says the same under it.
+    serve([...safe(501), { priority: "unknown", name: "MYSTERY" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MYSTERY"]);
+    card = await fixNextCard();
+    expect(card.getByText(/Only the first 500 Low findings were checked/)).toBeTruthy();
+  });
+
   it("opens the Add a host wizard from its link", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/assets"] = json(200, none);

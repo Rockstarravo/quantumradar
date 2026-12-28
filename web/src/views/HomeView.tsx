@@ -22,7 +22,7 @@ import {
   rulesText,
   setupSteps,
 } from "../labels";
-import { pending, priorityLabel } from "../priority";
+import { pending, priorityLabel, quantumSafe } from "../priority";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
 import {
@@ -32,6 +32,7 @@ import {
   Checklist,
   Column,
   CountList,
+  EmptyState,
   Grid,
   PageHeader,
   PriorityBadge,
@@ -42,7 +43,7 @@ import {
   StateBadge,
   Text,
 } from "../ui";
-import { AttentionCount, RulesInUse, TopFindings } from "./shared";
+import { AttentionCount, NothingToFix, RulesInUse, TopFindings } from "./shared";
 
 // What Home reads. Assets and collectors are visible to operators only; for
 // other roles they are null and later steps fill the gaps.
@@ -52,12 +53,21 @@ export interface Progress {
   findings: Page<Finding>;
   assets: Page<Asset> | null;
   collectors: Page<Collector> | null;
-  // The current findings of the highest priority.
-  top?: Finding[];
+  // What to fix next.
+  top?: FixNext;
   // How many collectors there are in each state, for operators.
   summary?: CollectorSummary | null;
   // Current findings by priority and rating, for everyone.
   findingSummary?: FindingSummary | null;
+}
+
+// FixNext is the first current findings to fix, in priority order.
+export interface FixNext {
+  findings: Finding[];
+  // Findings were left out because they are quantum-safe.
+  safe: boolean;
+  // Low findings were left unread, so one to fix may be missing.
+  unread: boolean;
 }
 
 export interface Step {
@@ -95,19 +105,48 @@ export function steps(p: Progress): Step[] {
 
 const fixNext = 5;
 
+// How many Low findings Fix next reads to find those that are not safe: at
+// most lowPages pages of the longest list the server gives.
+const lowPage = 100;
+const lowPages = 5;
+
+// loadFixNext reads the first findings to fix, leaving out those that are
+// quantum-safe. The server puts Low before unknown and not ranked yet, so
+// those two are read on their own: safe findings never hide them.
+async function loadFixNext(): Promise<FixNext> {
+  const read = (priority: string, limit: number, cursor?: string) => api.findings({ sort: "priority", state: "current", priority }, cursor, limit);
+  const first = (await read("", fixNext)).items;
+  if (!first.some((f) => quantumSafe(f.assessment))) return { findings: first, safe: false, unread: false };
+  // A Low finding is among the first, so every High and Medium one is too.
+  const above = first.filter((f) => f.assessment && !["low", "unknown"].includes(f.assessment.priority));
+  // Each page is asked for with the cursor of the one before it.
+  const readLow = async (pagesLeft: number, before: Finding[] = [], cursor?: string): Promise<{ found: Finding[]; unread: boolean }> => {
+    const page = await read("low", lowPage, cursor);
+    const found = [...before, ...page.items.filter((f) => !quantumSafe(f.assessment))];
+    if (!page.nextCursor || above.length + found.length >= fixNext) return { found, unread: false };
+    return pagesLeft > 1 ? readLow(pagesLeft - 1, found, page.nextCursor) : { found, unread: true };
+  };
+  const [low, unknown, unranked] = await Promise.all([readLow(lowPages), read("unknown", fixNext), read(pending, fixNext)]);
+  return {
+    findings: [...above, ...low.found, ...unknown.items, ...unranked.items].slice(0, fixNext),
+    safe: true,
+    unread: low.unread,
+  };
+}
+
 async function loadProgress(role: Role): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
   const [coverage, findings, top, assets, collectors, summary, findingSummary] = await Promise.all([
     api.coverage(),
     api.findings({}, undefined, 1),
-    api.findings({ sort: "priority", state: "current" }, undefined, fixNext),
+    loadFixNext(),
     operator ? api.assets() : Promise.resolve(null),
     operator ? api.collectors() : Promise.resolve(null),
     // The counts are hints: without them the rest still shows.
     operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
     api.findingSummary().catch(() => null),
   ]);
-  return { coverage, findings, top: top.items, assets, collectors, summary, findingSummary };
+  return { coverage, findings, top, assets, collectors, summary, findingSummary };
 }
 
 export function HomeView({ role }: { role: Role }) {
@@ -166,7 +205,7 @@ function Dashboard({ progress: p, operator }: { progress: Progress; operator: bo
       <Grid>
         <Column span={counts ? 8 : 12}>
           <Card title={text.fixNext} action={<a href="#/findings?sort=priority">{text.allFindings}</a>}>
-            <TopFindings caption={text.fixNext} findings={p.top ?? []} />
+            {p.top && <FixNextList top={p.top} />}
           </Card>
         </Column>
         {counts && (
@@ -194,6 +233,30 @@ function Dashboard({ progress: p, operator }: { progress: Progress; operator: bo
         </Column>
       </Grid>
     </>
+  );
+}
+
+// FixNextList never says there is nothing to fix while Low findings are
+// unread.
+function FixNextList({ top }: { top: FixNext }) {
+  const checked = text.lowUnchecked(lowPage * lowPages);
+  const open = <a href="#/findings?priority=low">{text.openLow}</a>;
+  if (top.unread && top.findings.length === 0) {
+    return (
+      <EmptyState title={text.noneChecked} action={open}>
+        {checked}
+      </EmptyState>
+    );
+  }
+  return (
+    <Stack gap="3">
+      <TopFindings caption={text.fixNext} findings={top.findings} empty={<NothingToFix title={top.safe ? text.allSafe : text.nothingToFix} />} />
+      {top.unread && (
+        <Text tone="muted">
+          {checked} {open}
+        </Text>
+      )}
+    </Stack>
   );
 }
 

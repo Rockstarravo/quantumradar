@@ -41,6 +41,13 @@ export function priorityHelpFor(a: Assessment): string {
   return priorityHelp[a.priority] ?? a.priority;
 }
 
+// quantumSafe says whether a finding needs no fix: it is Low because it is
+// not quantum-vulnerable. A protocol version alone is Low too, but that is
+// no sign of safety; nor is a finding that is unknown or not ranked yet.
+export function quantumSafe(a: Assessment | null): boolean {
+  return a?.priority === "low" && a.reasonCodes.includes("not_quantum_vulnerable");
+}
+
 // The ranking policy's own reasons, one per assessment, listed first.
 const policyReasons = new Set([
   "weak_today",

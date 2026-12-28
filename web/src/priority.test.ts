@@ -12,6 +12,7 @@ import {
   longDate,
   priorityHelpFor,
   priorityLabel,
+  quantumSafe,
   purposeLabel,
   reachLabel,
   reasonText,
@@ -126,6 +127,16 @@ describe("priority words", () => {
     expect(priorityHelpFor(tls)).toBe(
       "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.",
     );
+  });
+
+  it("calls only a Low finding that is not quantum-vulnerable safe", () => {
+    const of = (priority: string, ...reasonCodes: string[]) => quantumSafe({ priority, reasonCodes } as unknown as Assessment);
+    expect(of("low", "not_quantum_vulnerable", "hash_no_transition")).toBe(true);
+    expect(of("low", "version_recorded_needs_verification")).toBe(false);
+    expect(of("low", "a_newer_reason")).toBe(false);
+    expect(of("unknown", "not_enough_to_rank")).toBe(false);
+    expect(of("high", "not_quantum_vulnerable")).toBe(false);
+    expect(quantumSafe(null)).toBe(false);
   });
 
   it("gives an algorithm one name, however a tool wrote it", () => {

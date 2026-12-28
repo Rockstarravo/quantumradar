@@ -78,9 +78,16 @@ const columns: TableColumn<Finding>[] = [
   { key: "why", header: findingsText.columns.why, cell: reason },
 ];
 
+// NothingToFix says so, and why, with a link to check that the scans saw
+// everything.
+export function NothingToFix({ title }: { title: string }) {
+  return <EmptyState icon="circle-check" title={title} action={<a href="#/coverage">{homeText.seeCoverage}</a>} />;
+}
+
 // TopFindings is a short list of findings, highest priority first, each
-// with the reason it is there and a link to it.
-export function TopFindings({ caption, findings }: { caption: string; findings: Finding[] }) {
+// with the reason it is there and a link to it. empty is what it says when
+// there are none; without it, that the scans found nothing.
+export function TopFindings({ caption, findings, empty }: { caption: string; findings: Finding[]; empty?: ReactNode }) {
   return (
     <Table
       caption={caption}
@@ -88,7 +95,7 @@ export function TopFindings({ caption, findings }: { caption: string; findings: 
       columns={columns}
       rows={findings}
       rowKey={(f) => `${f.assetId}/${f.scopeId}/${f.fingerprint}`}
-      empty={<EmptyState icon="circle-check" title={homeText.nothingToFix} action={<a href="#/coverage">{homeText.seeCoverage}</a>} />}
+      empty={empty ?? <NothingToFix title={homeText.nothingToFix} />}
     />
   );
 }

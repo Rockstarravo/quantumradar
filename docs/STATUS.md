@@ -2190,7 +2190,7 @@ The browser tests of the console redesign failed now and then: `GET /auth/sessio
 
 - **Server, no migration**: `GET /v1/findings` filters by headline `rating`; each asset in `GET /v1/assets` counts its current findings by priority; `GET /v1/findings/summary` counts the hosts with a finding rated broken, disallowed or deprecated, out of all hosts, and names the rules release in use. Roles and limits are those of the routes they extend. Tests in `internal/inventory/console_reads_test.go`, each seen failing without its change.
 - **Findings**: rating and priority filter together, each filter is a removable chip, and the address holds them. The drawer opens with the risk and what to do, then why this priority, why this rating, exposure and evidence, with IDs in the technical details.
-- **Home**: the setup steps until a first scan reports; then "Fix next" with the five highest-priority findings and why, counts by priority and rating, coverage, collector health and the rules in use.
+- **Home**: the setup steps until a first scan reports; then "Fix next" with the five highest-priority findings and why, leaving out those that are Low because they are not quantum-vulnerable (it reads at most 500 Low findings and says so when there are more), counts by priority and rating, coverage, collector health and the rules in use.
 - **Fleet, Collectors, Scans, Coverage and System health** use the same tables, badges and drawers. A partial or failed scan says why in words.
 - **Onboarding**: the Add a host wizard has a sixth step that waits for the first scan and shows what it found.
 - **Wording**: every term in [wording.md](design/wording.md) is replaced. Host details nobody set read "Assumed: faces the internet, data secret 2 years".

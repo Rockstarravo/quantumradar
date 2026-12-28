@@ -52,7 +52,7 @@ Rules:
 
 ## 5. Page layouts
 
-- Home: answers "what should I fix next?" Top: "Fix next", the five highest-priority findings, each with its one-line reason and a link. Beside it: findings by priority as a short stacked bar with counts, and findings by rating. Below: coverage (scanned, partial, failed), collector health, and the rules in use (version and the four sources). New install: one empty state with the three setup steps.
+- Home: answers "what should I fix next?" Top: "Fix next", the five highest-priority findings that are not already quantum-safe, each with its one-line reason and a link. Beside it: findings by priority as a short stacked bar with counts, and findings by rating. Below: coverage (scanned, partial, failed), collector health, and the rules in use (version and the four sources). New install: one empty state with the three setup steps.
 - Findings: the list comes first. One compact summary row (priority counts that also act as filters), one filter row (search plus dropdowns), active filters as removable chips that show names, then the table. Help text moves to tooltips and docs. Columns: Priority, Rating, Finding (algorithm and what it is), Host, State, Last seen.
 - Finding drawer: a summary at the top (rating, priority, the one reason, what to do). Then "Why this priority", "Why this rating" (one badge per source), Evidence, and Technical details (IDs and copy fields, collapsed by default).
 - Fleet: hosts with status, last scan result, findings by priority, and host details shown as "Assumed: faces the internet, data secret 2 years" (not "Not described"), with a Set details action. Scope internals and IDs move into the host's detail.
