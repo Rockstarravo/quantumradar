@@ -37,7 +37,7 @@ jobs:
           for dir in tools tools/lint tools/gitleaks; do
             (cd "$dir" && go mod tidy -diff)
           done
-          # OSV-Scanner's module needs a newer Go, downloaded on demand.
+          # OSV-Scanner's module is on the project's Go, like every module.
           (cd tools/osv && GOTOOLCHAIN=auto go mod tidy -diff)
       - name: go vet
         run: |
@@ -122,6 +122,8 @@ jobs:
         run: scripts/ci/zizmor.sh
       - name: shellcheck on the repository's scripts
         run: find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+      - name: Pull request title check, tested
+        run: scripts/ci/pr-title-test.sh
       - name: hadolint
         run: scripts/ci/hadolint.sh
 
@@ -139,9 +141,11 @@ jobs:
         with:
           persist-credentials: false
       # Read the title now, not from the event: re-running this job after a
-      # rename then checks the new title.
+      # rename then checks the new title. The author comes from the event,
+      # never from the title: only Dependabot's titles may pass 100 characters.
       - name: Conventional Commit title
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: scripts/ci/pr-title.sh "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: scripts/ci/pr-title.sh "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)" "$AUTHOR"

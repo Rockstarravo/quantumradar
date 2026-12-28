@@ -18,7 +18,7 @@
 
 ## Checklist
 
-- [ ] Decisions and blockers are recorded in `docs/STATUS.md`.
+- [ ] Owner decisions are in `docs/DECISIONS.md`; build notes and blockers are in `docs/STATUS.md`.
 - [ ] No secrets, tokens or private keys in the diff, the tests or the logs.
 - [ ] New dependencies pass the license allowlist and have no known vulnerability.
 - [ ] `make notices` was run if a shipped dependency, font, icon or base image changed.

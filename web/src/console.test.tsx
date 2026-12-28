@@ -1118,12 +1118,12 @@ group("console", () => {
   });
 
   it("groups the side menu, and opens the licences from the user menu", async () => {
-    replies["/auth/session"] = json(200, { subject: "an-1", role: "analyst" });
+    replies["/auth/session"] = json(200, { subject: "vw-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
     render(<App />);
     const nav = await screen.findByRole("navigation", { name: "Sections" });
     const groups = within(nav).getAllByRole("list");
-    // An analyst has no administration page, so that group is not there.
+    // A viewer has no administration page, so that group is not there.
     expect(
       groups.map((g) => [
         g.getAttribute("aria-label"),
@@ -1136,7 +1136,7 @@ group("console", () => {
       ["Risk", ["Findings"]],
       ["Inventory", ["Scans"]],
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "an-1 Analyst" }));
+    fireEvent.click(screen.getByRole("button", { name: "vw-1 Viewer" }));
     // The test's document does not follow links; the browser tests do.
     expect(screen.getByRole("link", { name: "Licences" }).getAttribute("href")).toBe("#/licences");
     act(() => {
@@ -1267,7 +1267,7 @@ group("fleet", () => {
   const ack = (id: string, replayed = false) => json(200, { resourceId: id, replayed });
 
   it("is offered to operators only", async () => {
-    replies["/auth/session"] = json(200, { subject: "an-1", role: "analyst" });
+    replies["/auth/session"] = json(200, { subject: "vw-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
     replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";

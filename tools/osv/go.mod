@@ -1,5 +1,5 @@
 // OSV-Scanner has its own module, so its large dependency tree stays apart
-// from the other tools and it can need a newer Go than the project pins.
+// from the other tools. It is on the same Go as the project.
 module github.com/Rockstarravo/quantumradar/tools/osv
 
 go 1.27.5

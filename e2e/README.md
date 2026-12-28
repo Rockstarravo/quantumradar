@@ -48,7 +48,7 @@ QR_E2E_CA=/tmp/qr-ca.pem QR_E2E_ADMIN_PASSWORD_FILE=/tmp/qr-admin QR_E2E_COLLECT
 | `QR_E2E_ADMIN_PASSWORD_FILE` | The admin's generated first password. Required.                                                          |
 | `QR_E2E_STATE`               | A private folder for the new password, the signed-in state and results. Default `test-results/.state`.   |
 | `QR_E2E_COLLECTOR`           | The collector binary for the collector-health and golden tests, from the server image. Required (Linux). |
-| `QR_E2E_SCANNER_IMAGE`       | The offline scanner image for the golden test. Required.                                                 |
+| `QR_E2E_SCANNER_IMAGE`       | The offline scanner image for the collector-health and golden tests. Required.                           |
 | `QR_E2E_SHOTS`               | Where that test saves a screenshot of each state. Default `QR_E2E_STATE/shots`.                          |
 | `QR_E2E_GALLERY`             | The built component gallery. Default `../web/dist-gallery`.                                              |
 | `QR_E2E_SCREENS`             | Where the screenshots of every page go. Default `QR_E2E_STATE/screens`.                                  |

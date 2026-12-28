@@ -12,10 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
-	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -293,61 +290,18 @@ func finish(output, diagnostics io.Writer, sp *agent.Spool, sum *spoolSummary, c
 	return code
 }
 
-// runManagedScan scans one authorized root for one assigned asset scope
-// and uploads the result. Process targets are not offered: a process ID
-// is not a stable identity across restarts, so its locator would change
-// and the server could not tell a restart from a removal.
-func runManagedScan(ctx context.Context, args []string, output, diagnostics io.Writer, parsers host.CryptoParsers) int {
-	const line = "collector managed-scan -state DIR -server https://HOST:9443 -ca FILE -asset UUID -scope UUID -revision N -root /absolute/dir [-exclude relative/path] [-spool-mib N]"
-	flags := flag.NewFlagSet("managed-scan", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	stateDir := flags.String("state", "", "")
-	server := flags.String("server", "", "")
-	caFile := flags.String("ca", "", "")
-	assetID := flags.String("asset", "", "")
-	scopeID := flags.String("scope", "", "")
-	revision := flags.Int64("revision", 0, "")
-	root := flags.String("root", "", "")
-	spoolMiB := flags.Int64("spool-mib", agent.DefaultSpoolLimit>>20, "")
-	excluded := make(map[string]struct{})
-	flags.Func("exclude", "", func(path string) error {
-		if !fs.ValidPath(path) || path == "." {
-			return errors.New("invalid exclusion")
-		}
-		excluded[path] = struct{}{}
-		return nil
-	})
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *stateDir == "" || *server == "" || *caFile == "" ||
-		!contracts.ValidUUID(*assetID) || !contracts.ValidUUID(*scopeID) || *revision < 1 ||
-		!filepath.IsAbs(*root) || filepath.Clean(*root) == "/" || *spoolMiB < 1 || *spoolMiB > maxSpoolMiB {
-		return usage(diagnostics, line)
-	}
-	t := target{asset: *assetID, scope: *scopeID, revision: *revision,
-		roots: []agent.Root{{Selector: agent.Selector{Root: *root, Exclude: slices.Collect(maps.Keys(excluded))}}}}
-	return deliverTarget(ctx, "managed-scan", uploadArgs{state: *stateDir, server: *server, ca: *caFile, spoolMiB: *spoolMiB}, t,
-		func(state *agent.State, sp *agent.Spool) (managedResult, error) {
-			return scanToSpool(ctx, state, sp, t, parsers)
-		},
-		output, diagnostics)
-}
-
 // uploadArgs are the connection arguments of a one-scan upload command.
 type uploadArgs struct {
-	state, server, ca string
-	spoolMiB          int64
+	server, ca string
+	spoolMiB   int64
 }
 
 // deliverTarget spools one scan of t, made by produce, and delivers it
-// after any older scans: it opens the state, renews the certificate when
-// due, drains the spool, refuses a scope whose earlier scan still waits or
-// a full spool, produces the scan, drains again and reports health.
-func deliverTarget(ctx context.Context, step string, a uploadArgs, t target,
+// after any older scans: it renews the certificate when due, drains the
+// spool, refuses a scope whose earlier scan still waits or a full spool,
+// produces the scan, drains again and reports health.
+func deliverTarget(ctx context.Context, step string, state *agent.State, a uploadArgs, t target,
 	produce func(*agent.State, *agent.Spool) (managedResult, error), output, diagnostics io.Writer) int {
-	state, err := agent.OpenState(a.state)
-	if err != nil {
-		fmt.Fprintln(diagnostics, step+": the state directory must exist with mode 0700 and belong to this user")
-		return exitUsage
-	}
 	roots, err := readCABundle(a.ca)
 	if err != nil {
 		fmt.Fprintln(diagnostics, step+": "+err.Error())
@@ -672,8 +626,10 @@ func runManaged(ctx context.Context, args []string, output, diagnostics io.Write
 		return failure(diagnostics, "renew", err)
 	}
 	var sum spoolSummary
-	// Deliver what earlier runs left before scanning anything new.
-	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil {
+	// Deliver what earlier runs left before scanning anything new. Once
+	// delivery has found the server unavailable, the run does not ask it
+	// for plans as well: it reports the outage once and keeps the backlog.
+	if code := drain(ctx, client, sp, &sum, diagnostics); code == exitRejected || ctx.Err() != nil || sum.deferred {
 		heartbeat(ctx, client, state, sp, &sum, diagnostics)
 		return finish(output, diagnostics, sp, &sum, code)
 	}

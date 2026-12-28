@@ -1,6 +1,6 @@
 # Contributing
 
-Every pull request runs the CI workflow, once. Pushes to `main` run it again after merging. Each check has a local command that does the same thing. `make ci` runs them all, except the container image builds and the arm64 runner.
+Every pull request runs the CI workflow, once. Pushes to `main` run it again after merging. Each check has a local command that does the same thing. `make ci` runs most of them. It leaves out what needs Docker, a browser, an arm64 runner or a pull request: the image builds and Trivy scans, the end-to-end stage, the arm64 tests, the collector's resource profile and the title check. It also leaves out the SBOM (`make sbom`).
 
 Tests that need PostgreSQL run when `QR_TEST_DATABASE_URL` names a PostgreSQL 16 server whose role may create databases; without it they skip. CI sets `QR_REQUIRE_DATABASE=1`, so a missing database fails there instead of skipping.
 
@@ -21,7 +21,7 @@ flowchart LR
   CRON[Every day] --> W[Daily vulnerability watch] --> ISSUE[Opens or updates one issue]
 ```
 
-The stages run in parallel. Stage numbers leave room for stages still to come (4, code quality; 7, nightly; 8, release; a version tag runs `release.yml`, described in the README under Releases). Branch protection needs only **✅ All required checks**, which passes when every stage passed. Renaming or adding a job therefore never blocks merging.
+The stages run in parallel. Stage numbers 4, 7 and 8 are not used. A version tag runs `release.yml`, described in [Development](docs/DEVELOPMENT.md#releases). Branch protection needs only **✅ All required checks**, which passes when every stage passed. Renaming or adding a job therefore never blocks merging.
 
 ## Checks
 
@@ -31,17 +31,21 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 | 1 · Lint · Console | `oxlint` (correctness, suspicious code, React hooks, accessibility, components instead of raw elements; see `web/.oxlintrc.json`), Stylelint (design tokens only; see `tools/ui-lint`), generated tokens and icons are current, and Prettier | Console bugs, inconsistent formatting, and pages that drift from the [design standard](docs/design/README.md) | `make web-lint` |
 | 1 · Lint · Secrets in history | `gitleaks` over the whole git history, with findings redacted in the log | A credential committed and then removed is still in git | `make lint` |
 | 1 · Lint · Workflows, scripts and Dockerfile | `actionlint` on every workflow (with shellcheck on each `run:` step), `zizmor` (workflow security: injection, permissions, pinning, credential persistence), `shellcheck` on `scripts/` and `deploy/`, `hadolint` on the Dockerfile | Broken or unsafe workflow, shell and image code | `make lint` |
-| 1 · Lint · Pull request title | The title follows Conventional Commits, `type(scope): summary`, at most 100 characters; read from the pull request when the job runs, so a re-run checks a renamed title | The title becomes the merge commit's description | `scripts/ci/pr-title.sh "feat(console): …"` |
+| 1 · Lint · Pull request title | The title follows Conventional Commits, `type(scope): summary`, at most 100 characters (Dependabot's own titles may be longer); read from the pull request when the job runs, so a re-run checks a renamed title | The title becomes the merge commit's description | `scripts/ci/pr-title.sh "feat(console): …"` |
 | 2 · Test · Go (amd64), (arm64) | The whole Go test suite with the race detector, shuffled, three times, against PostgreSQL 16 and JDK 21, on native runners | Correctness on both supported architectures; the collector's seccomp sandbox differs per architecture | `make test` |
-| 2 · Test · Coverage floor | Statement coverage across all packages against `.github/coverage-floor` | Coverage may only rise; raise the floor when it does | `make cover` |
+| 2 · Test · Coverage floor | Statement coverage of shipped Go code: in total at least `.github/coverage-floor`, each package at least 85%, `internal/knowledge` and `internal/assessment` at least 95%, and changed lines at least 90% (`scripts/ci/coverage-gate.sh`) | Coverage may only rise; raise the floor when it does | `make cover` |
 | 2 · Test · Collector resource profile (arm64) | Scans a benchmark tree under a 2-CPU, 4 GiB cgroup | The collector's resource budget on a small host | see `testdata/host/resource_benchmark.py` |
-| 2 · Test · Console | `npm ci --ignore-scripts`, typecheck, Vitest, production build, and a check that the build has no inline script, style or `data:` URL | The console must run under its content security policy | `make web` |
+| 2 · Test · Fuzz | Every fuzz target for 20 seconds | Malformed input is refused, never a crash | `make fuzz` |
+| 2 · Test · Console | `npm ci --ignore-scripts`, typecheck, Vitest with at least 90% coverage of statements, branches, functions and lines, production build, and a check that the build has no inline script, style or `data:` URL | The console must run under its content security policy | `make web` |
 | 3 · Security · Go vulnerabilities | `govulncheck`: vulnerabilities this code can reach | Reachable vulnerabilities are fixed first | `make security` |
 | 3 · Security · Dependency vulnerabilities and licenses | OSV-Scanner over `go.mod` and `web/package-lock.json`, failing on any known vulnerability and on a license outside MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC; `go-licenses` checks the same allowlist; `THIRD_PARTY_NOTICES.txt` must be current (`make notices`) | Shipped dependencies stay patched and license-compatible with MIT | `make security` |
 | 3 · Security · Secrets and configuration | Trivy over the repository: misconfigurations in Dockerfiles and Compose files, committed secrets | No credentials in git; safe container settings | `docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 fs --scanners misconfig,secret /src` |
+| 3 · Security · Semgrep (project rules) | The project's own rules in `tools/semgrep/rules`, tested on their examples first, then run over the repository | Catches project-specific mistakes the general linters miss | `make security` |
+| 3 · Security · Software bill of materials | Builds the CycloneDX SBOM of the Go modules and the console's packages | The release's SBOM keeps working | `make sbom` |
 | 5 · Build · Binaries (linux amd64 and arm64, reproducible) | GoReleaser builds `server`, `worker` and `collector` exactly as a release does (unsigned); a check that the files are exactly what a release publishes, all in `SHA256SUMS` and all static executables for the right machine; a second build in another folder with its own Go cache must match byte for byte | Every commit can be released, and anyone can rebuild a release and get the same bytes | `make build reproducible` |
 | 5 · Build · Scanner image | Builds the scanner image from digest-pinned bases, runs the Compose acceptance fixture, checks nothing from the tests or tools (`e2e/`, `tools/`, `node_modules`, Playwright, axe, Semgrep, sources) is inside, Trivy-scans the image (fails on a fixable HIGH or CRITICAL) | The offline scanner works, ships nothing it should not, and has no fixable serious vulnerability | `docker compose --profile source build scanner && scripts/ci/image-contents.sh quantumradar-scanner:local` |
-| 6 · End to end · Quickstart | `docker compose up` from a clean checkout; signs in as the first administrator through Keycloak, verifying TLS, and reads the demo findings; checks a second start changes nothing; installs the collector on the runner with `deploy/collector/install.sh` under systemd and checks its first scan arrives, then its check, upgrade and uninstall; checks nothing from the tests or tools is in the server image and Trivy-scans it | The one-command setup, sign-in and collector install keep working | `docker compose up -d && docker compose logs -f seed` |
+| 6 · End to end · Quickstart | `docker compose up` from a clean checkout; signs in as the first administrator through Keycloak, verifying TLS; adds the preflight test host and reads its findings; runs the browser tests in `e2e/`, with axe and a check for CSP violations; checks a second start changes nothing; installs the collector on the runner with `deploy/collector/install.sh` under systemd and checks its first scan arrives, then its check, upgrade and uninstall; checks nothing from the tests or tools is in the server image and Trivy-scans it | The one-command setup, sign-in and collector install keep working | `docker compose --profile preflight-check up -d && docker compose logs welcome`, then the browser tests as in `e2e/README.md` |
+| 6 · End to end · Load smoke | One minute of load from 10 collectors | Ingest and projection keep up | `make load-smoke` |
 | ✅ All required checks | Passes when every job above passed | The single required check for branch protection | — |
 
 **Daily vulnerability watch** runs stage 3 and the image scans on `main` every day, plus OSV-Scanner over the pinned tools. Advisories are published without any code change, so this watch never turns `main` red. A failure opens an issue labelled `vulnerability-watch`, or comments on the open one. A clean run closes it.
@@ -51,11 +55,11 @@ The stages run in parallel. Stage numbers leave room for stages still to come (4
 - **OpenSSF Scorecard** (`scorecard.yml`) rates the repository's supply-chain practices weekly, on `main` and when branch protection changes. It feeds the README badge and code scanning.
 - **PR summary** (`pr-summary.yml`) posts one comment on each pull request after CI, and updates it after each later run. It lists every check with its result and time, plus the coverage. It runs from the default branch and treats the pull request's results as data, so it also works for forks.
 - **Dependabot** (`.github/dependabot.yml`) opens one grouped pull request a week per ecosystem: Go modules (the root and each tool module), npm (the console, the browser tests and Stylelint), pip (Semgrep and zizmor), actions, and Docker and Compose images. Each update waits until its release is a week old; security updates come at once. Titles look like `build(deps): ...`.
-- **Release** (`release.yml`) runs on a version tag; the README's Releases section says what it publishes and how to verify it.
+- **Release** (`release.yml`) runs on a version tag; [Development](docs/DEVELOPMENT.md#releases) says what it publishes and how to verify it.
 
 ## Tools
 
-Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Three have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner, which may need a newer Go than the project), `tools/lint` (golangci-lint) and `tools/gitleaks`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.
+Go tools are pinned in `tools/go.mod`, checksummed in its `go.sum`, and built into `.bin/` by `make tools`. Four have modules of their own, so their dependencies never move the others': `tools/osv` (OSV-Scanner), `tools/lint` (golangci-lint), `tools/gitleaks` and `tools/goreleaser`. To update a Go tool, run `go get -tool <module>@<version>` in its directory and commit `go.mod` and `go.sum`.
 
 Other tools are pinned the same way:
 

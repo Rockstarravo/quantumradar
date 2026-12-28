@@ -150,9 +150,8 @@ func TestARunReportsExpiredScansOnce(t *testing.T) {
 	// Saved eight days ago, and never delivered.
 	old := spooledScan(t, sp, 2)
 	age(t, dir, old, 8*24*time.Hour)
-	root := t.TempDir()
-	code, _, diag := runCmd("managed-scan", "-state", dir, "-server", e.scanURL, "-ca", e.caFile,
-		"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root)
+	policy := writePolicy(t, map[string]string{"root": t.TempDir()})
+	code, _, diag := runCmd("managed-run", "-state", dir, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
 	if code != exitPartial || !strings.Contains(diag, "Discarded spooled scan "+old+": expired") {
 		t.Fatalf("run: %d %q", code, diag)
 	}
@@ -161,8 +160,7 @@ func TestARunReportsExpiredScansOnce(t *testing.T) {
 		t.Fatalf("after the run: %+v", c)
 	}
 	// The next run has nothing new to report: the count stays at one.
-	if code, _, diag := runCmd("managed-scan", "-state", dir, "-server", e.scanURL, "-ca", e.caFile,
-		"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root); code != exitOK {
+	if code, _, diag := runCmd("managed-run", "-state", dir, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy); code != exitOK {
 		t.Fatalf("second run: %d %q", code, diag)
 	}
 	if c := e.collector(t, id); c.ScansDropped.Dropped != 1 || c.LastScanID == nil {

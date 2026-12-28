@@ -35,6 +35,8 @@ import (
 const (
 	managedAsset = "11111111-1111-4111-8111-111111111111"
 	managedScope = "22222222-2222-4222-8222-222222222222"
+	// otherScope is a second scope of the managed asset.
+	otherScope = "33333333-3333-4333-8333-333333333333"
 )
 
 var localAdmin = inventory.Principal{Kind: "local_admin", ID: "test"}
@@ -120,10 +122,10 @@ func TestManagedCommandsRefuseBadArgumentsWithoutEchoingThem(t *testing.T) {
 	for _, args := range [][]string{
 		{"enroll"},
 		{"enroll", "-state", "/synthetic-secret", "-server", "https://h", "-ca", "/x"},
-		{"managed-scan", "-state", "/s", "-server", "https://h", "-ca", "/x", "-asset", "synthetic-secret", "-scope", managedScope, "-revision", "1", "-root", "/tmp/r"},
-		{"managed-scan", "-state", "/s", "-server", "https://h", "-ca", "/x", "-asset", managedAsset, "-scope", managedScope, "-revision", "0", "-root", "/tmp/r"},
-		{"managed-scan", "-state", "/s", "-server", "https://h", "-ca", "/x", "-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", "/"},
-		{"managed-scan", "-state", "/s", "-server", "https://h", "-ca", "/x", "-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", "/tmp/r", "-pid", "1"},
+		{"managed-run", "-state", "/synthetic-secret", "-server", "https://h", "-ca", "/x"},
+		{"managed-run", "-state", "/s", "-server", "https://h", "-ca", "/x", "-policy", "/p", "synthetic-secret"},
+		{"managed-run", "-state", "/s", "-server", "https://h", "-ca", "/x", "-policy", "/synthetic-secret", "-spool-mib", "0"},
+		{"managed-run", "-state", "/s", "-server", "https://h", "-ca", "/x", "-policy", "/p", "-pid", "1"},
 	} {
 		code, out, diag := runCmd(args...)
 		if code != exitUsage || out != "" || !strings.HasPrefix(diag, "Usage: ") || strings.Contains(diag, "synthetic") {
@@ -144,8 +146,9 @@ func TestEnrollRequiresAPrivateAuthorizationFile(t *testing.T) {
 	}
 }
 
-func TestManagedScanEndToEnd(t *testing.T) {
+func TestManagedRunEndToEnd(t *testing.T) {
 	e := newManagedEnv(t)
+	ctx := context.Background()
 	state := stateDir(t)
 	auth := e.authorizationFile(t, 0o600)
 	code, out, diag := runCmd("enroll", "-state", state, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", auth)
@@ -170,47 +173,68 @@ func TestManagedScanEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "sshd_config"), []byte("Ciphers aes256-gcm@openssh.com\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	scan := func(extra ...string) (int, managedResult, string) {
-		args := append([]string{"managed-scan", "-state", state, "-server", e.scanURL, "-ca", e.caFile,
-			"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root}, extra...)
-		code, out, diag := runCmd(args...)
-		var r managedResult
-		if out != "" {
-			lines := strings.Split(strings.TrimSpace(out), "\n")
-			if len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &r) != nil {
-				t.Fatalf("output %q", out)
-			}
-			checkSummary(t, lines[1], []runResult{{ScanID: r.ScanID, Pending: r.Pending}})
-		}
-		if strings.Contains(out+diag, "synthetic") {
-			t.Fatalf("path leaked: %q %q", out, diag)
-		}
-		return code, r, diag
+	policy := writePolicy(t, map[string]string{"root": root})
+	run := func(policy string) (int, []runResult, string) {
+		return runLines(t, "managed-run", "-state", state, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
 	}
-	code, first, diag := scan()
-	if code != exitOK || first.Outcome != "complete" || first.Observations != 2 {
-		t.Fatalf("first scan: %d %+v %q", code, first, diag)
+	code, results, diag := run(policy)
+	if code != exitOK || len(results) != 1 || results[0].Outcome != "complete" || results[0].Observations != 2 || results[0].Pending {
+		t.Fatalf("first run: %d %+v %q", code, results, diag)
 	}
-	st, err := e.store.GetScan(context.Background(), first.ScanID)
+	st, err := e.store.GetScan(ctx, results[0].ScanID)
 	if err != nil || st.State != "sealed" || *st.Outcome != "complete" {
 		t.Fatalf("stored scan %+v %v", st, err)
 	}
-	// An exclusion is reported honestly: the scan is partial.
-	if code, r, _ := scan("-exclude", "sshd_config"); code != exitPartial || r.Outcome != "partial" || r.Observations != 1 {
-		t.Fatalf("excluded scan: %d %+v", code, r)
-	}
-
-	if err := e.store.SetCollectorStatus(context.Background(), localAdmin, enrolled.CollectorID, "revoked"); err != nil {
+	// An exclusion is reported honestly: the scan is partial. A new
+	// revision makes the plan due again.
+	putRevision(t, e, 2)
+	excluding := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(excluding, []byte(fmt.Sprintf(`{"selectors":{"root":{"root":%q,"exclude":["sshd_config"]}}}`, root)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The scan is kept for delivery should the collector be re-authorized,
-	// and nothing more is sent once the server has refused it.
-	if code, r, diag := scan(); code != exitRejected || !r.Pending || strings.Count(diag, "rejected") != 1 {
-		t.Fatalf("revoked collector: %d %+v %q", code, r, diag)
+	if code, results, _ := run(excluding); code != exitPartial || len(results) != 1 || results[0].Outcome != "partial" || results[0].Observations != 1 {
+		t.Fatalf("excluded scan: %d %+v", code, results)
+	}
+
+	// Once the server has refused the collector, nothing more is sent. A
+	// scan refused mid-run is kept for delivery should the collector be
+	// re-authorized: TestManagedRunStopsAtTheFirstRejection.
+	if err := e.store.SetCollectorStatus(ctx, localAdmin, enrolled.CollectorID, "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	putRevision(t, e, 3)
+	if code, results, diag := run(policy); code != exitRejected || len(results) != 0 || strings.Count(diag, "rejected") != 1 {
+		t.Fatalf("revoked collector: %d %+v %q", code, results, diag)
 	}
 }
 
-func TestManagedScanRefusesAnUntrustedServer(t *testing.T) {
+// putRevision stores a revision of the managed scope with every file
+// detector, so that its plan is due.
+func putRevision(t *testing.T, e *managedEnv, revision int64) {
+	t.Helper()
+	putScope(t, e, managedScope, revision)
+}
+
+// putScope stores a revision of a scope of the managed asset with every
+// file detector, so that its plan is due.
+func putScope(t *testing.T, e *managedEnv, scope string, revision int64) {
+	t.Helper()
+	if err := e.store.PutScope(context.Background(), localAdmin, managedAsset, scope, inventory.ScopeInput{Revision: revision,
+		SelectorHandles: []string{"root"}, Detectors: fileDetectorNames(), FreshnessHours: 24, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fileDetectorNames are the file detectors without their versions.
+func fileDetectorNames() []string {
+	names := make([]string, len(host.FileDetectors))
+	for i, d := range host.FileDetectors {
+		names[i], _, _ = strings.Cut(d, "@")
+	}
+	return names
+}
+
+func TestEnrollRefusesAnUntrustedServer(t *testing.T) {
 	e := newManagedEnv(t)
 	other := identitytest.New(t)
 	wrongCA := filepath.Join(t.TempDir(), "ca.pem")
@@ -600,7 +624,53 @@ func TestManagedRunStopsAtTheFirstRejection(t *testing.T) {
 	}
 }
 
-func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
+// downURL is a server address nothing listens on.
+func downURL(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := "https://" + l.Addr().String()
+	l.Close()
+	return down
+}
+
+// runPlansAt runs one plan of the managed scope as managed-run does once it
+// has the server's plans, against server, and finishes as managed-run
+// does. It is how a scan comes to be made while the server is down: the
+// plans were fetched, then the server went away.
+func runPlansAt(t *testing.T, e *managedEnv, dir, server, root string, revision, spoolMiB int64) (int, []string, string) {
+	t.Helper()
+	state, err := agent.OpenState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := readCABundle(e.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := agent.NewClient(state, server, roots, collectorVersion, retryPolicy, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(state, spoolMiB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := agent.ParsePolicy([]byte(fmt.Sprintf(`{"selectors":{"root":{"root":%q,"exclude":[]}}}`, root)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := contracts.Plan{PlanID: inventory.PlanID(managedAsset, managedScope, revision), AssetID: managedAsset, ScopeID: managedScope,
+		Revision: revision, Mode: "full", SelectorHandles: []string{"root"}, Detectors: fileDetectorNames(), NotBefore: "2026-01-01T00:00:00Z"}
+	var out, diag bytes.Buffer
+	var sum spoolSummary
+	code := finish(&out, &diag, sp, &sum, runPlans(context.Background(), client, state, sp, &sum, policy, []contracts.Plan{plan}, &out, &diag, host.CryptoParsers{}))
+	return code, strings.Split(strings.TrimSpace(out.String()), "\n"), diag.String()
+}
+
+func TestManagedRunSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
 	saved := retryPolicy
 	retryPolicy = agent.Retry{Attempts: 1}
 	t.Cleanup(func() { retryPolicy = saved })
@@ -613,25 +683,20 @@ func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A port nothing listens on: the server is down.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	down := "https://" + l.Addr().String()
-	l.Close()
-	scan := func(server string) (int, []string, string) {
-		code, out, diag := runCmd("managed-scan", "-state", state, "-server", server, "-ca", e.caFile,
-			"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root)
+	down := downURL(t)
+	policy := writePolicy(t, map[string]string{"root": root})
+	run := func(server string) (int, []string, string) {
+		code, out, diag := runCmd("managed-run", "-state", state, "-server", server, "-ca", e.caFile, "-policy", policy)
 		return code, strings.Split(strings.TrimSpace(out), "\n"), diag
 	}
 
-	code, lines, diag := scan(down)
-	var offline managedResult
-	if code != exitPartial || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &offline) != nil || !offline.Pending {
+	// The plans were fetched; the server is down when the scan is ready.
+	code, lines, diag := runPlansAt(t, e, state, down, root, 1, 256)
+	var offline runResult
+	if code != exitPartial || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &offline) != nil || !offline.Pending || offline.ScanID == "" {
 		t.Fatalf("scan while the server is down: %d %q %q", code, lines, diag)
 	}
-	sum := checkSummary(t, lines[1], []runResult{{ScanID: offline.ScanID, Pending: true}})
+	sum := checkSummary(t, lines[1], []runResult{offline})
 	if sum.Spool.Pending != 1 || sum.Spool.Bytes == 0 || len(sum.Spool.Delivered) != 0 {
 		t.Fatalf("summary while down %+v", sum)
 	}
@@ -641,19 +706,26 @@ func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
 	if strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
 		t.Fatalf("server tried more than once while down: %q", diag)
 	}
-	// The same scope is not scanned again while its scan waits.
-	if code, lines, diag := scan(down); code != exitPartial || len(lines) != 1 || !strings.Contains(diag, "spooled") ||
+	// A run while the server is still down scans nothing, keeps the waiting
+	// scan and reports the outage once. (A plan whose scan waits is not
+	// scanned again: TestManagedRunDoesNotRescanAScopeWhoseScanIsSpooled.)
+	if code, lines, diag := run(down); code != exitPartial || len(lines) != 1 ||
 		strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
-		t.Fatalf("rescan while a scan waits: %d %q %q", code, lines, diag)
+		t.Fatalf("run while a scan waits and the server is down: %d %q %q", code, lines, diag)
+	} else if sum := checkSummary(t, lines[0], nil); sum.Spool.Pending != 1 {
+		t.Fatalf("summary of the second run while down %+v", sum)
 	}
 
 	// The server is back: the waiting scan goes first, then the new one.
-	code, lines, diag = scan(e.scanURL)
-	var online managedResult
-	if code != exitOK || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &online) != nil || online.Pending {
-		t.Fatalf("scan after recovery: %d %q %q", code, lines, diag)
+	// The new scan is of a second scope: its scan delivered, the first
+	// scope is fresh and is not scanned again.
+	putScope(t, e, otherScope, 1)
+	code, lines, diag = run(e.scanURL)
+	online := scannedIn(t, lines, 3)
+	if code != exitOK || online.Pending {
+		t.Fatalf("run after recovery: %d %q %q", code, lines, diag)
 	}
-	sum = checkSummary(t, lines[1], []runResult{{ScanID: online.ScanID}})
+	sum = checkSummary(t, lines[2], []runResult{online})
 	if !slices.Equal(sum.Spool.Delivered, []string{offline.ScanID, online.ScanID}) || sum.Spool.Pending != 0 || sum.Spool.Bytes != 0 {
 		t.Fatalf("summary after recovery %+v", sum)
 	}
@@ -683,14 +755,37 @@ func TestManagedScanSpoolsThroughAnOutageAndDeliversInOrder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, "spool", damaged, "000000.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, lines, diag = scan(e.scanURL)
-	if code != exitPartial || len(lines) != 2 || !strings.Contains(diag, "Discarded spooled scan "+damaged+": damaged") {
+	putScope(t, e, otherScope, 2)
+	code, lines, diag = run(e.scanURL)
+	if code != exitPartial || len(lines) != 3 || !strings.Contains(diag, "Discarded spooled scan "+damaged+": damaged") {
 		t.Fatalf("run with a damaged spooled scan: %d %q %q", code, lines, diag)
 	}
-	sum = checkSummary(t, lines[1], nil)
+	scannedIn(t, lines, 3)
+	sum = checkSummary(t, lines[2], nil)
 	if !slices.Equal(sum.Spool.Discarded, []agent.Discard{{ScanID: damaged, Reason: "damaged"}}) || len(sum.Spool.Delivered) != 1 {
 		t.Fatalf("summary %+v", sum)
 	}
+}
+
+// scannedIn checks that a run wrote want lines, a summary last, and that
+// exactly one plan was scanned; it returns that plan's result.
+func scannedIn(t *testing.T, lines []string, want int) runResult {
+	t.Helper()
+	if len(lines) != want {
+		t.Fatalf("%d lines, want %d: %q", len(lines), want, lines)
+	}
+	var scanned []runResult
+	for _, r := range results0(t, lines[:want-1]) {
+		if r.ScanID != "" {
+			scanned = append(scanned, r)
+		} else if r.Skipped != agent.SkipNotDue {
+			t.Fatalf("plan skipped for %q: %q", r.Skipped, lines)
+		}
+	}
+	if len(scanned) != 1 {
+		t.Fatalf("scanned %d plans: %q", len(scanned), lines)
+	}
+	return scanned[0]
 }
 
 // spooledScan puts an empty complete scan of the managed scope revision.
@@ -749,7 +844,7 @@ func TestSpoolRefusalPausesDuplicateAndOverLimitScans(t *testing.T) {
 		t.Fatalf("full spool: %q", r)
 	}
 	for _, args := range [][]string{
-		{"managed-scan", "-state", dir, "-server", "https://x", "-ca", "c", "-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", "/srv", "-spool-mib", "0"},
+		{"managed-run", "-state", dir, "-server", "https://x", "-ca", "c", "-policy", "p", "-spool-mib", "0"},
 		{"managed-run", "-state", dir, "-server", "https://x", "-ca", "c", "-policy", "p", "-spool-mib", "2048"},
 	} {
 		if code, _, diag := runCmd(args...); code != exitUsage || !strings.HasPrefix(diag, "Usage: collector "+args[0]) {
@@ -843,7 +938,7 @@ func TestDeferredDeliveryLeavesTheServerAlone(t *testing.T) {
 	}
 }
 
-func TestManagedScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
+func TestManagedRunScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
 	saved := retryPolicy
 	retryPolicy = agent.Retry{Attempts: 1}
 	t.Cleanup(func() { retryPolicy = saved })
@@ -876,19 +971,13 @@ func TestManagedScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "ca.pem"), mustRead(t, e.caFile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	code, lines, diag := runPlansAt(t, e, dir, downURL(t), root, 1, 1)
+	var r runResult
+	if code != exitPartial || len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &r) != nil || !r.Failed || r.ScanID != "" ||
+		!strings.Contains(diag, "spool: the scan does not fit within the spool limit and was not kept") {
+		t.Fatalf("%d %q %q", code, lines, diag)
 	}
-	down := "https://" + l.Addr().String()
-	l.Close()
-	code, out, diag := runCmd("managed-scan", "-state", dir, "-server", down, "-ca", e.caFile,
-		"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", root, "-spool-mib", "1")
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if code != exitPartial || len(lines) != 1 || !strings.Contains(diag, "spool: the scan does not fit within the spool limit and was not kept") {
-		t.Fatalf("%d %q %q", code, out, diag)
-	}
-	if sum := checkSummary(t, lines[0], nil); sum.Spool.Pending != 1 || len(sum.Spool.Delivered) != 0 {
+	if sum := checkSummary(t, lines[1], nil); sum.Spool.Pending != 1 || len(sum.Spool.Delivered) != 0 {
 		t.Fatalf("summary %+v", sum)
 	}
 }
