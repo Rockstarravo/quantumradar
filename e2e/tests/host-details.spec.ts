@@ -1,26 +1,26 @@
-// Two operators edit the same host's description in two browsers. The
+// Two operators edit the same host's details in two browsers. The
 // second save is refused, shows both versions, and is never retried until
 // that operator reloads (fix-first F7).
 import { randomInt } from "node:crypto";
 import type { Page, Request } from "@playwright/test";
-import { expect, expectAccessible, test } from "./helpers";
+import { expect, expectAccessible, opener, test } from "./helpers";
 import { stateDir } from "../state";
 
-const conflictName = "Someone else saved this host's description";
+const conflictName = "Someone else saved this host's details";
 
 async function openHost(page: Page, name?: string): Promise<string> {
   await page.goto("/#/fleet");
-  const button = name ? page.getByRole("button", { name, exact: true }) : page.getByRole("button", { name: /^Manage / }).first();
-  const label = (await button.getAttribute("aria-label")) ?? (await button.innerText());
+  const button = name ? opener(page).and(page.getByRole("button", { name, exact: true })) : opener(page).first();
+  const label = await button.innerText();
   await button.click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "Describe for ranking" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Host details" })).toBeVisible();
   return label;
 }
 
-// The host description form, inside the asset drawer.
-const form = (page: Page) => page.getByRole("dialog").getByRole("region", { name: "Describe for ranking" });
+// The host details form, inside the asset drawer.
+const form = (page: Page) => page.getByRole("dialog").getByRole("region", { name: "Host details" });
 const years = (page: Page) => form(page).getByLabel("Years the data must stay secret");
-const save = (page: Page) => form(page).getByRole("button", { name: "Save description" });
+const save = (page: Page) => form(page).getByRole("button", { name: "Save details" });
 // A success is announced by a toast and kept as a line in the form.
 const savedLine = (page: Page) => form(page).getByText("Saved.", { exact: true });
 
@@ -62,7 +62,7 @@ test("a second operator's stale save is refused, shown beside the saved one, and
   expect(puts).toHaveLength(1);
 
   // Reloading shows A's values; B makes the change again on top of them.
-  await conflict.getByRole("button", { name: "Reload the saved description" }).click();
+  await conflict.getByRole("button", { name: "Reload the saved details" }).click();
   await expect(conflict).toBeHidden();
   await expect(years(b)).toHaveValue(mine);
   await years(b).fill(theirs);

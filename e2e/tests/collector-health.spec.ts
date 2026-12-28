@@ -22,7 +22,7 @@ import { createServer, connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { api, expect, expectAccessible, test } from "./helpers";
+import { api, expect, expectAccessible, opener, technical, test } from "./helpers";
 import { stateDir } from "../state";
 
 const run = promisify(execFile);
@@ -200,7 +200,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await page.goto("/#/collectors");
     const row = page.getByRole("row").filter({ hasText: handle });
     await expect(row.locator("[data-state]")).toHaveText(chip, { timeout: 30_000 });
-    await row.getByRole("button", { name: /^Details of collector/ }).click();
+    await opener(row).click();
     const drawer = page.getByRole("dialog");
     await expect(drawer.locator("[data-state]")).toHaveText(chip);
     return drawer;
@@ -277,7 +277,8 @@ test("a collector's stuck and dropped scans show in the console with a next step
 
     // Suspended: Refused, and Reactivate after a confirmation restores it.
     const row = page.getByRole("row").filter({ hasText: handle });
-    await row.getByRole("button", { name: /^Change status of/ }).click();
+    await row.getByRole("button", { name: /^More for / }).click();
+    await row.getByRole("button", { name: "Change status" }).click();
     await page.getByLabel("New status").selectOption("suspended");
     await page.getByLabel("Reason code").fill("e2e_pause");
     await page.getByRole("button", { name: "Change status", exact: true }).click();
@@ -286,8 +287,8 @@ test("a collector's stuck and dropped scans show in the console with a next step
     drawer = await openCollector("Refused");
     await expect(drawer.getByText("This collector is suspended, so the server refuses its scans.")).toBeVisible();
     await page.screenshot({ path: `${shots}/4-refused.png` });
-    await drawer.getByRole("button", { name: /^Reactivate collector/ }).click();
-    const confirm = drawer.getByRole("group", { name: /send scans again\?$/ });
+    await drawer.getByRole("button", { name: /^Reactivate: Collector on / }).click();
+    const confirm = drawer.getByRole("group", { name: /send scans again\?/ });
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
     await confirm.getByRole("button", { name: "Reactivate" }).click();
     await expect(drawer.locator("[data-state]")).toHaveText("Healthy", { timeout: 30_000 });
@@ -318,7 +319,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await expect(warning.getByRole("link", { name: "Open Collectors" })).toHaveAttribute("href", "#/collectors?state=dropping");
     await page.screenshot({ path: `${shots}/6-system-health.png` });
     await warning.getByRole("link", { name: "Open Collectors" }).click();
-    await expect(page.getByLabel("Show")).toHaveValue("dropping");
+    await expect(page.getByRole("combobox", { name: "Show", exact: true })).toHaveValue("dropping");
     await expect(page.getByRole("row").filter({ hasText: handle })).toBeVisible();
 
     // This is the collector's real input, not an API-seeded finding. A
@@ -330,18 +331,18 @@ test("a collector's stuck and dropped scans show in the console with a next step
     }).toPass({ timeout: 45_000, intervals: [2_000] });
     // The headline names the source that set it; NIST wins the tie with IETF.
     await expect(page.locator('td[data-label="Rating"]')).toHaveText("Disallowed · NIST");
-    await page.getByRole("button", { name: /^Details: / }).click();
+    await opener(page).click();
     const decision = page.getByRole("dialog");
     const badges = decision.getByRole("list", { name: "Rating by source" }).locator("[data-rating]");
     await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Disallowed"]);
     await expect(decision.getByRole("link", { name: "Read the source" }).first()).toHaveAttribute("rel", "noopener noreferrer");
-    await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
-    await expect(decision.getByText("Move to TLSv1.3 or TLSv1.2.")).toBeVisible();
+    await expect((await technical(decision)).getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();
+    await expect(decision.getByText("Move to TLS 1.3 or TLS 1.2.")).toBeVisible();
     await closeDrawer();
 
     // Home counts it among the collectors that need attention.
     await page.goto("/#/home");
-    await expect(page.locator(".attention")).toContainText(/collectors? needs? attention/);
+    await expect(page.getByRole("status").filter({ hasText: /collectors? needs? attention/ })).toBeVisible();
   } finally {
     await relay.stop();
     rmSync(work, { recursive: true, force: true });

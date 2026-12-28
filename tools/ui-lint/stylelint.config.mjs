@@ -7,7 +7,7 @@ import strictValue from "stylelint-declaration-strict-value";
 
 // BASELINE: files from before the design system that still break these rules.
 // It may only shrink: ui-lint.mjs fails when a file no longer needs its entry.
-export const baseline = ["web/src/styles.css"];
+export const baseline = [];
 
 const space = ["/^margin/", "/^padding/", "gap", "row-gap", "column-gap"];
 

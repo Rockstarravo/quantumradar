@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { api, expect, test } from "./helpers";
+import { api, expect, opener, technical, test } from "./helpers";
 
 const run = promisify(execFile);
 
@@ -246,17 +246,15 @@ test("the reviewed golden answers survive the scanner, collector, worker, API an
       // A full load, so no request of the previous page is cut off.
       await page.goto("about:blank");
       await page.goto(`/#/findings?assetId=${asset}&algorithm=${encodeURIComponent(c.evidence.algorithm!)}`);
-      const row = page
-        .getByRole("row")
-        .filter({ has: page.locator('td[data-label="Details"]', { hasText: new RegExp(`· line ${c.fixture!.line}$`) }) });
+      const row = page.getByRole("row").filter({ has: page.getByRole("rowheader").filter({ hasText: new RegExp(`, line ${c.fixture!.line}$`) }) });
       await expect(row, c.id).toHaveCount(1);
       await expect(row.locator("[data-priority]"), c.id).toHaveText(c.expect.tier.replace(/^./, (l) => l.toUpperCase()));
-      await row.getByRole("button", { name: /^Details: / }).click();
+      await opener(row).click();
       const drawer = page.getByRole("dialog");
-      await expect(drawer.getByText(new RegExp(`^Ranked by rule ${c.expect.ruleId} in rules `)), c.id).toBeVisible();
+      await expect((await technical(drawer)).getByText(new RegExp(`^Ranked by rule ${c.expect.ruleId} in rules `)), c.id).toBeVisible();
       if (c.expect.keyBits !== null) {
         const size = `${c.expect.keyBits} bits${c.expect.keyBitsFromName ? ", as the algorithm's name states" : ""}`;
-        await expect(drawer.getByText(size, { exact: true }), c.id).toBeVisible();
+        await expect(drawer.locator("dt", { hasText: "Key size assessed" }).locator("+ dd"), c.id).toHaveText(size);
       } else {
         await expect(drawer.getByText("Key size assessed"), c.id).toHaveCount(0);
       }

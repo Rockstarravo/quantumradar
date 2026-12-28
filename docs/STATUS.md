@@ -2183,3 +2183,18 @@ The browser tests of the console redesign failed now and then: `GET /auth/sessio
 - **Changed behaviour (owner decision, 2026-12-28)**: once delivering the backlog finds the server unavailable, `managed-run` does not ask for plans as well. It reports the outage once, sends its quiet heartbeat and keeps the backlog.
 - **S3, the console's part**: the console's role list, labels and tests no longer know the analyst role. The migrations and the server tests that refuse the role keep it.
 - **Guides**: the owner's draft adds [Decisions](DECISIONS.md) and the [release plan](RELEASE_PLAN.md), rewrites `AGENTS.md`, adds a root `CLAUDE.md` that loads it, and removes `CODEX_START.md`. CONTRIBUTING, Development, the baseline, the pull request template and the Makefile's first comment now match what CI does.
+
+## Console redesign, pull request B: every page (2026-12-28)
+
+**Owner decisions**: the design standard, the order of the pages and the wording table (2026-12-25), and four read-only server additions (2026-12-28).
+
+- **Server, no migration**: `GET /v1/findings` filters by headline `rating`; each asset in `GET /v1/assets` counts its current findings by priority; `GET /v1/findings/summary` counts the hosts with a finding rated broken, disallowed or deprecated, out of all hosts, and names the rules release in use. Roles and limits are those of the routes they extend. Tests in `internal/inventory/console_reads_test.go`, each seen failing without its change.
+- **Findings**: rating and priority filter together, each filter is a removable chip, and the address holds them. The drawer opens with the risk and what to do, then why this priority, why this rating, exposure and evidence, with IDs in the technical details.
+- **Home**: the setup steps until a first scan reports; then "Fix next" with the five highest-priority findings and why, counts by priority and rating, coverage, collector health and the rules in use.
+- **Fleet, Collectors, Scans, Coverage and System health** use the same tables, badges and drawers. A partial or failed scan says why in words.
+- **Onboarding**: the Add a host wizard has a sixth step that waits for the first scan and shows what it found.
+- **Wording**: every term in [wording.md](design/wording.md) is replaced. Host details nobody set read "Assumed: faces the internet, data secret 2 years".
+- **Lint**: both baselines are empty and `web/src/styles.css` is removed.
+- **Assumptions shown on screen**: where a stored assessment holds a host value equal to the default and does not name it as assumed, the drawer says it was "set by an operator, or assumed if nobody has", because the data cannot tell the two apart.
+- **Limit of the Last scan column**: Fleet reads the 100 newest scans once. A host outside them links to its own scans instead of being called unscanned.
+- **Known and left alone**: a Semgrep message in `tools/semgrep/rules/console.yml` still names `styles.css`; that folder is in an open Dependabot pull request.

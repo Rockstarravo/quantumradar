@@ -92,7 +92,7 @@ Any new Go module or npm package must pass the license allowlist and have no kno
 
 The look, the wording and how they are built are one standard: [docs/design](docs/design/README.md). In short:
 
-- Pages compose the components and layout primitives in `web/src/ui`; colours, sizes and spaces come from tokens. The lint enforces both. Files from before the standard are listed in two baselines that may only shrink.
+- Pages compose the components and layout primitives in `web/src/ui`; colours, sizes and spaces come from tokens. The lint enforces both. Its two baselines of exceptions are empty, and stay empty.
 - `npm run gallery` in `web/` shows every component in light and dark. A new component gets its code, stylesheet, test, gallery entry and README.
 - After changing `tokens.json` or an icon, run `npm run tokens` or `npm run icons`.
 - After changing a shipped dependency, a font, an icon or a base image, Dependabot's updates included, run `make notices` and commit the result.

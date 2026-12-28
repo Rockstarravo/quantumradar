@@ -20,20 +20,20 @@ What v0.1.0 holds, and what waits. Checked against `main` at 2cac9b3 (2026-12-28
 - The host collector, the offline source scanner, the server, the worker and the console.
 - Ratings from four sources (NIST, IETF, BSI and UK NCSC), each with its quote, and a priority for each finding.
 - All six agreed simplicity cuts, S1 to S6: #106, and S4 in the pull request that added this page. See [Decisions](DECISIONS.md#simplicity-2026-12-14).
-- The first half of the console redesign: the design system and the app shell (#105).
+- The console redesign: the design system and the app shell (#105), then every page, in the redesign's second pull request.
 - The one-command quickstart, guided production setup, and the collector's install, check, upgrade and removal.
 - A release workflow that builds, signs and publishes the binaries and images. It has never run, because no version tag exists.
 
 ## Features, in the order they ship
 
-Chosen by the owner on 2026-12-25. None of these is finished on `main` yet. If time runs short, cut from the bottom of the second list first. "To settle" is what the owner still has to decide before that item is built.
+Chosen by the owner on 2026-12-25. The console redesign is finished; the rest is not. If time runs short, cut from the bottom of the second list first. "To settle" is what the owner still has to decide before that item is built.
 
 ### Ships in v0.1.0
 
 | Feature | Where it stands | To settle |
 | --- | --- | --- |
-| Console redesign | The design system and app shell are on `main` (#105). Every page on the new design comes next | Nothing |
-| Smooth onboarding of hosts, from adding one to seeing its findings | The Add a host wizard and enrollment screens exist. Their new look is part of the redesign's second pull request | What "smooth" has to include beyond that |
+| Console redesign | Done: the design system and app shell (#105), and every page in the redesign's second pull request | Nothing |
+| Smooth onboarding of hosts, from adding one to seeing its findings | The Add a host wizard goes from naming a host to its first findings without leaving the flow, in the redesign's second pull request | What "smooth" has to include beyond that |
 
 ### In v0.1.0 if there is time
 
@@ -58,7 +58,6 @@ Only after everything above is finished. The report comes first, then the Red Ha
 
 Found while checking `main`. The owner has not said whether these belong in v0.1.0.
 
-- The rules version in System health, the last part of S7.
 - The scanner reading `gss-*` SSH key exchange names. The rules already rate them.
 - The 30-minute load gate with priorities on. It passed on 2026-12-11, before ranking existed, and no later full run is recorded.
 - Scanning the pinned tools on pull requests that change them. Only the daily watch does.

@@ -22,8 +22,8 @@ fails on a Content-Security-Policy violation or an error in the page.
   fixture case in `internal/golden/manifest.json` must then come back through the console's API with its reviewed rule, exposure, priority,
   purposes, key size, advice and missing and assumed facts, and the drawer must show the same rule, priority and key size. The engine,
   detector and server pipeline check the same answers in Go tests.
-- **Design system** (`tests/ui.spec.ts`), in both modes at 1440 x 900: the component gallery and the user menu meet WCAG 2.2 A and AA as far
-  as axe can check, Tab reaches every section with a focus that can be seen, and every page and the gallery are saved as screenshots for
+- **Design system** (`tests/ui.spec.ts`), in both modes at 1440 x 900: the component gallery, the drawers, the wizard and the user menu meet WCAG 2.2 A and AA as far
+  as axe can check, Tab reaches every section, and every control on every page, with a focus that can be seen, and every page, the drawers and the gallery are saved as screenshots for
   review. A page that shows an enrollment authorization or an install command is never captured.
 
 ## Run them

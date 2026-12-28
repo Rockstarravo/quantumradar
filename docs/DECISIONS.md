@@ -17,7 +17,7 @@ An open line is not a go-ahead to build it. What goes into v0.1.0 is in the [rel
 - [x] **`setup` and `doctor` live in a `quantumradar` command, and production runs on Docker Compose** (2026-12-12). #53.
 - [x] **Hosts have selectable scan intervals, weekly included, and Scan now** (2026-12-16). #67, #79.
 - [x] **The quickstart is a real install with no demo data; a test host is opt-in** (2026-12-22). #91.
-- [ ] **The console is redesigned in two pull requests** (2026-12-25): the design system and app shell, then every page. The first is on `main` (#105). The second is not.
+- [x] **The console is redesigned in two pull requests** (2026-12-25): the design system and app shell (#105), then every page ("Console redesign, pull request B" in [Status](STATUS.md)). Both lint baselines are empty and `web/src/styles.css` is gone.
 - [x] **The request limit per address stays the first check, ignores the console's own files and is higher; the limit per user is unchanged** (2026-12-27). #105.
 
 ## Ranking
@@ -59,8 +59,8 @@ An open line is not a go-ahead to build it. What goes into v0.1.0 is in the [rel
 - [x] **S4. `server doctor` and `collector managed-scan` are cut.** In the pull request that added this page. `quantumradar doctor` and `collector managed-run` stay.
 - [x] **S5. The README is one page for adopters, and build notes move to `docs/`.** #106: 45 lines, with the rest in `docs/OPERATING.md` and `docs/DEVELOPMENT.md`.
 - [x] **S6. The OpenAPI file lists only routes that exist.** #106. `internal/httpapi/openapi_test.go` fails on any other route.
-- [ ] **S7. No history until the rules repository exists; the rules version shows in `quantumradar rules` and System health.** Partly on `main`: no history is stored, and `quantumradar rules` prints the version. System health does not show it.
-- [ ] **S8. No new risk page; priority shows on Findings and in a Home card.** Partly on `main`: Findings has the column, filter, sort and "Why this priority", and Fleet has the host details form. The Home card counts ratings, not priorities.
+- [x] **S7. No history until the rules repository exists; the rules version shows in `quantumradar rules` and System health.** `web/src/views/HealthView.tsx`, in the redesign's second pull request. Home shows it too.
+- [x] **S8. No new risk page; priority shows on Findings and in a Home card.** Findings has the column, filter, sort and "Why this priority", and Fleet has the host details form. `web/src/views/HomeView.tsx` has the Home card, in the redesign's second pull request.
 
 ## Tests, CI and dependencies
 
