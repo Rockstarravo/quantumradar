@@ -30,14 +30,15 @@ const MaxLimiterKeys = 10_000
 
 // DefaultLimits returns the production budgets. Enrollment is rare and
 // one-time; collectors upload in bursts of batches; operators page through
-// lists. One address may be a whole office, so it gets ten operators'
-// budgets. now may be nil.
+// lists, and opening one console page can take 15 requests. One address may
+// be a whole office, so it gets more than one operator does: two and a half
+// times as much at once, and five times as much a second. now may be nil.
 func DefaultLimits(now func() time.Time) Limits {
 	return Limits{
 		Enrollment:      ratelimit.New(ratelimit.Limit{Rate: 0.2, Burst: 10}, MaxLimiterKeys, now),
 		Collector:       ratelimit.New(ratelimit.Limit{Rate: 10, Burst: 50}, MaxLimiterKeys, now),
 		OperatorSource:  ratelimit.New(ratelimit.Limit{Rate: 100, Burst: 500}, MaxLimiterKeys, now),
-		OperatorSubject: ratelimit.New(ratelimit.Limit{Rate: 10, Burst: 50}, MaxLimiterKeys, now),
+		OperatorSubject: ratelimit.New(ratelimit.Limit{Rate: 20, Burst: 200}, MaxLimiterKeys, now),
 	}
 }
 

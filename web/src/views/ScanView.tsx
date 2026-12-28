@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { api, isUUID, roleRank, type Role, type ScanFilters, type ScanState, type ScanStatus, type CoverageUnit } from "../api";
+import { api, isUUID, roleRank, type ReadOptions, type Role, type ScanFilters, type ScanState, type ScanStatus, type CoverageUnit } from "../api";
 import { Ago, Status } from "../Status";
 import { detectorLabel, omissionText, routeText, scansText as text, sharedText } from "../labels";
 import { useLoad } from "../useLoad";
@@ -151,7 +151,7 @@ function ScanList({ query }: { query: string }) {
   const { assetId, state } = scanFiltersFrom(query);
   const pager = usePager();
   const cursor = pager.cursor;
-  const fetcher = useCallback((background: boolean) => api.scans({ assetId, state }, cursor, background), [assetId, state, cursor]);
+  const fetcher = useCallback((o: ReadOptions) => api.scans({ assetId, state }, cursor, o), [assetId, state, cursor]);
   const [load, retry, refresh] = useLoad(fetcher, `scans:${assetId}:${state}:${cursor ?? ""}`);
   usePoll(refresh, refreshMs);
   const hostName = load.state === "ok" ? load.value.items.find((s) => s.assetId === assetId)?.assetName : undefined;
@@ -278,7 +278,7 @@ const coverageColumns: TableColumn<CoverageUnit>[] = [
 ];
 
 function ScanDetail({ id, role }: { id: string; role: Role }) {
-  const fetcher = useCallback((background: boolean) => api.scan(id, background), [id]);
+  const fetcher = useCallback((o: ReadOptions) => api.scan(id, o), [id]);
   const [load, retry, refresh] = useLoad<ScanStatus>(fetcher, `scan:${id}`);
   // A scan changes only while it runs or its findings are being updated.
   const live = load.state === "ok" && (load.value.state === "open" || load.value.projection === "pending");

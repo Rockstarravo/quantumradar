@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from "react";
-import { api, isToken, type Collector, type CollectorState } from "../api";
+import { api, isToken, type Collector, type CollectorState, type ReadOptions } from "../api";
 import { Ago, relativeTime, useNow } from "../Status";
 import { useLoad } from "../useLoad";
 import { usePager } from "../usePager";
@@ -108,7 +108,7 @@ export function CollectorsView({ query = "" }: { query?: string }) {
     pager.reset();
   }
   const cursor = pager.cursor;
-  const fetcher = useCallback((background: boolean) => api.collectors(cursor, background, filter), [cursor, filter]);
+  const fetcher = useCallback((o: ReadOptions) => api.collectors(cursor, o, filter), [cursor, filter]);
   const [load, retry, refresh] = useLoad(fetcher, `collectors:${filter}:${cursor ?? ""}`);
   usePoll(refresh, refreshMs);
   const [selected, setSelected] = useState<Collector | null>(null);

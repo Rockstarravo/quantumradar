@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { api } from "../api";
+import { api, type ReadOptions } from "../api";
 import { enrollText as text, sharedText } from "../labels";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
@@ -11,7 +11,7 @@ import { HostTopFindings } from "./shared";
 // FirstScan follows a new host's first scan and, once its results are
 // processed, shows what it found, so adding a host ends at its findings.
 export function FirstScan({ assetId }: { assetId: string }) {
-  const fetcher = useCallback((background: boolean) => api.scans({ assetId, state: "" }, undefined, background, 1), [assetId]);
+  const fetcher = useCallback((o: ReadOptions) => api.scans({ assetId, state: "" }, undefined, o, 1), [assetId]);
   const [load, retry, refresh] = useLoad(fetcher, `first-scan:${assetId}`);
   const scan = load.state === "ok" ? load.value.items[0] : undefined;
   const live = load.state === "ok" && (!scan || scan.state === "open" || scan.projection === "pending");

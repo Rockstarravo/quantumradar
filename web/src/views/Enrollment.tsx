@@ -36,24 +36,26 @@ export function Enrollment({ assetId, selectors = "", onEnrolled }: { assetId: s
   const waiting = status?.state === "waiting";
   // The enrollment being waited for; replies about any other are dropped.
   const awaited = useRef<string | null>(null);
+  // Aborted when this is left, so a refused read is not tried again.
+  const wanted = useRef<AbortSignal>(undefined);
 
   useEffect(() => {
-    let live = true;
+    const left = new AbortController();
+    const { signal } = left;
+    wanted.current = signal;
     api
-      .installSettings()
+      .installSettings({ signal })
       .then((s) => {
-        if (!live) return;
+        if (signal.aborted) return;
         setSettings(s);
         setServer((v) => v || s.server);
         setRelease((v) => v || s.release);
       })
       .catch(() => {
         // Without settings the user fills in the fields.
-        if (live) setServer((v) => v || window.location.hostname);
+        if (!signal.aborted) setServer((v) => v || window.location.hostname);
       });
-    return () => {
-      live = false;
-    };
+    return () => left.abort();
   }, []);
 
   useEffect(() => {
@@ -74,7 +76,7 @@ export function Enrollment({ assetId, selectors = "", onEnrolled }: { assetId: s
   const check = () => {
     if (!status) return;
     const id = status.enrollmentId;
-    api.enrollment(assetId, id).then(
+    api.enrollment(assetId, id, wanted.current).then(
       (s) => {
         if (awaited.current !== id) return;
         setCheckError(null);

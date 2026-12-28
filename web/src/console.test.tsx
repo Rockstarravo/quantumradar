@@ -7,7 +7,7 @@ import { filtersFrom, queryOf } from "./views/findingFilters";
 import { searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
-import { ApiError, csrfToken, describe, getJSON, isDisplayName, isToken, sentences, tidyName } from "./api";
+import { ApiError, api, csrfToken, describe, getJSON, isDisplayName, isToken, logout as signOut, sentences, tidyName } from "./api";
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
@@ -181,6 +181,132 @@ group("api", () => {
     );
     const err = await getJSON("/v1/coverage").catch((e: unknown) => e);
     expect((err as ApiError).status).toBe(0);
+  });
+});
+
+group("a read the server refuses for now", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  // answer replies with each of these in turn, then with the last for good.
+  const answer = (...turns: { status: number; after?: string }[]) => {
+    const fetched = vi.fn(async (_url: string, _init?: RequestInit) => {
+      const { status, after } = turns[Math.min(fetched.mock.calls.length, turns.length) - 1]!;
+      const headers: Record<string, string> = after === undefined ? {} : { "Retry-After": after };
+      return new Response(JSON.stringify(status === 200 ? { ok: true } : { code: "rate_limited", requestId: "r" }), { status, headers });
+    });
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const refused = { status: 429, after: "1" };
+
+  it("is read again by itself after the wait the server asks for", async () => {
+    const fetched = answer({ status: 429, after: "3" }, { status: 200 });
+    const got = getJSON("/v1/coverage", { a: "b" }, { background: true });
+    await wait(2_999);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(await got).toEqual({ ok: true });
+    expect(fetched).toHaveBeenCalledTimes(2);
+    // The second read is the same as the first.
+    expect(fetched.mock.calls[1]).toEqual(fetched.mock.calls[0]);
+  });
+
+  it("is given up after the second try", async () => {
+    const fetched = answer(refused);
+    const got = getJSON("/v1/coverage").catch((e: unknown) => e);
+    await wait(60_000);
+    const err = (await got) as ApiError;
+    expect([err.status, err.code, err.requestId]).toEqual([429, "rate_limited", "r"]);
+    expect(fetched).toHaveBeenCalledTimes(3);
+  });
+
+  it("never waits more than 5 seconds", async () => {
+    const fetched = answer({ status: 429, after: "3600" }, { status: 200 });
+    const got = getJSON("/v1/coverage");
+    await wait(4_999);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(await got).toEqual({ ok: true });
+  });
+
+  it("waits a second when the server does not say how long, or not in seconds", async () => {
+    for (const after of [undefined, "", "soon", "-4", "1.5", "Wed, 21 Oct 2026 07:28:00 GMT"]) {
+      const fetched = answer({ status: 429, ...(after === undefined ? {} : { after }) }, { status: 200 });
+      const got = getJSON("/v1/coverage");
+      await wait(999);
+      expect([after, fetched.mock.calls.length]).toEqual([after, 1]);
+      await wait(1);
+      expect(await got).toEqual({ ok: true });
+    }
+  });
+
+  it("is not read again for any other refusal, and a write never is", async () => {
+    for (const status of [400, 401, 403, 404, 409, 500, 503]) {
+      const fetched = answer({ status, after: "1" });
+      const got = getJSON("/v1/coverage").catch((e: unknown) => e);
+      await wait(60_000);
+      expect(((await got) as ApiError).status).toBe(status);
+      expect(fetched).toHaveBeenCalledTimes(1);
+    }
+    for (const write of [() => api.requestScan("a", "s"), () => api.revokeEnrollment("a", "e"), () => signOut()]) {
+      const fetched = answer(refused);
+      const got = write().catch((e: unknown) => e);
+      await wait(60_000);
+      expect(((await got) as ApiError).status).toBe(429);
+      expect(fetched).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("shows the page as loading while it waits, then the page", async () => {
+    answer(refused, { status: 200 });
+    const { result } = renderHook(() => useLoad(api.coverage, "k"));
+    await wait(999);
+    expect(result.current[0]).toEqual({ state: "loading" });
+    await wait(1);
+    expect(result.current[0]).toEqual({ state: "ok", value: { ok: true } });
+  });
+
+  it("shows the error and Try again once it has given up", async () => {
+    answer(refused);
+    render(<App />);
+    await wait(1_999);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await wait(1);
+    expect(screen.getByRole("alert").textContent).toMatch(/Too many requests at once/);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("does nothing more once the page is left, or reads something else", async () => {
+    let fetched = answer(refused);
+    const left = renderHook(() => useLoad(api.coverage, "k"));
+    await wait(500);
+    left.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await wait(60_000);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    // Left before the refusal arrives: it does not start to wait.
+    const early = renderHook(() => useLoad(api.coverage, "k"));
+    early.unmount();
+    await wait(60_000);
+    expect(fetched).toHaveBeenCalledTimes(2);
+
+    fetched = answer(refused, { status: 200 });
+    const moved = renderHook(({ id }) => useLoad((o) => api.scan(id, o), id), { initialProps: { id: "one" } });
+    await wait(500);
+    moved.rerender({ id: "two" });
+    await wait(60_000);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/v1/scans/one", "/v1/scans/two"]);
+  });
+
+  it("stops asking after an enrollment once its page is left", async () => {
+    const fetched = answer(refused);
+    const page = render(<Enrollment assetId="a" />);
+    await wait(500);
+    page.unmount();
+    await wait(60_000);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/v1/install"]);
   });
 });
 
@@ -2994,9 +3120,9 @@ group("live views", () => {
     const { result } = renderHook(() => useLoad(fetcher, "k"));
     await act(async () => pending[0]!("first"));
     act(() => result.current[2]());
-    expect(fetcher).toHaveBeenLastCalledWith(true);
+    expect(fetcher).toHaveBeenLastCalledWith(expect.objectContaining({ background: true }));
     act(() => result.current[1]());
-    expect(fetcher).toHaveBeenLastCalledWith(false);
+    expect(fetcher).toHaveBeenLastCalledWith(expect.objectContaining({ background: false }));
     await act(async () => pending[2]!("retried"));
     await act(async () => pending[1]!("late refresh"));
     expect(result.current[0]).toEqual({ state: "ok", value: "retried" });

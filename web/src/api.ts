@@ -388,22 +388,63 @@ async function errorFrom(resp: Response): Promise<ApiError> {
 // open still signs out after the idle limit.
 export const backgroundHeader = "QR-Background";
 
-export async function getJSON<T>(path: string, query?: Record<string, string | undefined>, opts: { background?: boolean } = {}): Promise<T> {
+export interface ReadOptions {
+  background?: boolean;
+  // Aborted once nobody waits for the answer, such as when the page is
+  // left: a refused read is then not tried again.
+  signal?: AbortSignal;
+}
+
+// A read the server refuses because of too many requests is tried again by
+// itself, after the wait the server asks for. Writes never are.
+const readRetries = 2;
+const maxRetryWaitMs = 5_000;
+
+// retryWait reads a Retry-After in whole seconds, as the server sends it.
+// Missing or in another form, it is a second.
+function retryWait(header: string | null): number {
+  return /^\d+$/.test(header ?? "") ? Math.min(Number(header) * 1000, maxRetryWaitMs) : 1000;
+}
+
+// waited reports whether the time passed before signal was aborted.
+function waited(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const stop = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+async function read(url: string, init: RequestInit, signal: AbortSignal | undefined, retries: number): Promise<Response> {
+  let resp: Response;
+  try {
+    resp = await fetch(url, init);
+  } catch {
+    throw new ApiError(0, "network_error", "");
+  }
+  if (resp.status !== 429 || retries === 0 || !(await waited(retryWait(resp.headers.get("Retry-After")), signal))) return resp;
+  return read(url, init, signal, retries - 1);
+}
+
+export async function getJSON<T>(path: string, query?: Record<string, string | undefined>, opts: ReadOptions = {}): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v !== undefined) params.set(k, v);
   }
   const qs = params.toString();
-  let resp: Response;
-  try {
-    resp = await fetch(qs ? `${path}?${qs}` : path, {
-      credentials: "same-origin",
-      headers: opts.background ? { Accept: "application/json", [backgroundHeader]: "1" } : { Accept: "application/json" },
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiError(0, "network_error", "");
-  }
+  const init: RequestInit = {
+    credentials: "same-origin",
+    headers: opts.background ? { Accept: "application/json", [backgroundHeader]: "1" } : { Accept: "application/json" },
+    cache: "no-store",
+  };
+  const resp = await read(qs ? `${path}?${qs}` : path, init, opts.signal, readRetries);
   if (!resp.ok) throw await errorFrom(resp);
   return (await resp.json()) as T;
 }
@@ -472,37 +513,37 @@ export async function logout(): Promise<void> {
 }
 
 export const api = {
-  session: () => getJSON<Session>("/auth/session"),
-  coverage: () => getJSON<Coverage>("/v1/coverage"),
-  findings: (filters: Partial<FindingFilters> = {}, cursor?: string, limit = 50) => {
+  session: (o?: ReadOptions) => getJSON<Session>("/auth/session", undefined, o),
+  coverage: (o?: ReadOptions) => getJSON<Coverage>("/v1/coverage", undefined, o),
+  findings: (filters: Partial<FindingFilters> = {}, cursor?: string, limit = 50, o?: ReadOptions) => {
     const query: Record<string, string | undefined> = { cursor, limit: String(limit) };
     for (const [k, v] of Object.entries(filters)) if (v) query[k] = v;
-    return getJSON<Page<Finding>>("/v1/findings", query);
+    return getJSON<Page<Finding>>("/v1/findings", query, o);
   },
-  findingSummary: () => getJSON<FindingSummary>("/v1/findings/summary"),
+  findingSummary: (o?: ReadOptions) => getJSON<FindingSummary>("/v1/findings/summary", undefined, o),
   // Scans and collectors refresh on a timer; those reads are background.
-  scan: (id: string, background = false) => getJSON<ScanStatus>(`/v1/scans/${seg(id)}`, undefined, { background }),
-  scans: (filters: Partial<ScanFilters> = {}, cursor?: string, background = false, limit = 25) =>
+  scan: (id: string, o?: ReadOptions) => getJSON<ScanStatus>(`/v1/scans/${seg(id)}`, undefined, o),
+  scans: (filters: Partial<ScanFilters> = {}, cursor?: string, o?: ReadOptions, limit = 25) =>
     getJSON<Page<ScanStatus>>(
       "/v1/scans",
       { cursor, limit: String(limit), assetId: filters.assetId || undefined, state: filters.state || undefined },
-      { background },
+      o,
     ),
   // state filters by a comma list of states, or "attention".
-  collectors: (cursor?: string, background = false, state?: string) =>
-    getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50", state: state || undefined }, { background }),
-  collectorSummary: () => getJSON<CollectorSummary>("/v1/collectors/summary"),
-  assets: (cursor?: string) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }),
+  collectors: (cursor?: string, o?: ReadOptions, state?: string) =>
+    getJSON<Page<Collector>>("/v1/collectors", { cursor, limit: "50", state: state || undefined }, o),
+  collectorSummary: (o?: ReadOptions) => getJSON<CollectorSummary>("/v1/collectors/summary", undefined, o),
+  assets: (cursor?: string, o?: ReadOptions) => getJSON<Page<Asset>>("/v1/assets", { cursor, limit: "25" }, o),
   registerAsset: (id: string, a: AssetInput) => send<Ack>("PUT", `/v1/assets/${seg(id)}`, a),
   requestScan: (assetId: string, scopeId: string) => send<Ack>("POST", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}/scan`),
   reviseScope: (assetId: string, scopeId: string, sc: ScopeInput) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/scopes/${seg(scopeId)}`, sc),
   describeHost: (assetId: string, c: HostContext) => send<Ack>("PUT", `/v1/assets/${seg(assetId)}/context`, c),
   issueEnrollment: (assetId: string) => send<EnrollmentGrant>("POST", `/v1/assets/${seg(assetId)}/enrollments`),
   // Polled while the console waits for a collector: a background read.
-  enrollment: (assetId: string, enrollmentId: string) =>
-    getJSON<EnrollmentStatus>(`/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`, undefined, { background: true }),
-  installSettings: () => getJSON<InstallSettings>("/v1/install"),
-  health: () => getJSON<SystemHealth>("/v1/system/health"),
+  enrollment: (assetId: string, enrollmentId: string, signal?: AbortSignal) =>
+    getJSON<EnrollmentStatus>(`/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`, undefined, { background: true, signal }),
+  installSettings: (o?: ReadOptions) => getJSON<InstallSettings>("/v1/install", undefined, o),
+  health: (o?: ReadOptions) => getJSON<SystemHealth>("/v1/system/health", undefined, o),
   revokeEnrollment: (assetId: string, enrollmentId: string) => send<Ack>("DELETE", `/v1/assets/${seg(assetId)}/enrollments/${seg(enrollmentId)}`),
   assign: (collectorId: string, assetId: string, expiresAt: string | null) =>
     send<Ack>("PUT", `/v1/collectors/${seg(collectorId)}/assignments/${seg(assetId)}`, { expiresAt }),

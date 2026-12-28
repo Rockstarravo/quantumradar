@@ -102,7 +102,7 @@ export function TopFindings({ caption, findings, empty }: { caption: string; fin
 
 // HostTopFindings is one host's first findings, once a scan has reported.
 export function HostTopFindings({ assetId }: { assetId: string }) {
-  const [load, retry] = useLoad(() => api.findings({ assetId, state: "current", sort: "priority" }, undefined, 5), `host-findings:${assetId}`);
+  const [load, retry] = useLoad((o) => api.findings({ assetId, state: "current", sort: "priority" }, undefined, 5, o), `host-findings:${assetId}`);
   if (load.state !== "ok") return <Status load={load} retry={retry} />;
   return <TopFindings caption={sharedText.firstFindings} findings={load.value.items} />;
 }

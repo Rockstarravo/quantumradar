@@ -68,9 +68,9 @@ import {
 // host wizard opens.
 export function FleetView({ add = false }: { add?: boolean }) {
   const pager = usePager();
-  const [load, retry, refreshList] = useLoad(() => api.assets(pager.cursor), `assets:${pager.cursor ?? ""}`);
+  const [load, retry, refreshList] = useLoad(({ signal }) => api.assets(pager.cursor, { signal }), `assets:${pager.cursor ?? ""}`);
   // The newest scans of all hosts in one read, for the Last scan column.
-  const [scans, , refreshScans] = useLoad(() => api.scans({ assetId: "", state: "" }, undefined, false, latestScans), "latest-scans");
+  const [scans, , refreshScans] = useLoad(({ signal }) => api.scans({ assetId: "", state: "" }, undefined, { signal }, latestScans), "latest-scans");
   const refresh = () => {
     refreshList();
     refreshScans();
@@ -97,7 +97,7 @@ export function FleetView({ add = false }: { add?: boolean }) {
   // render, so a save never uses a revision the list has already replaced.
   const managed = selected && load.state === "ok" ? (load.value.items.find((a) => a.id === selected.id) ?? selected) : selected;
   // The count is a hint: if it cannot be read, the page goes on without it.
-  const [summary] = useLoad(() => api.collectorSummary(), "collector-summary");
+  const [summary] = useLoad((o) => api.collectorSummary(o), "collector-summary");
   const empty = load.state === "ok" && load.value.items.length === 0 && pager.page === 1;
 
   const columns = fleetColumns(scans, setSelected);
@@ -661,7 +661,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
 // Assignments lists the asset's collectors and assigns another from the
 // enrolled ones; nobody pastes an ID.
 function Assignments({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
-  const [collectors] = useLoad(() => api.collectors(), `collectors-for:${asset.id}`);
+  const [collectors] = useLoad((o) => api.collectors(undefined, o), `collectors-for:${asset.id}`);
   const [collectorId, setCollectorId] = useState("");
   const [until, setUntil] = useState("");
   const [tried, setTried] = useState(false);

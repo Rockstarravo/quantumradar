@@ -106,7 +106,7 @@ export function FindingsView({ query = "" }: { query?: string }) {
   const { filters, key, typed, setTyped, change } = useFilters(query, pager.reset);
   const [open, setOpen] = useState<Finding | null>(null);
   const [summary, retrySummary] = useLoad(api.findingSummary, "summary");
-  const [load, retry] = useLoad(() => api.findings(filters, pager.cursor), `findings:${key}:${pager.cursor ?? ""}`);
+  const [load, retry] = useLoad((o) => api.findings(filters, pager.cursor, undefined, o), `findings:${key}:${pager.cursor ?? ""}`);
   const narrowed = queryOf({ ...filters, sort: defaults.sort }) !== "";
   const clear = () => change({ ...defaults, sort: filters.sort });
   return (

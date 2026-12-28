@@ -8,6 +8,7 @@ import {
   type Finding,
   type FindingSummary,
   type Page,
+  type ReadOptions,
   type Role,
 } from "../api";
 import {
@@ -113,8 +114,8 @@ const lowPages = 5;
 // loadFixNext reads the first findings to fix, leaving out those that are
 // quantum-safe. The server puts Low before unknown and not ranked yet, so
 // those two are read on their own: safe findings never hide them.
-async function loadFixNext(): Promise<FixNext> {
-  const read = (priority: string, limit: number, cursor?: string) => api.findings({ sort: "priority", state: "current", priority }, cursor, limit);
+async function loadFixNext(o: ReadOptions): Promise<FixNext> {
+  const read = (priority: string, limit: number, cursor?: string) => api.findings({ sort: "priority", state: "current", priority }, cursor, limit, o);
   const first = (await read("", fixNext)).items;
   if (!first.some((f) => quantumSafe(f.assessment))) return { findings: first, safe: false, unread: false };
   // A Low finding is among the first, so every High and Medium one is too.
@@ -134,23 +135,23 @@ async function loadFixNext(): Promise<FixNext> {
   };
 }
 
-async function loadProgress(role: Role): Promise<Progress> {
+async function loadProgress(role: Role, o: ReadOptions): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
   const [coverage, findings, top, assets, collectors, summary, findingSummary] = await Promise.all([
-    api.coverage(),
-    api.findings({}, undefined, 1),
-    loadFixNext(),
-    operator ? api.assets() : Promise.resolve(null),
-    operator ? api.collectors() : Promise.resolve(null),
+    api.coverage(o),
+    api.findings({}, undefined, 1, o),
+    loadFixNext(o),
+    operator ? api.assets(undefined, o) : Promise.resolve(null),
+    operator ? api.collectors(undefined, o) : Promise.resolve(null),
     // The counts are hints: without them the rest still shows.
-    operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
-    api.findingSummary().catch(() => null),
+    operator ? api.collectorSummary(o).catch(() => null) : Promise.resolve(null),
+    api.findingSummary(o).catch(() => null),
   ]);
   return { coverage, findings, top, assets, collectors, summary, findingSummary };
 }
 
 export function HomeView({ role }: { role: Role }) {
-  const [load, retry] = useLoad(() => loadProgress(role), `home:${role}`);
+  const [load, retry] = useLoad((o) => loadProgress(role, o), `home:${role}`);
   const p = load.state === "ok" ? load.value : null;
   const list = p ? steps(p) : [];
   const hosts = p?.findingSummary?.hosts;

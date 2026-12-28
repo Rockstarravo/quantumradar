@@ -18,7 +18,8 @@ An open line is not a go-ahead to build it. What goes into v0.1.0 is in the [rel
 - [x] **Hosts have selectable scan intervals, weekly included, and Scan now** (2026-12-16). #67, #79.
 - [x] **The quickstart is a real install with no demo data; a test host is opt-in** (2026-12-22). #91.
 - [x] **The console is redesigned in two pull requests** (2026-12-25): the design system and app shell (#105), then every page ("Console redesign, pull request B" in [Status](STATUS.md)). Both lint baselines are empty and `web/src/styles.css` is gone.
-- [x] **The request limit per address stays the first check, ignores the console's own files and is higher; the limit per user is unchanged** (2026-12-27). #105.
+- [x] **The request limit per address stays the first check, ignores the console's own files and is higher** (2026-12-27). #105.
+- [x] **The request limit per user is 200 at once, then 20 a second, and the console tries a refused read again by itself** (2026-12-28). Replaces "the limit per user is unchanged" (2026-12-27). `internal/httpapi/limits.go`, `web/src/api.ts`, #111.
 
 ## Ranking
 

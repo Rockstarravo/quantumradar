@@ -2198,3 +2198,16 @@ The browser tests of the console redesign failed now and then: `GET /auth/sessio
 - **Assumptions shown on screen**: where a stored assessment holds a host value equal to the default and does not name it as assumed, the drawer says it was "set by an operator, or assumed if nobody has", because the data cannot tell the two apart.
 - **Limit of the Last scan column**: Fleet reads the 100 newest scans once. A host outside them links to its own scans instead of being called unscanned.
 - **Known and left alone**: a Semgrep message in `tools/semgrep/rules/console.yml` still names `styles.css`; that folder is in an open Dependabot pull request.
+
+## Request limit per user, and refused reads (2026-12-28)
+
+The browser test "the keyboard reaches the skip button, every section and the user menu" failed in CI on #111: after a reload, Home's heading did not appear.
+
+**What was measured**: ten local runs of the dark project all passed, but the limit per user (50 at once, then 10 a second) refused 160 reads in them, every one with 429. The limit per address refused none. In 4 of the 10, reads of that very test were refused. **What was not**: `/auth/session` was never the one refused, so CI's failure was not reproduced. **Assumption**: in CI it was. The console then shows only an error, with no heading, until someone presses "Try again".
+
+**Owner decision (2026-12-28)**: raise the limit per user and let the console try again.
+
+- **Limit per user**: 200 requests at once, then 20 a second. The limit per address is unchanged (500 at once, then 100 a second) and still comes first. It is no longer ten users' budgets: two people behind one address can spend theirs in full at the same moment, and a third cannot.
+- **Refused reads**: the console waits as long as `Retry-After` says, at most 5 seconds, then reads again, at most twice. Without a wait it can read, it waits 1 second. The page shows that it is loading meanwhile; after the last try it shows the error and "Try again", as before.
+- **Never repeated**: a write, any other refusal, and a read whose page has been left.
+- **Checked**: the full browser suite passed ten times out of ten (71 of 71 each, light and dark), as five runs in a row on each of two fresh quickstarts side by side.
