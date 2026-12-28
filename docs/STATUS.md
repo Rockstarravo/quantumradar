@@ -2164,3 +2164,22 @@ The browser tests of the console redesign failed now and then: `GET /auth/sessio
 - **Address budget**: 500 at once, then 100 a second, which is ten users' budgets. Without files, opening Home costs 7 requests, so about 70 people behind one address can open it at the same moment.
 - **What it admits**: one address can now cause up to 100 session lookups or sign-in starts a second, against 20 before. A laptop with an in-memory database did about 11,000 of either a second. A sign-in start stores a row that expires after 10 minutes.
 - **Still true**: people behind one address share its budget, so enough traffic from one of them, signed in or not, can lock the others out. Avoiding that means looking up the session before the address check, which would let made-up cookies reach the database.
+
+## Simplicity cuts S1, S2, S3, S5 and S6 (#106, 2026-12-26)
+
+**Owner decision (2026-12-14)**: the simplicity list in [Decisions](DECISIONS.md#simplicity-2026-12-14). #106 had no entry here; this is it, written from its diff.
+
+- **S1**: `quantumradar setup` generates the collector CA unless the operator brings one: a root for 10 years and an issuer for 5 (`internal/identity/ca.go`). `server init` uses the same lifetimes.
+- **S2**: the server runs one worker inside it by default (`internal/worker`); `-worker=false` turns it off, and `cmd/worker` stays for larger installs.
+- **S3**: the analyst role is gone from the server. Migration 0013 deletes analyst sessions and allows only viewer, operator and administrator; a token with the old role gets no role.
+- **S5**: the README is one page for adopters; build and operating notes moved to `docs/DEVELOPMENT.md` and `docs/OPERATING.md`.
+- **S6**: the OpenAPI file lists only served routes, and `internal/httpapi/openapi_test.go` fails on a route that is not.
+
+## Clean-up: the last cuts, the release plan and the working rules (2026-12-28)
+
+- **Pull request titles**: Dependabot's own titles may pass 100 characters; the form is still checked. The author comes from the pull request event, never from the title. `scripts/ci/pr-title-test.sh` runs in stage 1 and checks both cases.
+- **Go comments**: comments no longer say a tool needs a newer Go. Every module has been on Go 1.27.5 since #100.
+- **S4**: `server doctor` and `collector managed-scan` are removed, with no shims; `quantumradar doctor` and `collector managed-run` do the same work. Their tests moved with every check kept. The browser test of collector health makes its waiting scans with `source-upload`, of a repository the collector is also assigned, because `managed-run` needs the server's plans before it scans (owner decision, 2026-12-28).
+- **Changed behaviour (owner decision, 2026-12-28)**: once delivering the backlog finds the server unavailable, `managed-run` does not ask for plans as well. It reports the outage once, sends its quiet heartbeat and keeps the backlog.
+- **S3, the console's part**: the console's role list, labels and tests no longer know the analyst role. The migrations and the server tests that refuse the role keep it.
+- **Guides**: the owner's draft adds [Decisions](DECISIONS.md) and the [release plan](RELEASE_PLAN.md), rewrites `AGENTS.md`, adds a root `CLAUDE.md` that loads it, and removes `CODEX_START.md`. CONTRIBUTING, Development, the baseline, the pull request template and the Makefile's first comment now match what CI does.

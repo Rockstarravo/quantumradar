@@ -1,5 +1,5 @@
-# Local commands for every CI check. `make ci` runs what CI runs, except the
-# container image builds and the arm64 runner. See CONTRIBUTING.md.
+# Local commands for the CI checks. `make ci` runs most of them; CONTRIBUTING.md
+# says what it leaves out.
 #
 # Tests that need PostgreSQL run when QR_TEST_DATABASE_URL names a server
 # whose role may create databases, and skip otherwise.

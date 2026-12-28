@@ -142,7 +142,7 @@ Every pull request, and every push to `main`, runs the CI workflow once. Its sta
 - **Build**: the release binaries for both architectures with GoReleaser, built twice to prove them reproducible and checked to be exactly what a release publishes; and the scanner image with its acceptance run and Trivy scan.
 - **End to end**: `docker compose up` from a clean checkout; browser tests in Chromium through the real Keycloak (`e2e/`), with axe accessibility checks and a fail on any CSP violation; a second start that must change nothing; `deploy/collector/install.sh` on the runner under real systemd, whose first run must deliver a scan, followed by its check, upgrade and uninstall; and a one-minute load smoke. The server image is scanned with Trivy.
 
-Branch protection needs only **✅ All required checks**. A daily vulnerability watch opens an issue when a new advisory affects `main`, without turning `main` red. [CONTRIBUTING.md](../CONTRIBUTING.md) lists every check, why it exists and the `make` target that runs it locally. `make ci` runs them all.
+Branch protection needs only **✅ All required checks**. A daily vulnerability watch opens an issue when a new advisory affects `main`, without turning `main` red. [CONTRIBUTING.md](../CONTRIBUTING.md) lists every check, why it exists and how to run it locally. `make ci` runs most of them.
 
 ## Releases
 
