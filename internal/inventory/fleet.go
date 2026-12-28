@@ -463,6 +463,10 @@ type Asset struct {
 	// Context is what operators have said about the host, for ranking its
 	// findings. Revision 0 means nobody has set it.
 	Context HostContext `json:"context"`
+	// FindingsByPriority counts all of the asset's current findings, in
+	// order High, Medium, Low, Unknown, then pending (not yet ranked).
+	// Every key is always present.
+	FindingsByPriority []Count `json:"findingsByPriority"`
 }
 
 // AssetScope is the active revision of one of an asset's scopes.
@@ -536,7 +540,7 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 				r := timestamp(*retired)
 				a.RetiredAt = &r
 			}
-			a.Scopes, a.Collectors = []AssetScope{}, []AssetAssignment{}
+			a.Scopes, a.Collectors, a.FindingsByPriority = []AssetScope{}, []AssetAssignment{}, priorityCounts()
 			page.Items = append(page.Items, a)
 		}
 		rows.Close()
@@ -552,12 +556,40 @@ func (s *Store) ListAssets(ctx context.Context, cursor string, limit int) (Asset
 		if err := s.assetScopes(ctx, tx, ids, byID); err != nil {
 			return err
 		}
-		return s.assetAssignments(ctx, tx, ids, byID)
+		if err := s.assetAssignments(ctx, tx, ids, byID); err != nil {
+			return err
+		}
+		return assetFindings(ctx, tx, ids, byID)
 	})
 	if err != nil {
 		return AssetPage{}, err
 	}
 	return page, nil
+}
+
+// assetFindings counts each asset's current findings by priority.
+func assetFindings(ctx context.Context, tx pgx.Tx, ids []string, byID map[string]*Asset) error {
+	rows, err := tx.Query(ctx, `SELECT f.asset_id::text, coalesce(fa.priority, $2), count(*)
+		FROM finding f LEFT JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)
+		WHERE f.asset_id = ANY($1::uuid[]) AND `+currentSQL+` GROUP BY 1, 2`, ids, PriorityPending)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var assetID, priority string
+		var n int64
+		if err := rows.Scan(&assetID, &priority, &n); err != nil {
+			return err
+		}
+		counts := byID[assetID].FindingsByPriority
+		for i := range counts {
+			if counts[i].Key == priority {
+				counts[i].Count = n
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // assetScopes adds each asset's active scopes, reading one more than the
