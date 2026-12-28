@@ -1,0 +1,4 @@
+.notices {
+  overflow-x: auto;
+  font-size: var(--qr-text-caption);
+}

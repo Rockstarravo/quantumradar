@@ -1,0 +1,6 @@
+.name {
+  font-weight: var(--qr-weight-medium);
+}
+.role {
+  color: var(--qr-color-text-muted);
+}

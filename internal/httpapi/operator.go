@@ -119,15 +119,18 @@ func OperatorHandler(svc OperatorService, verifier TokenVerifier, logger *slog.L
 		// services the operator does not run.
 		h.Set("Strict-Transport-Security", "max-age=31536000")
 		h.Set("Permissions-Policy", permissionsPolicy)
+		// The console's own files hold no data and need no sign-in or
+		// database work, so they spend no budget: one page is several
+		// files, and people behind one address share its budget.
+		if a.browser != nil && a.browser.Assets != nil && consolePath(r) {
+			serveConsole(w, r, a.browser.Assets, id)
+			return
+		}
 		if !allowSource(w, r, a.source, id) {
 			return
 		}
 		if r.URL.Path == securityTxtPath {
 			serveSecurityTxt(w, r, id)
-			return
-		}
-		if a.browser != nil && a.browser.Assets != nil && consolePath(r) {
-			serveConsole(w, r, a.browser.Assets, id)
 			return
 		}
 		if a.browser != nil {

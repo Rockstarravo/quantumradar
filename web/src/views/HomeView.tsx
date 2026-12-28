@@ -11,7 +11,8 @@ import {
   type Role,
 } from "../api";
 import { pending, priorityLabel } from "../priority";
-import { ratingWord } from "./Ratings";
+import { ratingLabel } from "../labels";
+import { RatingBadge } from "../ui";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
 
@@ -215,7 +216,7 @@ export function RatingCounts({ summary }: { summary: FindingSummary | null }) {
         {shown.map((c) => (
           <li key={c.key}>
             <strong>{c.count.toLocaleString()}</strong>{" "}
-            <span className={`rating rating-${c.key}`}>{c.key === pending ? priorityLabel(pending) : ratingWord(c.key)}</span>
+            <RatingBadge rating={c.key}>{c.key === pending ? priorityLabel(pending) : ratingLabel(c.key)}</RatingBadge>
           </li>
         ))}
       </ul>

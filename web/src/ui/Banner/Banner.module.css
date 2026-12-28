@@ -1,0 +1,30 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--qr-space-step-2);
+  padding: var(--qr-space-step-3) var(--qr-space-step-4);
+  border: 1px solid var(--qr-color-status-info-border);
+  border-radius: var(--qr-radius-card);
+  background: var(--qr-color-status-info-bg);
+  color: var(--qr-color-status-info-fg);
+  text-align: left;
+}
+
+.body {
+  flex: 1;
+}
+.success {
+  border-color: var(--qr-color-status-success-border);
+  background: var(--qr-color-status-success-bg);
+  color: var(--qr-color-status-success-fg);
+}
+.warning {
+  border-color: var(--qr-color-status-medium-border);
+  background: var(--qr-color-status-medium-bg);
+  color: var(--qr-color-status-medium-fg);
+}
+.error {
+  border-color: var(--qr-color-status-critical-border);
+  background: var(--qr-color-status-critical-bg);
+  color: var(--qr-color-status-critical-fg);
+}

@@ -113,10 +113,10 @@ test("a collector's stuck and dropped scans show in the console with a next step
   const openCollector = async (chip: string) => {
     await page.goto("/#/collectors");
     const row = page.getByRole("row").filter({ hasText: handle });
-    await expect(row.locator(".chip")).toHaveText(chip, { timeout: 30_000 });
+    await expect(row.locator("[data-state]")).toHaveText(chip, { timeout: 30_000 });
     await row.getByRole("button", { name: /^Details of collector/ }).click();
     const drawer = page.getByRole("dialog");
-    await expect(drawer.locator(".chip")).toHaveText(chip);
+    await expect(drawer.locator("[data-state]")).toHaveText(chip);
     return drawer;
   };
   const closeDrawer = async () => {
@@ -159,7 +159,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     drawer = await openCollector("Behind");
     await expect(drawer.getByText(/^1 scan is waiting to send, the oldest from (just now|\d+ minutes? ago)\.$/)).toBeVisible();
     await expect(drawer.getByText("It resends them on every run.")).toBeVisible();
-    await expectAccessible(page, ".drawer");
+    await expectAccessible(page, "[role=dialog]");
     await page.screenshot({ path: `${shots}/2-behind.png` });
     await closeDrawer();
 
@@ -185,7 +185,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     const confirm = drawer.getByRole("group", { name: /send scans again\?$/ });
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
     await confirm.getByRole("button", { name: "Reactivate" }).click();
-    await expect(drawer.locator(".chip")).toHaveText("Healthy", { timeout: 30_000 });
+    await expect(drawer.locator("[data-state]")).toHaveText("Healthy", { timeout: 30_000 });
     await closeDrawer();
 
     // A scan that waits longer than the spool keeps it expires: the next
@@ -203,7 +203,7 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await expect(drawer.getByText("1 scan from this host was dropped, so its findings may be out of date.")).toBeVisible();
     await expect(drawer.getByText(/1 too old to send/)).toBeVisible();
     await expect(drawer.getByRole("button", { name: "Copy the command sudo sh collector-install.sh --check" })).toBeVisible();
-    await expectAccessible(page, ".drawer");
+    await expectAccessible(page, "[role=dialog]");
     await page.screenshot({ path: `${shots}/5-scans-dropped.png` });
     await closeDrawer();
 
@@ -221,13 +221,13 @@ test("a collector's stuck and dropped scans show in the console with a next step
     await expect(async () => {
       await page.goto(`/#/findings?assetId=${asset}&algorithm=TLSv1`);
       await page.reload();
-      await expect(page.locator("td .priority")).toHaveText("High", { timeout: 2_000 });
+      await expect(page.locator("td [data-priority]")).toHaveText("High", { timeout: 2_000 });
     }).toPass({ timeout: 45_000, intervals: [2_000] });
     // The headline names the source that set it; NIST wins the tie with IETF.
     await expect(page.locator('td[data-label="Rating"]')).toHaveText("Disallowed · NIST");
     await page.getByRole("button", { name: /^Details: / }).click();
     const decision = page.getByRole("dialog");
-    const badges = decision.getByRole("list", { name: "Rating by source" }).locator(".source-badge");
+    const badges = decision.getByRole("list", { name: "Rating by source" }).locator("[data-rating]");
     await expect(badges).toHaveText(["NIST: Disallowed · sets the headline", "IETF: Disallowed", "BSI: Not covered", "UK NCSC: Disallowed"]);
     await expect(decision.getByRole("link", { name: "Read the source" }).first()).toHaveAttribute("rel", "noopener noreferrer");
     await expect(decision.getByText(/^Ranked by rule tlsv1 in rules /)).toBeVisible();

@@ -69,13 +69,18 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             e2e/package-lock.json
+            tools/ui-lint/package-lock.json
       # The lockfiles pin every package; install scripts never run.
       - name: Install from the lockfiles
         run: |
           npm ci --ignore-scripts --prefix web
           npm ci --ignore-scripts --prefix e2e
-      - name: oxlint (correctness, suspicious, React hooks, accessibility)
+          npm ci --ignore-scripts --prefix tools/ui-lint
+      - name: oxlint (correctness, React hooks, accessibility, components only) and generated files
         working-directory: web
+        run: npm run lint
+      - name: Stylelint (design tokens only) and the shrinking UI baselines
+        working-directory: tools/ui-lint
         run: npm run lint
       - name: Prettier
         run: |

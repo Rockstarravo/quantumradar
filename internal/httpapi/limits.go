@@ -18,7 +18,8 @@ type Limits struct {
 	// before any database work.
 	Collector *ratelimit.Limiter
 	// OperatorSource is keyed by source address and is checked before the
-	// bearer token is verified, bounding unauthenticated traffic.
+	// bearer token is verified or the session looked up, bounding
+	// unauthenticated traffic. The console's own files do not spend it.
 	OperatorSource *ratelimit.Limiter
 	// OperatorSubject is keyed by the verified token subject.
 	OperatorSubject *ratelimit.Limiter
@@ -29,12 +30,13 @@ const MaxLimiterKeys = 10_000
 
 // DefaultLimits returns the production budgets. Enrollment is rare and
 // one-time; collectors upload in bursts of batches; operators page through
-// lists. now may be nil.
+// lists. One address may be a whole office, so it gets ten operators'
+// budgets. now may be nil.
 func DefaultLimits(now func() time.Time) Limits {
 	return Limits{
 		Enrollment:      ratelimit.New(ratelimit.Limit{Rate: 0.2, Burst: 10}, MaxLimiterKeys, now),
 		Collector:       ratelimit.New(ratelimit.Limit{Rate: 10, Burst: 50}, MaxLimiterKeys, now),
-		OperatorSource:  ratelimit.New(ratelimit.Limit{Rate: 20, Burst: 100}, MaxLimiterKeys, now),
+		OperatorSource:  ratelimit.New(ratelimit.Limit{Rate: 100, Burst: 500}, MaxLimiterKeys, now),
 		OperatorSubject: ratelimit.New(ratelimit.Limit{Rate: 10, Burst: 50}, MaxLimiterKeys, now),
 	}
 }

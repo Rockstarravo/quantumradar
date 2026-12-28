@@ -1,0 +1,12 @@
+.icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--qr-size-icon-sm);
+  height: var(--qr-size-icon-sm);
+}
+
+.md {
+  width: var(--qr-size-icon-md);
+  height: var(--qr-size-icon-md);
+}

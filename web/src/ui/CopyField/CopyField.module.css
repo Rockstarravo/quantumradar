@@ -1,0 +1,9 @@
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qr-space-step-2);
+}
+
+.value {
+  font-size: var(--qr-text-secondary);
+}

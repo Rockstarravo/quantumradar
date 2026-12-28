@@ -1,35 +1,19 @@
 import { useEffect, useState } from "react";
 import { ApiError, describe } from "./api";
 import { SignInLink } from "./signin";
-import { CopyButton } from "./CopyButton";
+import { Button, CopyButton, Skeleton } from "./ui";
 import type { Load } from "./useLoad";
 
 // Status renders the loading and error states of a Load, or nothing once
 // it has a value. Loading shows placeholder lines, which fade in only after
 // a moment so a quick answer does not flash them.
 export function Status<T>({ load, retry }: { load: Load<T>; retry?: () => void }) {
-  if (load.state === "loading")
-    return (
-      <div className="skeleton" role="status">
-        <span className="visually-hidden">Loading…</span>
-        <span className="skeleton-line" aria-hidden="true" />
-        <span className="skeleton-line" aria-hidden="true" />
-        <span className="skeleton-line" aria-hidden="true" />
-      </div>
-    );
+  if (load.state === "loading") return <Skeleton />;
   if (load.state === "error") {
     return (
       <p className="error" role="alert">
         {describe(load.error)}{" "}
-        {load.error instanceof ApiError && load.error.status === 401 ? (
-          <SignInLink />
-        ) : (
-          retry && (
-            <button type="button" onClick={retry}>
-              Try again
-            </button>
-          )
-        )}
+        {load.error instanceof ApiError && load.error.status === 401 ? <SignInLink /> : retry && <Button onClick={retry}>Try again</Button>}
       </p>
     );
   }

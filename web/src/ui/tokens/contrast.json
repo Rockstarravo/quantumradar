@@ -1,0 +1,350 @@
+[
+  {
+    "on": "color.surface.page",
+    "text": "color.text.primary"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.text.primary"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.text.primary"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.text.muted"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.text.muted"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.text.muted"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.accent.default"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.accent.strong"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.focus"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.border.control"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.accent.default"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.accent.strong"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.focus"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.border.control"
+  },
+  {
+    "on": "color.accent.default",
+    "text": "color.text.on-accent"
+  },
+  {
+    "on": "color.accent.strong",
+    "text": "color.text.on-accent"
+  },
+  {
+    "on": "color.accent.soft",
+    "text": "color.accent.default"
+  },
+  {
+    "on": "color.accent.soft",
+    "text": "color.text.primary"
+  },
+  {
+    "on": "color.status.critical.bg",
+    "text": "color.status.critical.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.critical.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.critical.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.critical.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.critical.border"
+  },
+  {
+    "on": "color.status.high.bg",
+    "text": "color.status.high.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.high.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.high.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.high.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.high.border"
+  },
+  {
+    "on": "color.status.medium.bg",
+    "text": "color.status.medium.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.medium.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.medium.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.medium.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.medium.border"
+  },
+  {
+    "on": "color.status.low.bg",
+    "text": "color.status.low.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.low.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.low.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.low.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.low.border"
+  },
+  {
+    "on": "color.status.success.bg",
+    "text": "color.status.success.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.success.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.success.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.success.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.success.border"
+  },
+  {
+    "on": "color.status.info.bg",
+    "text": "color.status.info.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.info.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.info.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.info.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.info.border"
+  },
+  {
+    "on": "color.status.unknown.bg",
+    "text": "color.status.unknown.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.status.unknown.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.status.unknown.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.status.unknown.border"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.status.unknown.border"
+  },
+  {
+    "on": "color.priority.high.bg",
+    "text": "color.priority.high.fg"
+  },
+  {
+    "on": "color.priority.medium.bg",
+    "text": "color.priority.medium.fg"
+  },
+  {
+    "on": "color.priority.low.bg",
+    "text": "color.priority.low.fg"
+  },
+  {
+    "on": "color.priority.unknown.bg",
+    "text": "color.priority.unknown.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.rating.broken.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.rating.broken.border"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.rating.broken.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.rating.broken.border"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.rating.broken.fg"
+  },
+  {
+    "on": "color.surface.sunken",
+    "edge": "color.rating.broken.border"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.rating.disallowed.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.rating.disallowed.border"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.rating.disallowed.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.rating.disallowed.border"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.rating.disallowed.fg"
+  },
+  {
+    "on": "color.surface.sunken",
+    "edge": "color.rating.disallowed.border"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.rating.deprecated.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.rating.deprecated.border"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.rating.deprecated.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.rating.deprecated.border"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.rating.deprecated.fg"
+  },
+  {
+    "on": "color.surface.sunken",
+    "edge": "color.rating.deprecated.border"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.rating.acceptable.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.rating.acceptable.border"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.rating.acceptable.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.rating.acceptable.border"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.rating.acceptable.fg"
+  },
+  {
+    "on": "color.surface.sunken",
+    "edge": "color.rating.acceptable.border"
+  },
+  {
+    "on": "color.surface.raised",
+    "text": "color.rating.unknown.fg"
+  },
+  {
+    "on": "color.surface.raised",
+    "edge": "color.rating.unknown.border"
+  },
+  {
+    "on": "color.surface.page",
+    "text": "color.rating.unknown.fg"
+  },
+  {
+    "on": "color.surface.page",
+    "edge": "color.rating.unknown.border"
+  },
+  {
+    "on": "color.surface.sunken",
+    "text": "color.rating.unknown.fg"
+  },
+  {
+    "on": "color.surface.sunken",
+    "edge": "color.rating.unknown.border"
+  }
+]

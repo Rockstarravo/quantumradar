@@ -26,6 +26,11 @@
     "jsx-a11y/no-noninteractive-tabindex": ["error", { "roles": ["tabpanel", "region"], "tags": [] }],
     // The stylesheet import has no binding by design.
     "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    // Pages use the components in src/ui, which wrap these elements.
+    "react/forbid-elements": ["error", { "forbid": ["button", "input", "select", "textarea", "table", "dialog"] }],
+    // An inline style would break the console's CSP.
+    "react/forbid-dom-props": ["error", { "forbid": ["style"] }],
+    "jsx-a11y/control-has-associated-label": "error",
     // Style, not correctness.
     "unicorn/consistent-function-scoping": "off",
     "vitest/require-mock-type-parameters": "off"
@@ -34,7 +39,51 @@
     {
       // Tests render one view at a time on purpose.
       "files": ["**/*.test.ts", "**/*.test.tsx"],
-      "rules": { "no-await-in-loop": "off" }
+      "rules": { "no-await-in-loop": "off", "react/forbid-elements": "off" }
+    },
+    {
+      // The components themselves.
+      "files": ["src/ui/**"],
+      "rules": { "react/forbid-elements": "off" }
+    },
+    {
+      // A page's words come from labels.ts.
+      "files": ["src/views/**"],
+      "rules": { "react/jsx-no-literals": "error" }
+    },
+    // BASELINE: files from before the design system, one by one. It may only
+    // shrink: tools/ui-lint fails when a file no longer needs its entry.
+    {
+      "files": [
+        "src/Field.tsx",
+        "src/views/AddHost.tsx",
+        "src/views/CollectorsView.tsx",
+        "src/views/CoverageView.tsx",
+        "src/views/Enrollment.tsx",
+        "src/views/FindingsView.tsx",
+        "src/views/FleetView.tsx",
+        "src/views/HealthView.tsx",
+        "src/views/HomeView.tsx",
+        "src/views/ScanView.tsx",
+        "src/views/Schedule.tsx"
+      ],
+      "rules": { "react/forbid-elements": "off" }
+    },
+    {
+      "files": [
+        "src/views/AddHost.tsx",
+        "src/views/CollectorsView.tsx",
+        "src/views/CoverageView.tsx",
+        "src/views/Enrollment.tsx",
+        "src/views/FindingsView.tsx",
+        "src/views/FleetView.tsx",
+        "src/views/HealthView.tsx",
+        "src/views/HomeView.tsx",
+        "src/views/Ratings.tsx",
+        "src/views/ScanView.tsx",
+        "src/views/Schedule.tsx"
+      ],
+      "rules": { "react/jsx-no-literals": "off" }
     }
   ]
 }

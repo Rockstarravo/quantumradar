@@ -1,0 +1,68 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--qr-layer-overlay);
+  display: flex;
+  justify-content: flex-end;
+  background: var(--qr-color-scrim);
+  animation: appear var(--qr-motion-quick) ease-out;
+}
+
+.drawer {
+  box-sizing: border-box;
+  width: min(var(--qr-size-drawer), 100%);
+  height: 100%;
+  overflow-y: auto;
+  padding: 0 var(--qr-space-step-5) var(--qr-space-step-5);
+  border-left: 1px solid var(--qr-color-border-default);
+  background: var(--qr-color-surface-raised);
+  box-shadow: var(--qr-shadow-overlay);
+  animation: slide var(--qr-motion-quick) ease-out;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qr-space-step-4);
+  padding: var(--qr-space-step-4) 0;
+  background: var(--qr-color-surface-raised);
+}
+
+.head h2 {
+  margin: 0;
+  font-size: var(--qr-text-title);
+  overflow-wrap: anywhere;
+}
+
+/* The heading takes focus to be read out; it is not a control. */
+.head h2:focus {
+  outline: none;
+}
+
+.locked {
+  overflow: hidden;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .drawer {
+    animation: none;
+  }
+}

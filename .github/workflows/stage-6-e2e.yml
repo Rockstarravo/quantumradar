@@ -55,7 +55,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: e2e/package-lock.json
+          cache-dependency-path: |
+            e2e/package-lock.json
+            web/package-lock.json
       # The lockfile pins every package; install scripts never run. The
       # browser comes from Playwright's own download for this version.
       - name: Install Playwright and Chromium
@@ -72,7 +74,11 @@ jobs:
       # image, as an operator would, with no network.
       - name: Build the offline scanner image
         run: docker compose --profile source build scanner
-      - name: Console in the browser (sign-in, findings, wizard, collector health, golden answers, axe, CSP)
+      - name: Build the component gallery
+        run: |
+          npm ci --ignore-scripts --prefix web
+          npm run gallery:build --prefix web
+      - name: Console in the browser (sign-in, findings, wizard, collector health, golden answers, gallery, keyboard, axe, CSP)
         working-directory: e2e
         # Results, which can hold an enrollment authorization, stay in
         # RUNNER_TEMP and are never uploaded. The collector-health test runs
@@ -87,6 +93,7 @@ jobs:
           QR_E2E_CA="$RUNNER_TEMP/ca.pem" QR_E2E_ADMIN_PASSWORD_FILE="$RUNNER_TEMP/admin" QR_E2E_STATE="$RUNNER_TEMP/e2e" \
             QR_E2E_COLLECTOR="$RUNNER_TEMP/collector" QR_E2E_SHOTS="$RUNNER_TEMP/collector-states" \
             QR_E2E_SCANNER_IMAGE=quantumradar-scanner:local \
+            QR_E2E_GALLERY="$PWD/../web/dist-gallery" QR_E2E_SCREENS="$RUNNER_TEMP/screens" \
             npx playwright test
           rm -rf "$RUNNER_TEMP/admin" "$RUNNER_TEMP/e2e"
       - name: Screenshots of each collector state
@@ -95,6 +102,16 @@ jobs:
         with:
           name: collector-states
           path: ${{ runner.temp }}/collector-states/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      # For review against docs/design, not a gate. The test refuses to capture
+      # a page that shows an enrollment authorization or an install command.
+      - name: Screenshots of every page and the gallery, light and dark
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-screens
+          path: ${{ runner.temp }}/screens/*.png
           if-no-files-found: ignore
           retention-days: 14
       - name: A second start changes nothing

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ApiError, api, logout, roleRank, type Session } from "./api";
 import { Status } from "./Status";
 import { useLoad } from "./useLoad";
-import { ToastProvider } from "./Toast";
+import { roleLabel, routeText, ui } from "./labels";
+import { AppShell, Banner, ToastProvider, UserMenu, type IconName } from "./ui";
 import { CoverageView } from "./views/CoverageView";
 import { FindingsView } from "./views/FindingsView";
 import { ScanView } from "./views/ScanView";
@@ -10,23 +11,40 @@ import { CollectorsView } from "./views/CollectorsView";
 import { FleetView } from "./views/FleetView";
 import { HomeView } from "./views/HomeView";
 import { HealthView } from "./views/HealthView";
-import { SignInLink, takePlace } from "./signin";
+import { LicencesView } from "./views/LicencesView";
+import { SignInButton, takePlace } from "./signin";
 
 interface Route {
   path: string;
   label: string;
   minRole: keyof typeof roleRank;
+  // Where the side menu lists it, and with which icon. A page reached from
+  // elsewhere has neither.
+  menu?: { group: string; icon: IconName };
 }
 
+const { pages, groups } = routeText;
+
 const routes: Route[] = [
-  { path: "home", label: "Home", minRole: "viewer" },
-  { path: "coverage", label: "Coverage", minRole: "viewer" },
-  { path: "findings", label: "Findings", minRole: "viewer" },
-  { path: "scan", label: "Scans", minRole: "viewer" },
-  { path: "fleet", label: "Fleet", minRole: "operator" },
-  { path: "collectors", label: "Collectors", minRole: "operator" },
-  { path: "health", label: "System health", minRole: "administrator" },
+  { path: "home", label: pages.home, minRole: "viewer", menu: { group: groups.overview, icon: "house" } },
+  { path: "coverage", label: pages.coverage, minRole: "viewer", menu: { group: groups.overview, icon: "gauge" } },
+  { path: "findings", label: pages.findings, minRole: "viewer", menu: { group: groups.risk, icon: "shield-alert" } },
+  { path: "fleet", label: pages.fleet, minRole: "operator", menu: { group: groups.inventory, icon: "server" } },
+  { path: "collectors", label: pages.collectors, minRole: "operator", menu: { group: groups.inventory, icon: "activity" } },
+  { path: "scan", label: pages.scan, minRole: "viewer", menu: { group: groups.inventory, icon: "scan-search" } },
+  { path: "health", label: pages.health, minRole: "administrator", menu: { group: groups.administration, icon: "circle-check" } },
+  { path: "licences", label: ui.licences, minRole: "viewer" },
 ];
+
+// menuFor groups the pages a role may open, leaving out empty groups.
+function menuFor(allowed: Route[], active: Route | undefined) {
+  return Object.values(groups).flatMap((title) => {
+    const links = allowed.flatMap((r) =>
+      r.menu?.group === title ? [{ href: `#/${r.path}`, label: r.label, icon: r.menu.icon, current: r === active }] : [],
+    );
+    return links.length > 0 ? [{ title, links }] : [];
+  });
+}
 
 // The route lives in the fragment, so the server only ever serves the page
 // itself and the console needs no server-side routes. A view's own state,
@@ -62,9 +80,9 @@ function useHashRoute() {
 function SignIn() {
   return (
     <main className="signin">
-      <h1>QuantumRadar</h1>
-      <p>Sign in with your organization's account to see the inventory.</p>
-      <SignInLink className="button" label="Sign in" />
+      <h1>{ui.product}</h1>
+      <p>{routeText.signInHelp}</p>
+      <SignInButton label={routeText.signIn} />
     </main>
   );
 }
@@ -93,44 +111,26 @@ export function App() {
       await logout();
       window.location.assign("/");
     } catch {
-      setSignOutError("Signing out failed; close the browser to end the session.");
+      setSignOutError(routeText.signOutFailed);
     }
   };
 
   return (
-    <>
-      <header>
-        <strong>QuantumRadar</strong>
-        <nav aria-label="Sections">
-          {allowed.map((r) => (
-            <a key={r.path} href={`#/${r.path}`} aria-current={r === active ? "page" : undefined}>
-              {r.label}
-            </a>
-          ))}
-        </nav>
-        <span className="who">
-          {me.name || me.subject} · {me.role}
-        </span>
-        <button type="button" onClick={signOut}>
-          Sign out
-        </button>
-      </header>
-      {signOutError && (
-        <p className="error" role="alert">
-          {signOutError}
-        </p>
-      )}
-      <ToastProvider>
-        <main>
-          {active?.path === "home" && <HomeView role={me.role} />}
-          {active?.path === "coverage" && <CoverageView />}
-          {active?.path === "findings" && <FindingsView query={route.query} />}
-          {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
-          {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
-          {active?.path === "collectors" && <CollectorsView query={route.query} />}
-          {active?.path === "health" && <HealthView />}
-        </main>
-      </ToastProvider>
-    </>
+    <ToastProvider>
+      <AppShell
+        groups={menuFor(allowed, active)}
+        user={<UserMenu person={me.name || me.subject} roleName={roleLabel(me.role)} licencesHref="#/licences" onSignOut={() => void signOut()} />}
+      >
+        {signOutError && <Banner tone="error">{signOutError}</Banner>}
+        {active?.path === "home" && <HomeView role={me.role} />}
+        {active?.path === "coverage" && <CoverageView />}
+        {active?.path === "findings" && <FindingsView query={route.query} />}
+        {active?.path === "scan" && <ScanView scanId={route.arg} query={route.query} role={me.role} />}
+        {active?.path === "fleet" && <FleetView add={route.path === "fleet" && route.arg === "add"} />}
+        {active?.path === "collectors" && <CollectorsView query={route.query} />}
+        {active?.path === "health" && <HealthView />}
+        {active?.path === "licences" && <LicencesView />}
+      </AppShell>
+    </ToastProvider>
   );
 }

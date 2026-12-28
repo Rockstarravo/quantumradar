@@ -1,0 +1,4 @@
+# Generated; checked by npm run generated.
+src/ui/tokens/tokens.css
+src/ui/icons/icons.ts
+src/gallery/themes.css

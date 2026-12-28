@@ -10,10 +10,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
+	"github.com/Rockstarravo/quantumradar/internal/inventory"
 	"github.com/Rockstarravo/quantumradar/internal/oidc"
 	"github.com/Rockstarravo/quantumradar/internal/ratelimit"
 )
@@ -185,5 +187,120 @@ func TestHandlersRequireTheirLimiters(t *testing.T) {
 			}()
 			build()
 		}()
+	}
+}
+
+// sessionCounter counts session lookups, the database work a request with
+// a session cookie costs. It knows no session.
+type sessionCounter struct {
+	fakeOperatorService
+	lookups atomic.Int32
+}
+
+func (s *sessionCounter) LookupSession(context.Context, []byte, bool) (inventory.Session, error) {
+	s.lookups.Add(1)
+	return inventory.Session{}, &inventory.Error{Kind: inventory.KindUnauthenticated, Code: "unauthenticated"}
+}
+
+func TestConsoleFilesSpendNoRequestBudget(t *testing.T) {
+	c := &frozenClock{t: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
+	assets := fstest.MapFS{
+		"index.html":            {Data: []byte("<!doctype html>")},
+		"assets/app-1a2b.js":    {Data: []byte("1")},
+		"assets/app-1a2b.css":   {Data: []byte("body{}")},
+		"assets/font-1a.woff2":  {Data: []byte("font")},
+		"assets/not-served.txt": {Data: []byte("text")},
+	}
+	limits := httpapi.Limits{OperatorSource: tight(c.now, 2), OperatorSubject: tight(c.now, 2)}
+	srv := httptest.NewTLSServer(httpapi.OperatorHandler(&fakeOperatorService{}, fakeVerifier{}, slog.New(slog.DiscardHandler), limits,
+		&httpapi.BrowserLogin{Flow: &fakeFlow{}, Origin: uiOrigin, Assets: assets}))
+	t.Cleanup(srv.Close)
+	files := func(when string) {
+		t.Helper()
+		for _, path := range []string{"/", "/index.html", "/assets/app-1a2b.js", "/assets/app-1a2b.css", "/assets/font-1a.woff2"} {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				if resp, _ := get(t, srv, method, path); resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s, %s %s: %d", when, method, path, resp.StatusCode)
+				}
+			}
+		}
+	}
+	files("with the budget unspent")
+	// The files left the whole budget: two requests, then no more. A path
+	// that only looks like a file's, or writes to one, is counted too.
+	for _, req := range [][2]string{{http.MethodGet, "/v1/coverage"}, {http.MethodPost, "/assets/app-1a2b.js"}} {
+		if resp, _ := get(t, srv, req[0], req[1]); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%v: %d", req, resp.StatusCode)
+		}
+	}
+	for _, req := range [][2]string{
+		{http.MethodGet, "/v1/coverage"}, {http.MethodGet, "/auth/session"}, {http.MethodGet, "/auth/login"},
+		{http.MethodPost, "/assets/app-1a2b.js"}, {http.MethodGet, "/assetsx/app-1a2b.js"},
+	} {
+		if resp, _ := get(t, srv, req[0], req[1]); resp.StatusCode != http.StatusTooManyRequests {
+			t.Fatalf("over budget, %v: %d", req, resp.StatusCode)
+		}
+	}
+	files("with the budget spent")
+}
+
+// People behind one address, such as an office, share its budget. It must
+// hold several of them at their own full budget, so that one busy person
+// does not lock out the others.
+func TestSignedInUsersOnOneAddressKeepTheirOwnBudgets(t *testing.T) {
+	c := &frozenClock{t: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
+	v := fakeVerifier{}
+	people := []string{"p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}
+	for _, p := range people {
+		v[p] = oidc.Principal{Subject: p, Role: oidc.RoleViewer}
+	}
+	srv := httptest.NewServer(httpapi.OperatorHandler(&fakeOperatorService{}, v, slog.New(slog.DiscardHandler), httpapi.DefaultLimits(c.now), nil))
+	t.Cleanup(srv.Close)
+	for _, p := range people {
+		for i := range 50 {
+			if r := call(t, srv, http.MethodGet, "/v1/coverage", "Bearer "+p); r.status != http.StatusOK {
+				t.Fatalf("%s, request %d: %d %v", p, i+1, r.status, r.body)
+			}
+		}
+		// Their own budget still ends at 50.
+		expectError(t, call(t, srv, http.MethodGet, "/v1/coverage", "Bearer "+p), http.StatusTooManyRequests, "rate_limited")
+	}
+}
+
+// Without a sign-in, the address budget is the only one: past it nothing
+// reaches the session store or the token verifier, whatever is presented.
+func TestRequestsWithoutASignInStopAtTheAddressBudget(t *testing.T) {
+	c := &frozenClock{t: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
+	svc, v := &sessionCounter{}, &countingVerifier{fakeVerifier: fakeVerifier{}}
+	srv := httptest.NewTLSServer(httpapi.OperatorHandler(svc, v, slog.New(slog.DiscardHandler), httpapi.DefaultLimits(c.now),
+		&httpapi.BrowserLogin{Flow: &fakeFlow{}, Origin: uiOrigin}))
+	t.Cleanup(srv.Close)
+	credentials := [][]string{
+		{"Cookie", "__Host-qr_session=" + strings.Repeat("A", 43)},
+		{"Authorization", "Bearer forged"},
+	}
+	const budget = 500
+	for i := range budget {
+		if resp, body := get(t, srv, http.MethodGet, "/v1/coverage", credentials[i%2]...); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("request %d: %d %s", i+1, resp.StatusCode, body)
+		}
+	}
+	if svc.lookups.Load() != budget/2 || v.calls.Load() != budget/2 {
+		t.Fatalf("within the budget: %d lookups, %d verifications", svc.lookups.Load(), v.calls.Load())
+	}
+	for i := range 20 {
+		if resp, body := get(t, srv, http.MethodGet, "/v1/coverage", credentials[i%2]...); resp.StatusCode != http.StatusTooManyRequests {
+			t.Fatalf("past the budget: %d %s", resp.StatusCode, body)
+		}
+	}
+	if svc.lookups.Load() != budget/2 || v.calls.Load() != budget/2 {
+		t.Fatal("a request past the address budget reached the session store or the verifier")
+	}
+	// It refills at 100 a second.
+	c.advance(10 * time.Millisecond)
+	for _, want := range []int{http.StatusUnauthorized, http.StatusTooManyRequests} {
+		if resp, _ := get(t, srv, http.MethodGet, "/v1/coverage", credentials[0]...); resp.StatusCode != want {
+			t.Fatalf("after 10 ms: %d, want %d", resp.StatusCode, want)
+		}
 	}
 }

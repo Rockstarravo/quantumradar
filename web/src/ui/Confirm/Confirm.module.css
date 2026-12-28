@@ -1,0 +1,9 @@
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--qr-space-step-2);
+  padding: var(--qr-space-step-2) var(--qr-space-step-3);
+  border: 1px solid var(--qr-color-status-critical-border);
+  border-radius: var(--qr-radius-control);
+}

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, describe, type EnrollmentStatus } from "../api";
-import { CopyButton } from "../CopyButton";
 import { Field } from "../Field";
 import { caFile, installCommand, releasePattern, remaining, serverPattern, usableCA, type InstallSettings } from "../install";
 import { OutcomeLine, useAction } from "../useAction";
 import { usePoll } from "../usePoll";
-import { Confirm } from "../Confirm";
 import { SignInLink } from "../signin";
+import { CopyButton, Confirm } from "../ui";
 
 // How long the authorization stays on the page, and how often the page
 // asks whether the collector has enrolled.

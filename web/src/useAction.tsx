@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ApiError, describe, type Ack } from "./api";
 import { SignInLink } from "./signin";
-import { useToast } from "./Toast";
+import { useToast } from "./ui";
 
 export interface Outcome {
   busy: boolean;

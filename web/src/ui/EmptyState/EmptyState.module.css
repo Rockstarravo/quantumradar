@@ -1,0 +1,19 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--qr-space-step-3);
+  padding: var(--qr-space-step-6);
+  color: var(--qr-color-text-muted);
+  text-align: center;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.title {
+  color: var(--qr-color-text-primary);
+  font-size: var(--qr-text-section);
+  font-weight: var(--qr-weight-strong);
+}

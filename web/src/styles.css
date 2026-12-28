@@ -1,97 +1,20 @@
+/* The pages' own rules from before the design system. They read its tokens
+   through these names and go away as each page moves onto src/ui. */
 :root {
-  color-scheme: light dark;
-  --fg: #1b1f24;
-  --muted: #5b6470;
-  --bg: #ffffff;
-  --panel: #f4f6f8;
-  --line: #d6dbe1;
-  --accent: #1f5fbf;
-  --danger: #b42318;
-  --ok: #1a7f37;
-  --warn: #9a5b00;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
-  line-height: 1.5;
-  color: var(--fg);
-  background: var(--bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fg: #e6e9ed;
-    --muted: #a0a9b4;
-    --bg: #14171b;
-    --panel: #1d2127;
-    --line: #333a43;
-    --accent: #7fb0ff;
-    --danger: #ff8a80;
-    --ok: #57d07a;
-    --warn: #f0b45a;
-  }
-}
-
-body {
-  margin: 0;
-}
-
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.25rem;
-  padding: 0.75rem 1.5rem;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-
-header nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  flex: 1;
-}
-
-header nav a {
-  color: var(--fg);
-  text-decoration: none;
-  padding: 0.25rem 0;
-  border-bottom: 2px solid transparent;
-}
-
-header nav a[aria-current="page"] {
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-
-.who {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-main {
-  padding: 1rem 1.5rem 3rem;
-  max-width: 72rem;
+  --fg: var(--qr-color-text-primary);
+  --muted: var(--qr-color-text-muted);
+  --bg: var(--qr-color-surface-raised);
+  --panel: var(--qr-color-surface-sunken);
+  --line: var(--qr-color-border-default);
+  --accent: var(--qr-color-accent-default);
+  --danger: var(--qr-color-status-critical-fg);
+  --ok: var(--qr-color-status-success-fg);
+  --warn: var(--qr-color-status-medium-fg);
 }
 
 h1 {
   font-size: 1.4rem;
   margin: 0.5rem 0 1rem;
-}
-
-a {
-  color: var(--accent);
-}
-
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-pre.code:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 button,
@@ -263,12 +186,6 @@ select {
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
-}
-
-select:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .panel {
@@ -580,42 +497,6 @@ input:disabled {
   }
 }
 
-/* Drawers: a modal panel on the right, full width on small screens. */
-.drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(0 0 0 / 35%);
-  display: flex;
-  justify-content: flex-end;
-  z-index: 10;
-}
-
-.drawer {
-  background: var(--bg);
-  width: min(32rem, 100%);
-  height: 100%;
-  overflow-y: auto;
-  padding: 1rem 1.25rem;
-  border-left: 1px solid var(--line);
-  box-shadow: -2px 0 12px rgb(0 0 0 / 20%);
-}
-
-.drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.drawer-head h2 {
-  margin: 0;
-  font-size: 1.2rem;
-}
-
-.drawer-head h2:focus {
-  outline: none;
-}
-
 /* Findings: summary cards, filters and concern badges. */
 .cards {
   display: grid;
@@ -688,7 +569,7 @@ button.card[aria-pressed="true"] {
   color: var(--warn);
 }
 
-.drawer code {
+[role="dialog"] code {
   overflow-wrap: anywhere;
 }
 
@@ -754,26 +635,6 @@ button.card[aria-pressed="true"] {
     text-align: left;
   }
 
-  /* The sections take a row of their own, wrapping if they must, instead
-     of a narrow column between the name and the account. */
-  header {
-    padding: 0.6rem 1rem;
-  }
-
-  header .who {
-    margin-left: auto;
-  }
-
-  header nav {
-    order: 3;
-    flex: 1 0 100%;
-    gap: 0.25rem 1rem;
-  }
-
-  header nav a {
-    white-space: nowrap;
-  }
-
   /* A row's actions, which have no label, sit side by side. */
   table.stack td:not([data-label]) {
     display: flex;
@@ -782,42 +643,6 @@ button.card[aria-pressed="true"] {
     gap: 0.75rem;
     padding-top: 0.5rem;
   }
-}
-
-/* State chips: a word with a tone, never a colour alone. */
-.chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.chip {
-  display: inline-block;
-  padding: 0 0.5rem;
-  border: 1px solid currentColor;
-  border-radius: 0.6rem;
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
-.chip-ok {
-  color: var(--ok);
-}
-
-.chip-warn {
-  color: var(--warn);
-}
-
-.chip-bad {
-  color: var(--danger);
-}
-
-.chip-running {
-  color: var(--accent);
-}
-
-.chip-muted {
-  color: var(--muted);
 }
 
 .scan-progress {
@@ -847,142 +672,15 @@ p.live {
   margin-left: 0.75rem;
 }
 
-/* Loading placeholders. They fade in after a moment, so a quick answer
-   never flashes them, then pulse gently. */
-.skeleton {
-  display: grid;
-  gap: 0.6rem;
-  max-width: 40rem;
-  margin: 1rem 0;
-  opacity: 0;
-  animation: fade-in 0.2s ease-out 0.25s forwards;
-}
-
-.skeleton-line {
-  display: block;
-  height: 0.9rem;
-  border-radius: 4px;
-  background: var(--line);
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
-.skeleton-line:nth-child(3) {
-  width: 85%;
-}
-
-.skeleton-line:nth-child(4) {
-  width: 60%;
-}
-
-@keyframes fade-in {
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
 p.busy {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-/* Toasts: confirmations at the bottom, above everything but a drawer's
-   own backdrop. */
-.toasts {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
-  max-width: calc(100% - 2rem);
-  pointer-events: none;
-}
-
-.toast {
-  margin: 0;
-  padding: 0.6rem 0.9rem;
-  border: 1px solid var(--ok);
-  border-left-width: 4px;
-  border-radius: 6px;
-  background: var(--bg);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
-  animation: rise 0.18s ease-out;
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(0.5rem);
-  }
-}
-
-/* Drawers slide in over a fading backdrop. */
-.drawer-backdrop {
-  animation: appear 0.15s ease-out;
-}
-
-.drawer {
-  animation: slide-in 0.2s ease-out;
-}
-
-@keyframes slide-in {
-  from {
-    transform: translateX(2rem);
-    opacity: 0;
-  }
-}
-
-body.modal-open {
-  overflow: hidden;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .skeleton {
-    animation: none;
-    opacity: 1;
-  }
-
-  .skeleton-line,
-  .toast,
-  .drawer,
-  .drawer-backdrop,
-  .confirm {
-    animation: none;
-  }
-}
-
-/* An identifier with its copy button. */
-.id-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-}
-
 button.small {
   padding: 0.1rem 0.45rem;
   font-size: 0.8rem;
-}
-
-/* An action that cannot be undone asks first, in place. */
-.confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--danger);
-  border-radius: 0.4rem;
-  animation: fade-in 0.15s ease-out;
 }
 
 button.danger {
@@ -1005,40 +703,6 @@ button.danger {
 
 .next-steps p {
   margin: 0.4rem 0;
-}
-
-/* Priorities: a badge per finding, the assumed marker and the reasons. The
-   word always carries the meaning; colour only repeats it. */
-.priority {
-  display: inline-block;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.priority-high {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.priority-medium {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-
-.priority-low {
-  border-color: var(--ok);
-  color: var(--ok);
-}
-
-.priority-unknown,
-.priority-pending {
-  border-style: dashed;
-  color: var(--muted);
-  font-weight: 400;
 }
 
 .priority-cell {
@@ -1067,7 +731,7 @@ ul.reasons {
   padding-left: 1.25rem;
 }
 
-.drawer h4 {
+[role="dialog"] h4 {
   margin: 0.75rem 0 0.25rem;
 }
 
@@ -1123,50 +787,6 @@ dl.advice dd + dd {
   font-weight: 600;
 }
 
-/* Ratings: the headline with its source, a badge per source, and the
-   quotes that say why. Colour follows severity; the words carry the meaning. */
-.rating,
-.source-badge {
-  display: inline-block;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.rating-broken,
-.rating-disallowed {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.rating-deprecated {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-
-.rating-acceptable {
-  border-color: var(--ok);
-  color: var(--ok);
-}
-
-.rating-unknown,
-.rating-none,
-.rating-pending {
-  border-style: dashed;
-  color: var(--muted);
-}
-
-.source-badge {
-  white-space: normal;
-}
-
-.source-badge.headline {
-  border-width: 2px;
-}
-
 .source-badges {
   list-style: none;
   padding: 0;
@@ -1193,4 +813,19 @@ dl.advice dd + dd {
   gap: 0.5rem 1.25rem;
   list-style: none;
   padding: 0;
+}
+
+/* Badges side by side, with the reason after them. */
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin-right: 0.5rem;
+}
+
+.id-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
 }

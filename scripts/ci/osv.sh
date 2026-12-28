@@ -3,7 +3,7 @@
 # Any known vulnerability fails, reachable or not, and so does a license
 # outside the allowlist. With --tools it scans the pinned tool modules
 # instead, for vulnerabilities only, since tools are not distributed: the Go
-# tool modules, Semgrep and the browser tests (e2e/).
+# tool modules, Semgrep, the browser tests (e2e/) and Stylelint.
 # usage: scripts/ci/osv.sh [--tools] [BINDIR]
 set -eu
 mode=shipped
@@ -14,7 +14,7 @@ trap 'rm -f "$out"' EXIT
 set +e
 if [ "$mode" = tools ]; then
   "$bin/osv-scanner" scan source --no-call-analysis=go -L tools/go.mod -L tools/osv/go.mod -L tools/lint/go.mod -L tools/gitleaks/go.mod -L tools/goreleaser/go.mod \
-    -L tools/semgrep/requirements.txt -L e2e/package-lock.json \
+    -L tools/semgrep/requirements.txt -L e2e/package-lock.json -L tools/ui-lint/package-lock.json \
     --format markdown --output-file "$out"
 else
   "$bin/osv-scanner" scan source --no-call-analysis=go -L go.mod -L web/package-lock.json \

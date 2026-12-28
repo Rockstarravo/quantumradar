@@ -1,0 +1,35 @@
+/* What every page starts from: the theme, the type and the focus ring. */
+html {
+  color: var(--qr-color-text-primary);
+  background: var(--qr-color-surface-page);
+}
+
+body {
+  margin: 0;
+  font-family: var(--qr-font-body);
+  font-size: var(--qr-text-body);
+  line-height: var(--qr-leading-text);
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--qr-font-mono);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: var(--qr-leading-heading);
+  font-weight: var(--qr-weight-strong);
+}
+
+a {
+  color: var(--qr-color-accent-default);
+}
+
+:focus-visible {
+  outline: 2px solid var(--qr-color-focus);
+  outline-offset: 2px;
+}

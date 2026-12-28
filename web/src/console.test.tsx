@@ -17,8 +17,7 @@ import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsVie
 import { checkLink } from "./views/HealthView";
 import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
 import { Status, relativeTime } from "./Status";
-import { ToastProvider, toastMs, useToast } from "./Toast";
-import { Drawer } from "./Drawer";
+import { Drawer, ToastProvider, toastMs, useToast } from "./ui";
 import { rememberPlace, safePlace, takePlace } from "./signin";
 import type { ScanStatus } from "./api";
 
@@ -581,7 +580,7 @@ group("console", () => {
     fireEvent.click(opener);
     fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(screen.queryByRole("dialog")).not.toBeNull();
-    fireEvent.mouseDown(document.querySelector(".drawer-backdrop")!);
+    fireEvent.mouseDown(document.querySelector("[data-backdrop]")!);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -635,7 +634,7 @@ group("console", () => {
     render(<App />);
     const table = await screen.findByRole("table");
     const rows = within(table).getAllByRole("row");
-    expect(within(rows[1]!).getByText("High").className).toBe("priority priority-high");
+    expect(within(rows[1]!).getByText("High").dataset.priority).toBe("high");
     expect(within(rows[1]!).queryByText("assumed")).toBeNull();
     expect(within(rows[2]!).getByText("Medium")).toBeTruthy();
     expect(within(rows[2]!).getByText("assumed").getAttribute("title")).toBe(
@@ -875,13 +874,13 @@ group("console", () => {
     expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("rating");
     const rows = within(table).getAllByRole("row");
     expect(within(rows[0]!).getAllByRole("columnheader")[0]!.textContent).toBe("Rating");
-    expect(within(rows[1]!).getByText("Disallowed · NIST").className).toBe("rating rating-disallowed");
+    expect(within(rows[1]!).getByText("Disallowed · NIST").dataset.rating).toBe("disallowed");
     expect(within(rows[2]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but needs what the key is used for.");
     expect(within(rows[3]!).getByText("Not rated").getAttribute("title")).toBe("No source used by the rules rates it.");
     expect(rows[4]!.querySelector('td[data-label="Rating"]')?.textContent).toBe("Not rated yet");
     expect(within(rows[5]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but cannot rate it from what is known.");
     fireEvent.click(within(rows[5]!).getByRole("button", { name: /^Details/ }));
-    const badge = within(screen.getByRole("dialog")).getAllByRole("listitem")[0]!.querySelector(".source-badge");
+    const badge = within(screen.getByRole("dialog")).getAllByRole("listitem")[0]!.querySelector("[data-rating]");
     expect(badge?.textContent).toBe("NIST: Can't tell");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expectLabelledByColumn(table);
@@ -901,14 +900,14 @@ group("console", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
     const d = within(screen.getByRole("dialog"));
     const badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
-    expect(badges.map((b) => b.querySelector(".source-badge")!.textContent)).toEqual([
+    expect(badges.map((b) => b.querySelector("[data-rating]")!.textContent)).toEqual([
       "NIST: Disallowed · sets the headline",
       "IETF: Disallowed",
       "BSI: Not covered",
       "UK NCSC: Not covered",
     ]);
-    expect(badges[0]!.querySelector(".source-badge")!.className).toBe("source-badge rating-disallowed headline");
-    expect(badges[2]!.querySelector(".source-badge")!.className).toBe("source-badge rating-none");
+    expect(badges[0]!.querySelector<HTMLElement>("[data-rating]")!.dataset.rating).toBe("disallowed");
+    expect(badges[2]!.querySelector<HTMLElement>("[data-rating]")!.dataset.rating).toBe("none");
 
     // Why this rating: each source's own words, with where they come from.
     const nist = within(badges[0]!);
@@ -1029,7 +1028,7 @@ group("console", () => {
     window.location.hash = `#/findings?assetId=${host}&algorithm=tlsv1&concern=weak_key&priority=high&state=stale`;
     render(<App />);
     await screen.findByRole("table");
-    expect(document.querySelector("header .who")!.textContent).toBe("Olga Operator · viewer");
+    expect(screen.getByRole("banner").textContent).toBe("Olga Operator Viewer");
     expect(screen.queryByText(/0c9a6e1e/)).toBeNull();
     const active = within(screen.getByRole("group", { name: "Active filters" }));
     expect(active.getAllByRole("button").map((b) => b.textContent)).toEqual([
@@ -1051,7 +1050,7 @@ group("console", () => {
     window.location.hash = "#/findings?assetId=33333333-3333-4333-8333-333333333333";
     render(<App />);
     expect(await screen.findByRole("button", { name: "Reset host · the chosen host" })).toBeTruthy();
-    expect(document.querySelector("header .who")!.textContent).toBe("viewer-1 · viewer");
+    expect(screen.getByRole("banner").textContent).toBe("viewer-1 Viewer");
     act(() => {
       window.location.hash = "#/findings?assetId=11111111-1111-4111-8111-111111111111";
     });
@@ -1080,15 +1079,15 @@ group("console", () => {
     fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
     let d = within(screen.getByRole("dialog"));
     let badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
-    expect(badges[0]!.querySelector(".source-badge")!.textContent).toBe("NIST: Can't tell: needs what the key is used for, made_up_fact");
-    expect(badges[0]!.querySelector(".source-badge")!.className).toBe("source-badge rating-unknown");
+    expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Can't tell: needs what the key is used for, made_up_fact");
+    expect(badges[0]!.querySelector<HTMLElement>("[data-rating]")!.dataset.rating).toBe("unknown");
     expect(d.getByText("No source gives a known rating, so the headline is not known.")).toBeTruthy();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
 
     fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
     d = within(screen.getByRole("dialog"));
     badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
-    expect(badges[0]!.querySelector(".source-badge")!.textContent).toBe("NIST: Disallowed · sets the headline");
+    expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Disallowed · sets the headline");
     expect(d.getAllByText("The quoted text returns once this finding is ranked again.")).toHaveLength(2);
   });
 
@@ -1118,6 +1117,36 @@ group("console", () => {
     expect(d.getByText("odd")).toBeTruthy();
   });
 
+  it("groups the side menu, and opens the licences from the user menu", async () => {
+    replies["/auth/session"] = json(200, { subject: "an-1", role: "analyst" });
+    replies["/v1/coverage"] = json(200, coverage);
+    render(<App />);
+    const nav = await screen.findByRole("navigation", { name: "Sections" });
+    const groups = within(nav).getAllByRole("list");
+    // An analyst has no administration page, so that group is not there.
+    expect(
+      groups.map((g) => [
+        g.getAttribute("aria-label"),
+        within(g)
+          .getAllByRole("link")
+          .map((l) => l.textContent),
+      ]),
+    ).toEqual([
+      ["Overview", ["Home", "Coverage"]],
+      ["Risk", ["Findings"]],
+      ["Inventory", ["Scans"]],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "an-1 Analyst" }));
+    // The test's document does not follow links; the browser tests do.
+    expect(screen.getByRole("link", { name: "Licences" }).getAttribute("href")).toBe("#/licences");
+    act(() => {
+      window.location.hash = "#/licences";
+    });
+    const notices = await screen.findByRole("region", { name: "Third-party notices" });
+    for (const part of ["Lucide icons", "Inter (Latin subset)", "react-dom", "Go standard library"]) expect(notices.textContent).toContain(part);
+    expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
+  });
+
   it("signs out with the CSRF token", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
@@ -1126,7 +1155,8 @@ group("console", () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, hash: "", assign });
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Viewer|Operator|Administrator/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
     const logout = requests.find((r) => r.url === "/auth/logout");
     expect(logout?.init?.method).toBe("POST");
@@ -2716,7 +2746,7 @@ group("live views", () => {
     await tick(0);
     expect(writes().at(-1)).toMatchObject({ method: "POST", url: `/v1/scans/${scanA}/projection/retry`, body: undefined });
     expect(writes().at(-1)?.headers["X-CSRF-Token"]).toBe(csrf);
-    expect(screen.getByText("Queued again. The findings will update shortly.", { selector: ".toast *, .toast" })).toBeTruthy();
+    expect(screen.getByText("Queued again. The findings will update shortly.", { selector: "[data-toast] *, [data-toast]" })).toBeTruthy();
     // The page reads the scan again at once, then keeps watching it.
     expect(requests.filter((r) => r.url === `/v1/scans/${scanA}`)).toHaveLength(2);
     expect(screen.getByText("Updating findings")).toBeTruthy();
@@ -2872,8 +2902,8 @@ group("live views", () => {
     await tick(0);
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     // The server's rule decides; an unknown state is shown as it is.
-    expect(rows.map((r) => r.querySelector(".chip")?.textContent)).toEqual(["Healthy", "Offline", "Never connected", "sleeping"]);
-    expect(rows.map((r) => r.querySelector(".chip")?.className)).toEqual(["chip chip-ok", "chip chip-bad", "chip chip-muted", "chip chip-muted"]);
+    expect(rows.map((r) => r.querySelector("[data-state]")?.textContent)).toEqual(["Healthy", "Offline", "Never connected", "sleeping"]);
+    expect(rows.map((r) => r.querySelector<HTMLElement>("[data-state]")?.dataset.state)).toEqual(["ok", "bad", "muted", "muted"]);
     expect(within(rows[0]!).getByText("10 minutes ago")).toBeTruthy();
     expect(within(rows[1]!).getByText("yesterday").getAttribute("title")).toBeTruthy();
     // The next refresh shows what the server now says, read in the background.
@@ -2882,7 +2912,7 @@ group("live views", () => {
     expect(reads("/v1/collectors").length).toBeGreaterThan(1);
     expect(reads("/v1/collectors").slice(1).every(background)).toBe(true);
     const later = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-    expect(later[0]!.querySelector(".chip")?.textContent).toBe("Late");
+    expect(later[0]!.querySelector("[data-state]")?.textContent).toBe("Late");
   });
 });
 
@@ -2917,7 +2947,7 @@ group("feedback", () => {
     fireEvent.click(remove);
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement?.textContent).toBe("Close");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
     document.body.focus();
     (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
@@ -2976,11 +3006,11 @@ group("feedback", () => {
     act(() => show("one"));
     act(() => vi.advanceTimersByTime(toastMs / 2));
     act(() => ["two", "three", "four"].forEach((t) => show(t)));
-    expect([...region.querySelectorAll(".toast")].map((t) => t.textContent)).toEqual(["two", "three", "four"]);
+    expect([...region.querySelectorAll("[data-toast]")].map((t) => t.textContent)).toEqual(["two", "three", "four"]);
     act(() => vi.advanceTimersByTime(toastMs - 1));
-    expect(region.querySelectorAll(".toast")).toHaveLength(3);
+    expect(region.querySelectorAll("[data-toast]")).toHaveLength(3);
     act(() => vi.advanceTimersByTime(1));
-    expect(region.querySelectorAll(".toast")).toHaveLength(0);
+    expect(region.querySelectorAll("[data-toast]")).toHaveLength(0);
   });
 
   it("does nothing outside a provider", () => {
@@ -2997,8 +3027,8 @@ group("feedback", () => {
   it("shows placeholders while loading, still saying so to screen readers", () => {
     render(<Status load={{ state: "loading" }} />);
     const status = screen.getByRole("status");
-    expect(within(status).getByText("Loading…").className).toBe("visually-hidden");
-    expect(status.querySelectorAll('.skeleton-line[aria-hidden="true"]')).toHaveLength(3);
+    expect(within(status).getByText("Loading…").getAttribute("aria-hidden")).toBeNull();
+    expect(status.querySelectorAll('[data-skeleton][aria-hidden="true"]')).toHaveLength(3);
   });
 
   it("changes a collector's status in a drawer that keeps and returns focus", async () => {
@@ -3027,11 +3057,11 @@ group("feedback", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement?.textContent).toMatch(/^Change status of cccccccc/);
-    expect(document.body.classList.contains("modal-open")).toBe(true);
+    expect(document.body.className).toMatch(/locked/);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(open);
-    expect(document.body.classList.contains("modal-open")).toBe(false);
+    expect(document.body.className).toBe("");
   });
 });
 
@@ -3212,7 +3242,7 @@ group("collector health", () => {
     window.location.hash = "#/collectors";
     render(<App />);
     const details = await screen.findByRole("button", { name: /Details of collector/ });
-    expect(screen.getByRole("table").querySelector(".chip")?.textContent).toBe("Behind");
+    expect(screen.getByRole("table").querySelector("[data-state]")?.textContent).toBe("Behind");
     expectLabelledByColumn(screen.getByRole("table"));
     details.focus();
     fireEvent.click(details);
@@ -3305,7 +3335,7 @@ group("collector health", () => {
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(window.location.hash).toBe("#/collectors?state=behind");
-    expect(await screen.findByText("Behind", { selector: ".chip" })).toBeTruthy();
+    expect(await screen.findByText("Behind", { selector: "[data-state]" })).toBeTruthy();
     await act(async () => {
       fireEvent.change(select, { target: { value: "" } });
       window.dispatchEvent(new HashChangeEvent("hashchange"));

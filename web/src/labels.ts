@@ -78,7 +78,7 @@ export function collectorStateLabel(state: string): string {
   return collectorStates[state]?.label ?? state;
 }
 
-export function collectorStateTone(state: string): string {
+export function collectorStateTone(state: string): "ok" | "warn" | "bad" | "muted" {
   return collectorStates[state]?.tone ?? "muted";
 }
 
@@ -247,3 +247,68 @@ const omissions: Record<string, string> = {
 export function omissionText(code: string): string {
   return omissions[code] ?? code;
 }
+
+const ratings: Record<string, string> = {
+  broken: "Broken",
+  disallowed: "Disallowed",
+  deprecated: "Deprecated",
+  acceptable: "Acceptable",
+  unknown: "Can't tell",
+};
+
+// ratingLabel is a rating in one word, as a badge shows it.
+export function ratingLabel(rating: string): string {
+  return ratings[rating] ?? rating;
+}
+
+const roles: Record<string, string> = { viewer: "Viewer", analyst: "Analyst", operator: "Operator", administrator: "Administrator" };
+
+export function roleLabel(role: string): string {
+  return roles[role] ?? role;
+}
+
+// The words the shared components and the frame around every page use.
+export const ui = {
+  product: "QuantumRadar",
+  sections: "Sections",
+  skip: "Skip to the page",
+  account: "Account",
+  licences: "Licences",
+  signOut: "Sign out",
+  actions: "Actions",
+  activeFilters: "Active filters",
+  clearFilters: "Clear filters",
+  removeFilter: (label: string, value: string) => `Remove filter ${label}: ${value}`,
+  close: "Close",
+  cancel: "Cancel",
+  copy: "Copy",
+  copied: "Copied",
+  loading: "Loading…",
+  pages: "Pages",
+  page: (n: number) => `Page ${n}`,
+  previous: "Previous",
+  next: "Next",
+};
+
+// The frame's own words: the pages, their groups in the side menu, and
+// signing in and out.
+export const routeText = {
+  pages: {
+    home: "Home",
+    coverage: "Coverage",
+    findings: "Findings",
+    fleet: "Fleet",
+    collectors: "Collectors",
+    scan: "Scans",
+    health: "System health",
+  },
+  groups: { overview: "Overview", risk: "Risk", inventory: "Inventory", administration: "Administration" },
+  signIn: "Sign in",
+  signInHelp: "Sign in with your organization's account to see the inventory.",
+  signOutFailed: "Signing out failed; close the browser to end the session.",
+};
+
+export const licencesText = {
+  about: "What QuantumRadar is built from, with each part's own licence. The server image holds the same file.",
+  text: "Third-party notices",
+};

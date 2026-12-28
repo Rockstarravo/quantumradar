@@ -8,16 +8,17 @@ BIN := $(CURDIR)/.bin
 GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint $(BIN)/gremlins
 LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 
-.PHONY: help tools lint web-lint test cover mutation fuzz security sbom build reproducible web ci e2e load-smoke clean
+.PHONY: help tools notices lint web-lint test cover mutation fuzz security sbom build reproducible web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
 	@echo "               actionlint, zizmor, shellcheck, hadolint (needs Docker), web-lint"
-	@echo "make web-lint  console: oxlint and Prettier; Prettier on the browser tests"
+	@echo "make web-lint  console: oxlint, Stylelint, generated files and Prettier; Prettier on the browser tests"
 	@echo "make test      Go tests with the race detector, shuffled"
 	@echo "make cover     coverage rules: shipped code, each package, changed lines (tools/covergate)"
 	@echo "make mutation  mutation testing (Gremlins), at least 80% of mutants killed"
 	@echo "make fuzz      every fuzz target for FUZZ_SECONDS each (default 20)"
+	@echo "make notices   regenerate THIRD_PARTY_NOTICES.txt after a dependency change"
 	@echo "make security  govulncheck, OSV-Scanner with the license allowlist, go-licenses,"
 	@echo "               Semgrep with the project rules"
 	@echo "make sbom      CycloneDX SBOM into .bin/sbom.cdx.json (needs Docker, or TRIVY=path)"
@@ -68,6 +69,7 @@ lint: tools web-lint
 
 web-lint:
 	cd web && npm ci --ignore-scripts && npm run lint && npm run format:check
+	cd tools/ui-lint && npm ci --ignore-scripts && npm run lint
 	cd e2e && npm ci --ignore-scripts && npm run format:check
 
 test:
@@ -99,7 +101,14 @@ security: tools $(BIN)/osv-scanner
 	$(BIN)/govulncheck ./...
 	scripts/ci/osv.sh $(BIN)
 	scripts/ci/licenses.sh $(BIN)
+	cd web && npm ci --ignore-scripts
+	scripts/ci/notices.sh --check $(BIN)
 	scripts/ci/semgrep.sh $(BIN)
+
+# Needed after any change to a shipped dependency, font, icon or base image.
+notices: $(BIN)/go-licenses
+	cd web && npm ci --ignore-scripts
+	scripts/ci/notices.sh $(BIN)
 
 sbom:
 	@mkdir -p $(BIN)

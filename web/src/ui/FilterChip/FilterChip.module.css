@@ -1,0 +1,21 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qr-space-step-1);
+  min-height: var(--qr-space-step-5);
+  padding: 0 var(--qr-space-step-2);
+  border: 1px solid var(--qr-color-status-info-border);
+  border-radius: var(--qr-radius-control);
+  background: var(--qr-color-status-info-bg);
+  color: var(--qr-color-status-info-fg);
+  font-family: inherit;
+  font-size: var(--qr-text-caption);
+  cursor: pointer;
+}
+
+.chip:hover {
+  text-decoration: underline;
+}
+.chip:active {
+  border-color: var(--qr-color-text-primary);
+}

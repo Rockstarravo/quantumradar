@@ -22,6 +22,9 @@ fails on a Content-Security-Policy violation or an error in the page.
   fixture case in `internal/golden/manifest.json` must then come back through the console's API with its reviewed rule, exposure, priority,
   purposes, key size, advice and missing and assumed facts, and the drawer must show the same rule, priority and key size. The engine,
   detector and server pipeline check the same answers in Go tests.
+- **Design system** (`tests/ui.spec.ts`), in both modes at 1440 x 900: the component gallery and the user menu meet WCAG 2.2 A and AA as far
+  as axe can check, Tab reaches every section with a focus that can be seen, and every page and the gallery are saved as screenshots for
+  review. A page that shows an enrollment authorization or an install command is never captured.
 
 ## Run them
 
@@ -33,6 +36,7 @@ docker compose cp server:/config/public/ca.pem /tmp/qr-ca.pem
 docker compose cp server:/usr/local/bin/collector /tmp/qr-collector
 docker compose --profile source build scanner
 (umask 077; docker compose exec -T server cat /config/server/admin-initial-password > /tmp/qr-admin)
+npm ci --ignore-scripts --prefix web && npm run gallery:build --prefix web
 cd e2e && npm ci --ignore-scripts && npx playwright install chromium
 QR_E2E_CA=/tmp/qr-ca.pem QR_E2E_ADMIN_PASSWORD_FILE=/tmp/qr-admin QR_E2E_COLLECTOR=/tmp/qr-collector \
   QR_E2E_SCANNER_IMAGE=quantumradar-scanner:local npx playwright test
@@ -46,6 +50,8 @@ QR_E2E_CA=/tmp/qr-ca.pem QR_E2E_ADMIN_PASSWORD_FILE=/tmp/qr-admin QR_E2E_COLLECT
 | `QR_E2E_COLLECTOR`           | The collector binary for the collector-health and golden tests, from the server image. Required (Linux). |
 | `QR_E2E_SCANNER_IMAGE`       | The offline scanner image for the golden test. Required.                                                 |
 | `QR_E2E_SHOTS`               | Where that test saves a screenshot of each state. Default `QR_E2E_STATE/shots`.                          |
+| `QR_E2E_GALLERY`             | The built component gallery. Default `../web/dist-gallery`.                                              |
+| `QR_E2E_SCREENS`             | Where the screenshots of every page go. Default `QR_E2E_STATE/screens`.                                  |
 | `QR_E2E_URL`                 | The console. Default `https://localhost:10443`.                                                          |
 | `QR_E2E_KEYCLOAK_URL`        | Keycloak. Default `https://localhost:8843`.                                                              |
 | `QR_E2E_ENROLL_URL`          | The enrollment listener. Default `https://localhost:8443`.                                               |
@@ -58,7 +64,7 @@ with it. To start over, run `docker compose down -v` and remove that folder.
 
 - **Certificates are verified.** Node checks each server's certificate against `QR_E2E_CA`, and Chromium is then told to accept only those
   verified keys. Nothing is added to a system trust store.
-- **Secrets stay private.** The new password and the browser state are written with owner-only permissions. Traces, screenshots and videos
-  are off. A failure's page snapshot can show an enrollment authorization, so results go to `QR_E2E_STATE` and CI never uploads them.
+- **Secrets stay private.** The new password and the browser state are written with owner-only permissions. Traces, videos and
+  automatic screenshots are off; the tests save only pages that hold no secret. A failure's page snapshot can show an enrollment authorization, so results go to `QR_E2E_STATE` and CI never uploads them.
 - **Not shipped.** This folder is test tooling and is never shipped. `@axe-core/playwright` and `axe-core` are MPL-2.0, which is outside the
   allowlist for shipped code. OSV-Scanner checks this lockfile for vulnerabilities with the other tools (`scripts/ci/osv.sh --tools`).

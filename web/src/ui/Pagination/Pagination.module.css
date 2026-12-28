@@ -1,0 +1,5 @@
+.pages {
+  display: flex;
+  align-items: center;
+  gap: var(--qr-space-step-3);
+}

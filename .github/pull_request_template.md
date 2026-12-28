@@ -2,7 +2,7 @@
 
 ## What
 
-<!-- The change, in a few lines. One slice per pull request. -->
+<!-- The change, in a few lines. A pull request covers a whole feature or a related group of fixes. Split it only when a part needs separate testing or review. Run the checks locally and push when it is ready, so CI runs once. -->
 
 ## Why
 
@@ -21,4 +21,16 @@
 - [ ] Decisions and blockers are recorded in `docs/STATUS.md`.
 - [ ] No secrets, tokens or private keys in the diff, the tests or the logs.
 - [ ] New dependencies pass the license allowlist and have no known vulnerability.
+- [ ] `make notices` was run if a shipped dependency, font, icon or base image changed.
 - [ ] Docs and the OpenAPI description match the change (if the API or behaviour changed).
+
+## If the console's look changed
+
+<!-- Delete this section if not. The standard: docs/design/README.md -->
+
+- [ ] Before and after screenshots of each changed page, light and dark, are above.
+- [ ] Only design tokens, layout primitives and components from `web/src/ui` are used.
+- [ ] Every state is covered: loading, empty, error, hover, focus and disabled.
+- [ ] Everything works with the keyboard alone, and the focus can be seen.
+- [ ] The lint baselines did not grow.
+- [ ] A changed token has a line in `web/src/ui/tokens/CHANGELOG.md`.
