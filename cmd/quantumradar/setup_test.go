@@ -495,3 +495,14 @@ func TestReleaseForms(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupCandidate(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errOut := runSetup(t, "", f.args("release", "v0.1.0-rc.1")...); code != 0 {
+		t.Fatalf("candidate setup: %d %s", code, errOut)
+	}
+	env, err := os.ReadFile(filepath.Join(f.dir, ".env"))
+	if err != nil || !strings.Contains(string(env), "\nQR_VERSION=v0.1.0-rc.1\n") || !strings.Contains(string(env), "\nQR_COLLECTOR_RELEASE=\n") {
+		t.Fatal("candidate must select the image without passing a candidate to the console")
+	}
+}

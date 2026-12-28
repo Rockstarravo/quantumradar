@@ -23,7 +23,7 @@ help:
 	@echo "               Semgrep with the project rules"
 	@echo "make sbom      CycloneDX SBOM into .bin/sbom.cdx.json (needs Docker, or TRIVY=path)"
 	@echo "make build     release binaries and SHA256SUMS for linux amd64 and arm64"
-	@echo "               into dist/ with GoReleaser (unsigned, nothing published), then checks"
+	@echo "               into dist/ with GoReleaser (alias: make release-snapshot), then checks"
 	@echo "               dist/release holds exactly what a release publishes"
 	@echo "make reproducible  builds the committed HEAD twice and compares every checksum"
 	@echo "make web       console: install from the lockfile, typecheck, tests, build, CSP check"
@@ -65,6 +65,8 @@ lint: tools web-lint
 	$(BIN)/actionlint
 	scripts/ci/zizmor.sh $(BIN)
 	find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
+	scripts/ci/release-test.sh
+	scripts/ci/osv-tools-test.sh
 	scripts/ci/hadolint.sh
 
 web-lint:

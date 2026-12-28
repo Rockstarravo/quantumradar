@@ -1,6 +1,6 @@
 name: Release
 
-# On a version tag (v1.2.3):
+# On a version tag (v1.2.3 or v1.2.3-rc.1):
 #   binaries  GoReleaser builds server, worker, collector and quantumradar for linux
 #             amd64 and arm64 and SHA256SUMS, signs SHA256SUMS keyless with
 #             Sigstore, checks the files are exactly what a release
@@ -19,7 +19,7 @@ name: Release
 # .github/release-notes.md, which becomes part of the release notes.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
 permissions: {}
 
@@ -48,6 +48,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ ! $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Expected vX.Y.Z or vX.Y.Z-rc.N"
+            exit 1
+          fi
           candidate=$(git rev-parse 'HEAD^{commit}')
           git merge-base --is-ancestor "$candidate" refs/remotes/origin/main
           for workflow in ci.yml codeql.yml; do
@@ -81,13 +85,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          # The changelog runs from the previous tag.
+          # Release notes need the entire history and all reachable tags.
           fetch-depth: 0
       - uses: ./.github/actions/setup-go
         with:
           goreleaser: 'true'
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Build and sign
+        env:
+          # An RC and the final version may point at the same commit.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
         run: .bin/goreleaser release --clean --skip=publish
       - name: Check the files a release publishes
         run: scripts/ci/release-files.sh --signed
@@ -101,10 +108,14 @@ jobs:
         run: scripts/ci/reproducible.sh
       - name: SBOM and release notes
         run: |
+          set -euo pipefail
           mkdir -p dist/extra
           scripts/ci/sbom.sh "$PWD/dist/extra/quantumradar-sbom.cdx.json"
           {
-            cat dist/CHANGELOG.md
+            # Include all changes since the previous stable version, even
+            # when the most recent tag is a rehearsal.
+            git for-each-ref --merged=HEAD --format='%(refname:strip=2) %(objectname) %(*objectname)' refs/tags |
+              scripts/ci/release-changes.sh
             echo
             sed "s/@TAG@/$GITHUB_REF_NAME/g" .github/release-notes.md
           } > dist/extra/notes.md
@@ -235,7 +246,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [binaries, manifest]
+    needs: [binaries, images, manifest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The owner can require approval here: Settings → Environments → release.
@@ -251,8 +262,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          flags=()
+          if [[ $GITHUB_REF_NAME == *-rc.* ]]; then
+            flags=(--prerelease --latest=false)
+          fi
           dir=$RUNNER_TEMP/release
           (cd "$dir/release" && sha256sum --check --quiet SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file "$dir/extra/notes.md" \
             "$dir"/release/* "$dir/extra/quantumradar-sbom.cdx.json"

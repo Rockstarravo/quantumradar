@@ -43,6 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # Compare the PR head with its merge base, including fork PRs.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-go
         with:
@@ -61,8 +63,17 @@ jobs:
           npm ci --ignore-scripts --prefix web
           scripts/ci/notices.sh --check
       - name: OSV-Scanner over the pinned tools
-        if: inputs.tools
-        run: scripts/ci/osv.sh --tools
+        if: inputs.tools || github.event_name == 'pull_request'
+        env:
+          ALWAYS_SCAN: ${{ inputs.tools }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$ALWAYS_SCAN" == true ]]; then
+            scripts/ci/osv.sh --tools
+          else
+            scripts/ci/osv.sh --tools-if-changed "$BASE_SHA" "$HEAD_SHA"
+          fi
 
   secrets:
     name: 3 · Security · Secrets and configuration

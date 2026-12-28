@@ -48,7 +48,7 @@ services:
       # Fills in the console's collector install command.
       - -collector-host=${QR_PUBLIC_NAME}
       - -collector-ca=/config/server/tls-ca.pem
-      - -collector-release=${QR_VERSION}
+      - -collector-release=${QR_COLLECTOR_RELEASE-${QR_VERSION}}
     environment:
       QR_DATABASE_URL_FILE: /config/server/database-url
     # Enrollment, collectors and the console with its API.
