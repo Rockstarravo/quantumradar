@@ -24,6 +24,7 @@ for a in json.load(open(artifacts)):
     if a["type"] == "Binary" and "-linux-" in a["name"]:
         shutil.copy2(a["path"], os.path.join(out, a["name"]))
 PY
+cp LICENSE THIRD_PARTY_NOTICES.txt "$out/"
 cp deploy/collector/install.sh "$out/collector-install.sh"
 cp "$dist/SHA256SUMS" "$out/SHA256SUMS"
 if [ "$signed" = true ]; then
@@ -31,7 +32,7 @@ if [ "$signed" = true ]; then
 fi
 
 expected=$(
-  printf '%s\n' SHA256SUMS collector-install.sh
+  printf '%s\n' SHA256SUMS LICENSE THIRD_PARTY_NOTICES.txt collector-install.sh
   if [ "$signed" = true ]; then echo SHA256SUMS.sigstore.json; fi
   for cmd in collector quantumradar server worker; do
     for arch in amd64 arm64; do printf '%s\n' "$cmd-linux-$arch"; done

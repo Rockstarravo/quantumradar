@@ -482,3 +482,16 @@ func TestSetupCollectorCA(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReleaseForms(t *testing.T) {
+	for _, v := range []string{"v0.1.0", "v0.1.0-rc.1", "v12.34.56-rc.78"} {
+		if !release.MatchString(v) {
+			t.Errorf("refused %q", v)
+		}
+	}
+	for _, v := range []string{"v0.1", "v0.1.0-beta", "v0.1.0-rc", "v0.1.0-rc.1x", "v0.1.0-rc.", "v0.1.0\n", "v0.1.0+test", "0.1.0"} {
+		if release.MatchString(v) {
+			t.Errorf("accepted %q", v)
+		}
+	}
+}

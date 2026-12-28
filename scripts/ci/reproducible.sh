@@ -18,6 +18,7 @@ for side in a b; do
     GOCACHE="$work/cache-$side" GOFLAGS=-modcacherw \
       "$goreleaser" release --snapshot --clean --skip=publish,sign >"$work/log-$side" 2>&1 \
       || { cat "$work/log-$side"; exit 1; }
+    scripts/ci/release-files.sh
   )
 done
 if ! diff "$work/a/dist/SHA256SUMS" "$work/b/dist/SHA256SUMS"; then

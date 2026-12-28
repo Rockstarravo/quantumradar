@@ -8,7 +8,7 @@ BIN := $(CURDIR)/.bin
 GO_TOOLS := $(BIN)/staticcheck $(BIN)/govulncheck $(BIN)/go-licenses $(BIN)/actionlint $(BIN)/gremlins
 LINT_TOOLS := $(BIN)/golangci-lint $(BIN)/gitleaks
 
-.PHONY: help tools notices lint web-lint test cover mutation fuzz security sbom build reproducible web ci e2e load-smoke clean
+.PHONY: help tools notices lint web-lint test cover mutation fuzz security sbom build release-snapshot reproducible web ci e2e load-smoke clean
 
 help:
 	@echo "make lint      gofmt, module tidiness, go vet, staticcheck, golangci-lint, gitleaks,"
@@ -113,6 +113,8 @@ notices: $(BIN)/go-licenses
 sbom:
 	@mkdir -p $(BIN)
 	scripts/ci/sbom.sh $(BIN)/sbom.cdx.json
+
+release-snapshot: build
 
 build: $(BIN)/goreleaser
 	$(BIN)/goreleaser release --snapshot --clean --skip=publish,sign
