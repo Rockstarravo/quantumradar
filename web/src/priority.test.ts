@@ -18,6 +18,10 @@ import {
   recommendationText,
   relevantRecommendations,
   scaleLabel,
+  adviceTexts,
+  algorithmLabel,
+  exposureFacts,
+  riskText,
 } from "./priority";
 
 describe("priority words", () => {
@@ -28,7 +32,7 @@ describe("priority words", () => {
     expect(priorityLabel("pending")).toBe("Not ranked yet");
     expect(classicalLabel("broken")).toBe("Broken today");
     expect(classicalLabel("disallowed")).toBe("Disallowed today");
-    expect(exposureLabel("not_applicable")).toBe("Quantum exposure does not apply to this observation");
+    expect(exposureLabel("not_applicable")).toBe("Quantum risk does not apply to this evidence on its own");
   });
 
   // Every word the shipped rules can send has its own text, so a finding
@@ -81,10 +85,12 @@ describe("priority words", () => {
 
   it("sums up a host's description in one line", () => {
     const unknown = { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown" };
-    expect(contextSummary({ ...unknown, revision: 0 })).toBe("Not described");
-    expect(contextSummary({ ...unknown, revision: 2 })).toBe("Described as not known");
-    expect(contextSummary({ ...unknown, confidentialityYears: 0, revision: 1 })).toBe("secret 0 years");
-    expect(contextSummary({ ...unknown, exposure: "isolated", sensitivity: "high", revision: 1 })).toBe("Isolated · sensitivity high");
+    expect(contextSummary({ ...unknown, revision: 0 })).toBe("Assumed: faces the internet, data secret 2 years");
+    expect(contextSummary({ ...unknown, revision: 2 })).toBe("Assumed: faces the internet, data secret 2 years");
+    expect(contextSummary({ ...unknown, confidentialityYears: 0, revision: 1 })).toBe("secret 0 years · Assumed: faces the internet");
+    expect(contextSummary({ ...unknown, exposure: "isolated", sensitivity: "high", revision: 1 })).toBe(
+      "Isolated · sensitivity high · Assumed: data secret 2 years",
+    );
   });
 
   // F3: ML-KEM establishes a key; it is never described as a cipher for the data.
@@ -120,5 +126,69 @@ describe("priority words", () => {
     expect(priorityHelpFor(tls)).toBe(
       "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.",
     );
+  });
+
+  it("gives an algorithm one name, however a tool wrote it", () => {
+    for (const name of ["TLSv1", "TLSV1", "TLSv1.0", "TLS 1.0", "tls1"]) expect(algorithmLabel(name)).toBe("TLS 1.0");
+    expect([algorithmLabel("SSLv3"), algorithmLabel("TLSv1.3"), algorithmLabel("TLS")]).toEqual(["SSL 3.0", "TLS 1.3", "TLS"]);
+    expect([algorithmLabel("ECDSA"), algorithmLabel("ML-KEM-768")]).toEqual(["ECDSA", "ML-KEM-768"]);
+  });
+
+  const ranked = (over: Partial<Assessment>) =>
+    ({
+      priority: "high",
+      classical: "acceptable",
+      exposure: "vulnerable",
+      purposes: [],
+      reasonCodes: [],
+      missingFacts: [],
+      recommendations: [],
+      assumedFacts: [],
+      rulesetVersion: "2026.12.1",
+      contextRevision: 1,
+      context: { sensitivity: "unknown", confidentialityYears: 2, exposure: "internet", criticality: "unknown", revision: 1 },
+      ...over,
+    }) as Assessment;
+
+  it("opens a finding with the risk in plain words", () => {
+    const weak = { classical: "disallowed", reasonCodes: ["weak_today"] };
+    expect(riskText(ranked({ ...weak, exposure: "not_applicable" }), "NIST")).toEqual([
+      "NIST already disallows it, with or without a quantum computer.",
+    ]);
+    expect(riskText(ranked(weak), "")).toEqual([
+      "A source already disallows it, with or without a quantum computer.",
+      "A quantum computer could break it too.",
+    ]);
+    expect(riskText(ranked({ exposure: "resistant" }), "")).toEqual([
+      "Not open to a quantum computer under current NIST standards. This is as of rules 2026.12.1.",
+    ]);
+    expect(riskText(ranked({ reasonCodes: ["shor_factoring", "quantum_vulnerable_signature"] }), "")).toEqual([
+      "A quantum computer could forge its signatures.",
+    ]);
+    expect(riskText(ranked({ priority: "medium" }), "")).toEqual(["Open to a quantum computer: plan the move."]);
+    expect(riskText(ranked({ priority: "brand_new" as Assessment["priority"] }), "")).toEqual(["brand_new"]);
+  });
+
+  it("says what to do, or that the rules hold no advice", () => {
+    expect(adviceTexts(ranked({ recommendations: [{ code: "replace_with", purpose: "other", algorithms: ["TLSv1.3", "TLSv1.2"] }] }))).toEqual([
+      "Move to TLS 1.3 or TLS 1.2.",
+    ]);
+    expect(adviceTexts(ranked({ missingFacts: ["keyBits"] }))).toEqual(["Find out the key size. Then it can be judged."]);
+    expect(adviceTexts(ranked({}))).toEqual(["The rules name no replacement for it. Check the algorithm and what it is used for."]);
+    expect(adviceTexts(ranked({ exposure: "resistant" }))).toEqual(["The rules ask for no change."]);
+  });
+
+  it("marks what is assumed about a host, and never passes a default off as said", () => {
+    const { context } = ranked({});
+    expect(exposureFacts(ranked({ contextRevision: 0 }))).toEqual({ reach: "Assumed: The internet can reach it", secrecy: "Assumed: 2 years" });
+    expect(exposureFacts(ranked({ assumedFacts: ["exposure"] }))).toEqual({
+      reach: "Assumed: The internet can reach it",
+      secrecy: "2 years (set by an operator, or assumed if nobody has)",
+    });
+    expect(exposureFacts(ranked({ context: { ...context, exposure: "isolated", confidentialityYears: 1 } }))).toEqual({
+      reach: "Isolated",
+      secrecy: "1 year",
+    });
+    expect(exposureFacts(ranked({ context: { ...context, confidentialityYears: null } })).secrecy).toBe("Not known");
   });
 });

@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { api, ApiError, isDisplayName, isToken, tidyName, type Asset, type AssetInput, type Collector, type HostContext } from "../api";
-import { Field } from "../Field";
+import { Field } from "../ui";
 import { hostDetectors } from "../hostScope";
 import { Id, Status, Time } from "../Status";
 import { useLoad } from "../useLoad";

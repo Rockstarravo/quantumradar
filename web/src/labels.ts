@@ -139,7 +139,7 @@ export interface CollectorFacts {
 export interface CollectorAdvice {
   // The problem in one plain sentence.
   problem: string;
-  // What Quantum Radar is already doing about it.
+  // What QuantumRadar is already doing about it.
   doing: string;
   steps: CollectorStep[];
 }
@@ -288,6 +288,9 @@ export const ui = {
   page: (n: number) => `Page ${n}`,
   previous: "Previous",
   next: "Next",
+  stepDone: "Done",
+  stepNext: "Next step",
+  stepToDo: "To do",
 };
 
 // The frame's own words: the pages, their groups in the side menu, and
@@ -311,4 +314,178 @@ export const routeText = {
 export const licencesText = {
   about: "What QuantumRadar is built from, with each part's own licence. The server image holds the same file.",
   text: "Third-party notices",
+};
+
+const plenty = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+
+// Words several pages use.
+export const sharedText = {
+  tryAgain: "Try again",
+  signInAgain: "Sign in again",
+  saving: "Saving…",
+  never: "never",
+  attention: (n: number) => `${plenty(n, "collector needs", "collectors need")} attention.`,
+  openCollectors: "Open Collectors",
+  noFindings: "No findings",
+  firstFindings: "Its first findings, highest priority first",
+  updates: (seconds: number) => `Updates every ${seconds} seconds while this page is open.`,
+  technical: "Technical details",
+  copyID: (what: string) => `Copy the ${what.charAt(0).toLowerCase()}${what.slice(1)}`,
+  more: (name: string) => `More for ${name}`,
+  notShown: "and more not shown",
+  assumed: "assumed",
+  assumedHelp: (facts: string) => `Rests on a default for ${facts}.`,
+  updating: "updating",
+  updatingHelp: "New facts are waiting to be ranked; this is the previous ranking.",
+};
+
+// affectedHosts is the size of the problem in one sentence.
+export function affectedHosts(affected: number, total: number): string {
+  return `${affected.toLocaleString("en")} of ${plenty(total, "host has", "hosts have")} a current finding that a source rates broken, disallowed or deprecated.`;
+}
+
+export const findingsText = {
+  about: "The cryptography found on your hosts and in your code, and what to do about it.",
+  legend: "Priority is what to fix first. Rating is what a standards body says about the algorithm today.",
+  byPriority: "Current findings by priority",
+  filters: "Filter findings",
+  columns: { priority: "Priority", rating: "Rating", finding: "Finding", host: "Host", state: "State", lastSeen: "Last seen", why: "Why" },
+  search: "Search",
+  searchHint: "Host, algorithm, library…",
+  show: "Show",
+  everything: "Everything",
+  any: "Any",
+  allHosts: "All hosts",
+  chosenHost: "the chosen host",
+  counted: (label: string, count: number) => `${label} (${count.toLocaleString("en")})`,
+  concern: "Concern",
+  algorithm: "Algorithm",
+  sort: "Sort by",
+  sorts: { rating: "Rating", priority: "Priority", asset: "Host name", recent: "Recently seen", oldest: "First found" },
+  notRatedYet: "Not rated yet",
+  line: (n: number) => `, line ${n}`,
+  noMatch: "No findings match these filters.",
+  noMatchHelp: "Remove a filter above, or start over.",
+  none: "No findings yet",
+  noneHelp: "They appear after a collector's first scan.",
+  setUp: "See what is left to set up",
+  evidenceGone: "The evidence is no longer kept.",
+};
+
+export const findingText = {
+  title: (what: string, host: string) => `${what} on ${host}`,
+  whatToDo: "What to do",
+  whyPriority: "Why this priority",
+  whyRating: "Why this rating",
+  exposure: "Exposure",
+  evidence: "Evidence",
+  fromRating: "The priority comes from the headline rating plus the host details.",
+  sourceOnly: "Evidence in source code does not confirm that the code runs.",
+  deadlines: "Deadlines",
+  deadlinesHelp: "Deadlines are shown for planning. They never change the priority.",
+  nobodySaid: (facts: string) => `Nobody has said ${facts}, so the priority uses a default.`,
+  setInFleet: "An operator can set this host's details in Fleet to replace it.",
+  assumed: "Assumed",
+  helps: "Would help to know",
+  sources: "Sources",
+  quantum: "Quantum computer",
+  asOfRules: (label: string, version: string) => `${label}, as of rules ${version}`,
+  today: "Today",
+  usedFor: "Used for",
+  keyAssessed: "Key size assessed",
+  reachable: "Reachable from",
+  secrecy: "Data must stay secret",
+  host: "Host",
+  what: "What",
+  state: "State",
+  concerns: "Concerns",
+  noConcerns: "none",
+  notKnownYet: "not known yet",
+  firstFound: "First found",
+  lastSeen: "Last seen",
+  foundBy: "Found by",
+  algorithm: "Algorithm",
+  keySize: "Key size",
+  bits: (n: number) => `${n} bits`,
+  curve: "Curve",
+  library: "Library",
+  line: "Line",
+  confidence: "Confidence",
+  seenIn: "Seen in",
+  seenAt: "Evidence from",
+  origins: { git: "a Git repository", host: "a host's files" } as Record<string, string>,
+  gone: "This finding's evidence is past the time it is kept. It comes back with the next scan that sees it.",
+  rankedBy: (rule: string, rules: string, policy: string, context: number) =>
+    `Ranked by rule ${rule} in rules ${rules}, policy ${policy}, ${context > 0 ? `host details revision ${context}` : "host details not set"}.`,
+  evidenceType: "Evidence type",
+  detector: "Detector",
+  detectorVersion: (id: string, version: string) => `${id}, version ${version}`,
+  fingerprint: "Fingerprint",
+  hostID: "Host ID",
+  scopeID: "Scope ID",
+  evidenceID: "Evidence ID",
+};
+
+export const ratingText = {
+  notRated: "Not rated",
+  notRatedHelp: "No source used by the rules rates it.",
+  needsFact: (facts: string) => `A source covers it but needs ${facts}.`,
+  cannotRate: "A source covers it but cannot rate it from what is known.",
+  notCovered: (name: string) => `${name}: Not covered`,
+  cannotTell: (name: string, facts: string) => `${name}: Can't tell${facts ? `: needs ${facts}` : ""}`,
+  says: (name: string, rating: string, headline: boolean) => `${name}: ${rating}${headline ? " · sets the headline" : ""}`,
+  readSource: "Read the source",
+  supportedBy: "Supported by",
+  until: (date: string) => `Date set by the source: ${date}`,
+  untilHelp: "Shown for planning. It does not change the rating.",
+  quoteLater: "The quoted text returns once this finding is ranked again.",
+  headline: "Headline rating:",
+  noHeadline: "No source gives a known rating, so the headline is not known.",
+  bySource: "Rating by source",
+  doesNotRate: (name: string) => `${name} does not rate it.`,
+};
+
+export const homeText = {
+  about: "What to fix next, and how much of the fleet you can see.",
+  getStarted: "Get started",
+  stepsDone: (done: number, all: number) => `${done} of ${all} steps done`,
+  operatorStep: "An operator or administrator does this step.",
+  fixNext: "Fix next",
+  nothingToFix: "Nothing to fix: the last scans found no cryptography to report",
+  seeCoverage: "Check that the scans covered everything",
+  allFindings: "Open findings",
+  byPriority: "Findings by priority",
+  byRating: "Findings by rating",
+  countsMissing: "The counts could not be read just now. Reload the page to try again.",
+  coverage: "Coverage",
+  coverageOf: (complete: number, expected: number) => `${complete} of ${plenty(expected, "scan scope is", "scan scopes are")} fully covered.`,
+  openCoverage: "See coverage",
+  collectors: "Collector health",
+  noCollectors: "No collector is enrolled yet.",
+  openCollectors: "See collectors",
+  rules: "Rules in use",
+};
+
+export const rulesText = {
+  title: "Rules in use",
+  version: "Version",
+  sources: "Sources",
+  help: "Every rating quotes one of these sources.",
+  missing: "The rules in use could not be read just now. Reload the page to try again.",
+};
+
+export const setupSteps = {
+  asset: { title: "Add a host", detail: "Name the machine you want to inventory and choose what to scan on it.", action: "Add a host" },
+  scope: { title: "Choose what to scan", detail: "Say what to look for on the host and which folders to read.", action: "Choose in Fleet" },
+  collector: {
+    title: "Install a collector",
+    detail: "Issue an enrollment for the host, then run the install command on it.",
+    action: "Issue an enrollment",
+  },
+  scan: {
+    title: "Check the first scan",
+    detail: "The first scan is automatic. The collector checks for due scans every 15 minutes by default.",
+    action: "Check the collectors",
+  },
+  findings: { title: "Review the first findings", detail: "See the certificates, keys and libraries the scan found.", action: "Open findings" },
 };

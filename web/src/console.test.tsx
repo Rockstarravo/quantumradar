@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
+import { filtersFrom, queryOf } from "./views/findingFilters";
+import { searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
 import { ApiError, csrfToken, describe, getJSON, isDisplayName, isToken, sentences, tidyName } from "./api";
@@ -62,13 +63,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// expectLabelledByColumn checks a stacked table: on a phone each cell shows
-// its column's name, so every labelled cell must carry its own column's
-// heading, and only a row's actions may go unlabelled.
+// expectLabelledByColumn checks a table: every cell carries its own column's
+// heading, a row is named by its heading cell, and only a row's actions may
+// go unlabelled.
 function expectLabelledByColumn(table: HTMLElement) {
   const headings = [...table.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
   const problems: string[] = [];
-  if (!table.classList.contains("stack")) problems.push("the table does not stack");
   for (const row of table.querySelectorAll("tbody tr")) {
     [...row.children].forEach((cell, i) => {
       const label = cell.getAttribute("data-label");
@@ -410,7 +410,16 @@ group("console", () => {
       { key: "unknown", count: 0 },
       { key: "pending", count: 0 },
     ],
+    hosts: { affected: 21, total: 34 },
+    rulesVersion: "2026.12.1",
     asOf: "2026-12-09T12:00:00Z",
+  };
+  // openRow opens a finding from the button that names its row.
+  const openRow = (row: HTMLElement) => fireEvent.click(within(within(row).getByRole("rowheader")).getByRole("button"));
+  // loadedTable waits for the rows: the table shows placeholders until then.
+  const loadedTable = async () => {
+    await screen.findAllByRole("rowheader");
+    return screen.getByRole("table");
   };
   const findingsQuery = () =>
     requests
@@ -426,18 +435,22 @@ group("console", () => {
     window.location.hash = "#/findings";
     render(<App />);
     await screen.findByText("Page 1");
+    expect(screen.getByText("21 of 34 hosts have a current finding that a source rates broken, disallowed or deprecated.")).toBeTruthy();
+    expect(screen.getByText("Priority is what to fix first. Rating is what a standards body says about the algorithm today.")).toBeTruthy();
+    const headings = within(screen.getByRole("table")).getAllByRole("columnheader");
+    expect(headings.map((h) => h.textContent)).toEqual(["Priority", "Rating", "Finding", "Host", "State", "Last seen"]);
     expect(within(screen.getByRole("table")).getByText("Removed")).toBeTruthy();
-    expect(screen.getByText("RSA · 1024-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
-    expect(screen.getByText("Source code · RSA")).toBeTruthy();
+    // The finding says what it is; everything the evidence says is on hover.
+    expect(screen.getByRole("rowheader").textContent).toBe("RSA 1024-bit Source code, line 42");
+    expect(screen.getByTitle("RSA · 1024-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
     expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
-    expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
     expectLabelledByColumn(screen.getByRole("table"));
     // Current findings, most severe rating first, are the default.
     expect(findingsQuery()?.toString()).toBe("limit=50&sort=rating&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
-    expect(screen.getByText("no longer kept")).toBeTruthy();
-    expect(screen.getByText("not known yet")).toBeTruthy();
+    expect(screen.getByTitle("The evidence is no longer kept.").textContent).toBe("Source code");
+    expect(within(screen.getByRole("table")).getByText("Not rated yet")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true));
     expect(findingsQuery()?.get("cursor")).toBe("c2");
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
@@ -450,17 +463,26 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: "c2" });
     window.location.hash = "#/findings";
     render(<App />);
-    const weak = await screen.findByRole("button", { name: /4\s*Weak keys/ });
-    expect(weak.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(weak);
+    const high = await screen.findByRole("button", { name: /5\s*High/ });
+    expect(high.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(high);
+    await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("high"));
+    expect(high.getAttribute("aria-pressed")).toBe("true");
+    // Pressing it again takes the filter off.
+    fireEvent.click(high);
+    await waitFor(() => expect(findingsQuery()?.has("priority")).toBe(false));
+    // The choices say how many current findings each has.
+    expect(within(screen.getByLabelText("Concern")).getByRole("option", { name: "Weak key (4)" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Show")).getByRole("option", { name: "Current (12)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Concern"), { target: { value: "weak_key" } });
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("weak_key"));
-    expect(weak.getAttribute("aria-pressed")).toBe("true");
     expect(window.location.hash).toBe("#/findings?concern=weak_key");
 
     // Moving to the next page, then changing a filter, starts again at page 1.
     fireEvent.click(await screen.findByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
-    fireEvent.click(screen.getByRole("button", { name: "EC · 5" }));
+    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "EC (5)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Algorithm"), { target: { value: "EC" } });
     await screen.findByText("Page 1");
     await waitFor(() => expect(findingsQuery()?.get("algorithm")).toBe("EC"));
     expect(findingsQuery()?.has("cursor")).toBe(false);
@@ -474,7 +496,7 @@ group("console", () => {
     expect(q.has("state")).toBe(false);
     expect(window.location.hash).toBe(`#/findings?sort=recent&state=&assetId=${summary.byAsset[0]!.key}&algorithm=EC&concern=weak_key`);
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset algorithm · EC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Algorithm: EC" }));
     await waitFor(() => expect(findingsQuery()?.has("algorithm")).toBe(false));
     expect(findingsQuery()?.get("concern")).toBe("weak_key");
     expect(findingsQuery()?.get("sort")).toBe("recent");
@@ -489,6 +511,42 @@ group("console", () => {
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("legacy_algorithm"));
     expect(findingsQuery()?.get("sort")).toBe("rating");
     expect((screen.getByLabelText("Concern") as HTMLSelectElement).value).toBe("legacy_algorithm");
+  });
+
+  it("filters by rating and priority together, clears them one by one, and keeps them through a reload", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const rating = await screen.findByLabelText<HTMLSelectElement>("Rating");
+    await within(rating).findByRole("option", { name: "Disallowed (4)" });
+    expect([...rating.options].map((o) => o.textContent)).toEqual([
+      "Any",
+      "Broken (1)",
+      "Disallowed (4)",
+      "Deprecated (2)",
+      "Acceptable (5)",
+      "Can't tell (0)",
+      "Not rated yet (0)",
+    ]);
+    fireEvent.change(rating, { target: { value: "disallowed" } });
+    fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "high" } });
+    await waitFor(() => expect(findingsQuery()?.toString()).toBe("limit=50&sort=rating&state=current&priority=high&rating=disallowed"));
+    expect(window.location.hash).toBe("#/findings?priority=high&rating=disallowed");
+
+    // A reload reads both back from the address.
+    cleanup();
+    requests = [];
+    render(<App />);
+    await loadedTable();
+    await waitFor(() => expect([findingsQuery()?.get("priority"), findingsQuery()?.get("rating")]).toEqual(["high", "disallowed"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Rating: Disallowed" }));
+    await waitFor(() => expect(findingsQuery()?.has("rating")).toBe(false));
+    expect(findingsQuery()?.get("priority")).toBe("high");
+    expect(screen.queryByRole("button", { name: "Remove filter Rating: Disallowed" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Priority: High" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/findings"));
   });
 
   it("searches once typing pauses", async () => {
@@ -551,16 +609,21 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { observationId: "33333333-3333-4333-8333-333333333333" })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    const opener = await screen.findByRole("button", { name: "Details: Source code on web-01" });
+    const opener = await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" });
     opener.focus();
     fireEvent.click(opener);
-    const dialog = screen.getByRole("dialog", { name: "Source code on web-01" });
-    expect(document.activeElement?.textContent).toBe("Source code on web-01");
+    const dialog = screen.getByRole("dialog", { name: "RSA 1024-bit on web-01" });
+    expect(document.activeElement?.textContent).toBe("RSA 1024-bit on web-01");
     const d = within(dialog);
     expect(d.getByText("1024 bits")).toBeTruthy();
     expect(d.getByText("a Git repository")).toBeTruthy();
-    expect(d.getByText("Go crypto calls (go-stdlib version 1)")).toBeTruthy();
-    expect(d.getByText("1".repeat(64))).toBeTruthy();
+    expect(d.getByText("Go crypto calls")).toBeTruthy();
+    // IDs and versions wait in the technical details, closed at first.
+    const technical = d.getByText("Technical details").closest("details")!;
+    expect(technical.open).toBe(false);
+    expect(within(technical).getByText("go-stdlib, version 1")).toBeTruthy();
+    expect(within(technical).getByTitle("1".repeat(64))).toBeTruthy();
+    expect(within(technical).getByTitle("33333333-3333-4333-8333-333333333333")).toBeTruthy();
     expect(d.getByText(/under 2048 bits/)).toBeTruthy();
     // Tab stays inside: from the last control back to the first.
     const buttons = d.getAllByRole("button");
@@ -632,7 +695,7 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]!).getByText("High").dataset.priority).toBe("high");
     expect(within(rows[1]!).queryByText("assumed")).toBeNull();
@@ -656,7 +719,7 @@ group("console", () => {
     expect((screen.getByLabelText("Priority") as HTMLSelectElement).value).toBe("high");
     fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "pending" } });
     await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("pending"));
-    fireEvent.click(screen.getByRole("button", { name: /Current findings/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Priority: Not ranked yet" }));
     await waitFor(() => expect(findingsQuery()?.has("priority")).toBe(false));
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "asset" } });
     await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=asset"));
@@ -669,12 +732,26 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: rsaAssessment, rankingPending: false })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     expect(d.getByText("Vulnerable to a quantum computer")).toBeTruthy();
     expect(d.getByText("Acceptable today")).toBeTruthy();
     expect(d.getByText("signatures, key transport")).toBeTruthy();
+    // It opens with the risk and what to do, before why.
     expect(d.getByText("A quantum computer could forge its signatures.")).toBeTruthy();
+    expect(d.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "RSA 1024-bit on web-01",
+      "What to do",
+      "Why this priority",
+      "Assumed",
+      "Deadlines",
+      "Sources",
+      "Why this rating",
+      "Exposure",
+      "Evidence",
+    ]);
+    expect(d.getByText("Assumed: The internet can reach it")).toBeTruthy();
+    expect(d.getByText("Assumed: 2 years")).toBeTruthy();
     expect(d.getByText("NIST plans to retire it by 2035 (IR 8547).")).toBeTruthy();
     // Advice for the uses this finding has, not for every use of RSA.
     expect(d.getByText("Move for signatures to ML-DSA or SLH-DSA.")).toBeTruthy();
@@ -686,11 +763,11 @@ group("console", () => {
     expect(d.getByText("Designated US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
     expect(d.getByText("Deadlines are shown for planning. They never change the priority.")).toBeTruthy();
     expect(d.getByText(/Nobody has said how long the host's data must stay secret, or what the key is used for/).textContent).toMatch(
-      /describe this host in Fleet/,
+      /set this host's details in Fleet/,
     );
     const source = d.getByRole("link", { name: "https://csrc.nist.gov/pubs/ir/8547/final" });
     expect(source.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(d.getByText("Ranked by rule rsa-2048-and-up in rules 2026.12.1, policy 1, host not described.")).toBeTruthy();
+    expect(d.getByText("Ranked by rule rsa-2048-and-up in rules 2026.12.1, policy 1, host details not set.")).toBeTruthy();
     expect(d.queryByText("Would help to know")).toBeNull();
   });
 
@@ -714,7 +791,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: resistant, rankingPending: false })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     expect(d.getByText("Resistant under current NIST standards, as of rules 2026.12.1")).toBeTruthy();
     expect(d.getByText("A NIST post-quantum standard.")).toBeTruthy();
@@ -723,7 +800,7 @@ group("console", () => {
     expect(d.getByText("made_up_fact")).toBeTruthy();
     expect(d.getByText("future_advice: X")).toBeTruthy();
     expect(d.getByText("future_deadline (signature): 2 January 2040")).toBeTruthy();
-    expect(d.getByText(/host description revision 4\.$/)).toBeTruthy();
+    expect(d.getByText(/host details revision 4\.$/)).toBeTruthy();
     expect(d.queryByText("Assumed")).toBeNull();
     expect(d.queryByText("Used for")).toBeNull();
   });
@@ -766,12 +843,12 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const rows = within(table).getAllByRole("row");
     const neutral = "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.";
     expect(within(rows[1]!).getByText("Low").getAttribute("title")).toBe(neutral);
     expect(within(rows[2]!).getByText("Low").getAttribute("title")).toBe("Not open to a quantum computer under current NIST standards.");
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[1]!);
     let d = within(screen.getByRole("dialog"));
     expect(d.getByText("Version recorded. Key exchange and authentication still need verification.")).toBeTruthy();
     expect(d.getByText("the key exchange")).toBeTruthy();
@@ -779,7 +856,7 @@ group("console", () => {
     expect(d.queryByText("Not vulnerable to a quantum computer under current NIST standards.")).toBeNull();
     expect(d.queryByText("Key size assessed")).toBeNull();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
-    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[2]!);
     d = within(screen.getByRole("dialog"));
     expect(d.getByText("128 bits, as the algorithm's name states")).toBeTruthy();
   });
@@ -869,18 +946,20 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     expect(findingsQuery()?.get("sort")).toBe("rating");
     expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("rating");
     const rows = within(table).getAllByRole("row");
-    expect(within(rows[0]!).getAllByRole("columnheader")[0]!.textContent).toBe("Rating");
+    expect(within(rows[0]!).getAllByRole("columnheader")[1]!.textContent).toBe("Rating");
     expect(within(rows[1]!).getByText("Disallowed · NIST").dataset.rating).toBe("disallowed");
     expect(within(rows[2]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but needs what the key is used for.");
     expect(within(rows[3]!).getByText("Not rated").getAttribute("title")).toBe("No source used by the rules rates it.");
     expect(rows[4]!.querySelector('td[data-label="Rating"]')?.textContent).toBe("Not rated yet");
     expect(within(rows[5]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but cannot rate it from what is known.");
-    fireEvent.click(within(rows[5]!).getByRole("button", { name: /^Details/ }));
-    const badge = within(screen.getByRole("dialog")).getAllByRole("listitem")[0]!.querySelector("[data-rating]");
+    openRow(rows[5]!);
+    const badge = within(screen.getByRole("list", { name: "Rating by source" }))
+      .getAllByRole("listitem")[0]!
+      .querySelector("[data-rating]");
     expect(badge?.textContent).toBe("NIST: Can't tell");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expectLabelledByColumn(table);
@@ -897,7 +976,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: tlsv1, rankingPending: false, quotes: tlsQuotes })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     const badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges.map((b) => b.querySelector("[data-rating]")!.textContent)).toEqual([
@@ -967,11 +1046,11 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const line = (row: number) => {
-      fireEvent.click(within(within(table).getAllByRole("row")[row]!).getByRole("button", { name: /^Details/ }));
+      openRow(within(table).getAllByRole("row")[row]!);
       const dialog = screen.getByRole("dialog");
-      const text = dialog.querySelector(".priority-line .muted")!.textContent;
+      const text = dialog.querySelector("[data-reason]")!.textContent;
       const or = within(dialog).queryByText(/weak today, or open to a quantum computer/);
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
       return { text, or };
@@ -1002,14 +1081,18 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const rows = within(await screen.findByRole("table")).getAllByRole("row");
-    const cell = (n: number) => rows[n]!.querySelector('td[data-label="Concerns"]')!.textContent;
-    expect(cell(1)).toBe("not known yet");
-    expect(cell(2)).toBe("Legacy algorithm");
-    expect(cell(3)).toBe("none");
-    expect(within(rows[2]!).getByText("Legacy algorithm").getAttribute("title")).toMatch(/deprecates, disallows or rates broken/);
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
-    expect(within(screen.getByRole("dialog")).getByText("not known yet").getAttribute("title")).toBe("Not known until the worker ranks it.");
+    const rows = within(await loadedTable()).getAllByRole("row");
+    const concerns = (row: number) => {
+      openRow(rows[row]!);
+      const dialog = screen.getByRole("dialog");
+      const value = [...dialog.querySelectorAll("dt")].find((dt) => dt.textContent === "Concerns")!.nextElementSibling!;
+      const said = { text: value.textContent, help: value.querySelector("[title]")?.getAttribute("title") };
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      return said;
+    };
+    expect(concerns(1)).toEqual({ text: "not known yet", help: "Not known until the worker ranks it." });
+    expect(concerns(2).text).toMatch(/^Legacy algorithm .*deprecates, disallows or rates broken/);
+    expect(concerns(3).text).toBe("none");
   });
 
   // Item 4: names, not IDs, on the header, the filter chips and the algorithm list.
@@ -1027,19 +1110,18 @@ group("console", () => {
     // A reload with the filters in the address still shows the names.
     window.location.hash = `#/findings?assetId=${host}&algorithm=tlsv1&concern=weak_key&priority=high&state=stale`;
     render(<App />);
-    await screen.findByRole("table");
+    await loadedTable();
     expect(screen.getByRole("banner").textContent).toBe("Olga Operator Viewer");
     expect(screen.queryByText(/0c9a6e1e/)).toBeNull();
-    const active = within(screen.getByRole("group", { name: "Active filters" }));
-    expect(active.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Reset show · Not seen recently",
-      "Reset priority · High",
-      "Reset concern · Weak key",
-      "Reset host · web-01",
-      "Reset algorithm · TLSv1",
+    await screen.findByRole("button", { name: "Remove filter Host: web-01" });
+    expect(screen.getAllByRole("button", { name: /^Remove filter/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Remove filter Show: Not seen recently",
+      "Remove filter Priority: High",
+      "Remove filter Concern: Weak key",
+      "Remove filter Host: web-01",
+      "Remove filter Algorithm: TLS 1.0",
     ]);
-    expect(screen.getByRole("button", { name: "TLSv1 · 1" })).toBeTruthy();
-    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "TLSv1" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "TLS 1.0 (1)" })).toBeTruthy();
     expect(screen.queryByText(host)).toBeNull();
   });
 
@@ -1049,12 +1131,12 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assetName: "db-02" })], nextCursor: null });
     window.location.hash = "#/findings?assetId=33333333-3333-4333-8333-333333333333";
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Reset host · the chosen host" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove filter Host: the chosen host" })).toBeTruthy();
     expect(screen.getByRole("banner").textContent).toBe("viewer-1 Viewer");
     act(() => {
       window.location.hash = "#/findings?assetId=11111111-1111-4111-8111-111111111111";
     });
-    expect(await screen.findByRole("button", { name: "Reset host · db-02" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove filter Host: db-02" })).toBeTruthy();
   });
 
   it("says what a source needs to rate it, and when the quotes are not at hand", async () => {
@@ -1075,8 +1157,8 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const rows = within(await screen.findByRole("table")).getAllByRole("row");
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    const rows = within(await loadedTable()).getAllByRole("row");
+    openRow(rows[1]!);
     let d = within(screen.getByRole("dialog"));
     let badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Can't tell: needs what the key is used for, made_up_fact");
@@ -1084,7 +1166,7 @@ group("console", () => {
     expect(d.getByText("No source gives a known rating, so the headline is not known.")).toBeTruthy();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
 
-    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[2]!);
     d = within(screen.getByRole("dialog"));
     badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Disallowed · sets the headline");
@@ -1097,7 +1179,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     expect(within(screen.getByRole("dialog")).getByText(/The worker has not ranked it yet/)).toBeTruthy();
     // No findings waiting: no pending card.
     expect(within(screen.getByRole("group", { name: "Current findings by priority" })).getAllByRole("button")).toHaveLength(4);
@@ -1109,11 +1191,11 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(2, { detector: "made-up", artifactKind: "thing", state: "odd" })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: thing on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA thing" }));
     const d = within(screen.getByRole("dialog"));
-    expect(d.getByText(/Retention has removed/)).toBeTruthy();
+    expect(d.getByText(/past the time it is kept/)).toBeTruthy();
     // Unknown codes are shown as they are.
-    expect(d.getByText("made-up (made-up)")).toBeTruthy();
+    expect(d.getAllByText("made-up")[0]).toBeTruthy();
     expect(d.getByText("odd")).toBeTruthy();
   });
 
@@ -1798,7 +1880,7 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = ack(assetA);
     window.location.hash = "#/fleet";
     render(<App />);
-    expect(await screen.findByText("Not described")).toBeTruthy();
+    expect(await screen.findByText("Assumed: faces the internet, data secret 2 years")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
     const form = within(screen.getByRole("dialog"));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("unknown");

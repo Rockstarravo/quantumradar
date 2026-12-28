@@ -25,12 +25,20 @@ export function PageHeader({ title, id, description, action }: { title: string; 
   );
 }
 
-// Section is a titled part of a page, a region named by its heading.
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+// Centered holds the one thing on a page without the frame, such as signing in.
+export function Centered({ children }: { children: ReactNode }) {
+  return <main className={styles.centered}>{children}</main>;
+}
+
+// Section is a titled part of a page, a region named by its heading. Inside
+// a drawer or a card, whose title is a level 2, it is a level 3, and a part
+// of such a part a level 4.
+export function Section({ title, level = 2, children }: { title: string; level?: 2 | 3 | 4; children: ReactNode }) {
   const id = useId();
+  const Heading = `h${level}` as const;
   return (
-    <section className={styles.section} aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+    <section className={cx(styles.section, level > 2 && styles.part)} aria-labelledby={id}>
+      <Heading id={id}>{title}</Heading>
       {children}
     </section>
   );
@@ -69,6 +77,15 @@ export function Grid({ gap = "4", children }: { gap?: Step; children: ReactNode 
 
 export function Column({ span, children }: { span: 3 | 4 | 6 | 8 | 12; children: ReactNode }) {
   return <div className={styles[`span${span}`]}>{children}</div>;
+}
+
+// Tiles is a named row of tiles of one width.
+export function Tiles({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className={styles.tiles} role="group" aria-label={label}>
+      {children}
+    </div>
+  );
 }
 
 // Toolbar is a named row of filters or actions.

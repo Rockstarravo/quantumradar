@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, isDisplayName, isToken, tidyName } from "../api";
-import { Field } from "../Field";
+import { Field } from "../ui";
 import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
 import { Enrollment } from "./Enrollment";

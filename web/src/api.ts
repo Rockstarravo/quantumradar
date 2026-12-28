@@ -157,6 +157,11 @@ export interface FindingSummary {
   byPriority: SummaryCount[];
   // Always broken, disallowed, deprecated, acceptable, unknown, pending.
   byHeadline: SummaryCount[];
+  // Hosts with a current finding a source deprecates, disallows or rates
+  // broken, out of every host.
+  hosts: { affected: number; total: number };
+  // The release of the rules this server rates with.
+  rulesVersion: string;
   asOf: string;
 }
 
@@ -165,6 +170,8 @@ export interface FindingFilters {
   sort: "" | "rating" | "priority" | "asset" | "recent" | "oldest";
   state: string;
   priority: string;
+  // The headline rating.
+  rating: string;
   assetId: string;
   algorithm: string;
   concern: string;
@@ -269,6 +276,8 @@ export interface Asset {
   collectors: AssetAssignment[];
   collectorsTruncated: boolean;
   context: HostContext;
+  // Its current findings: always high, medium, low, unknown, pending.
+  findingsByPriority: SummaryCount[];
 }
 
 export interface AssetScope {
@@ -465,18 +474,18 @@ export async function logout(): Promise<void> {
 export const api = {
   session: () => getJSON<Session>("/auth/session"),
   coverage: () => getJSON<Coverage>("/v1/coverage"),
-  findings: (filters: Partial<FindingFilters> = {}, cursor?: string) => {
-    const query: Record<string, string | undefined> = { cursor, limit: "50" };
+  findings: (filters: Partial<FindingFilters> = {}, cursor?: string, limit = 50) => {
+    const query: Record<string, string | undefined> = { cursor, limit: String(limit) };
     for (const [k, v] of Object.entries(filters)) if (v) query[k] = v;
     return getJSON<Page<Finding>>("/v1/findings", query);
   },
   findingSummary: () => getJSON<FindingSummary>("/v1/findings/summary"),
   // Scans and collectors refresh on a timer; those reads are background.
   scan: (id: string, background = false) => getJSON<ScanStatus>(`/v1/scans/${seg(id)}`, undefined, { background }),
-  scans: (filters: Partial<ScanFilters> = {}, cursor?: string, background = false) =>
+  scans: (filters: Partial<ScanFilters> = {}, cursor?: string, background = false, limit = 25) =>
     getJSON<Page<ScanStatus>>(
       "/v1/scans",
-      { cursor, limit: "25", assetId: filters.assetId || undefined, state: filters.state || undefined },
+      { cursor, limit: String(limit), assetId: filters.assetId || undefined, state: filters.state || undefined },
       { background },
     ),
   // state filters by a comma list of states, or "attention".
@@ -521,8 +530,8 @@ export const sentences: Record<string, string> = {
   scope_revision_conflict: "Someone else saved this scope at the same time. Reload, check it, and save again.",
   scope_revision_stale: "This scope has changed since the page loaded. Reload and save again.",
   scope_revision_inactive: "That revision of the scope is no longer in force.",
-  context_revision_stale: "This host's description has changed since the page loaded. Reload, check it, and save again.",
-  context_revision_conflict: "Someone else saved this host's description at the same time. Reload, check it, and save again.",
+  context_revision_stale: "This host's details have changed since the page loaded. Reload, check it, and save again.",
+  context_revision_conflict: "Someone else saved this host's details at the same time. Reload, check it, and save again.",
   scan_not_found: "That scan does not exist.",
   projection_not_failed: "This scan is not waiting for a retry. Someone may have retried it already; the page shows its latest state.",
   enrollment_not_found: "That enrollment does not exist.",

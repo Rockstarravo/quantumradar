@@ -1,0 +1,21 @@
+.bar {
+  display: block;
+  width: 100%;
+  height: var(--qr-space-step-3);
+  overflow: hidden;
+  border-radius: var(--qr-radius-badge);
+  background: var(--qr-color-surface-sunken);
+}
+
+.part {
+  fill: var(--qr-color-priority-unknown-bg);
+}
+.high {
+  fill: var(--qr-color-priority-high-bg);
+}
+.medium {
+  fill: var(--qr-color-priority-medium-bg);
+}
+.low {
+  fill: var(--qr-color-priority-low-bg);
+}

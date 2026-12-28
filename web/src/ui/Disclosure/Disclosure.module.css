@@ -1,0 +1,20 @@
+.box {
+  border: 1px solid var(--qr-color-border-default);
+  border-radius: var(--qr-radius-card);
+  background: var(--qr-color-surface-raised);
+}
+
+.title {
+  padding: var(--qr-space-step-3) var(--qr-space-step-4);
+  border-radius: var(--qr-radius-card);
+  font-weight: var(--qr-weight-strong);
+  cursor: pointer;
+}
+
+.title:hover {
+  background: var(--qr-color-surface-sunken);
+}
+
+.body {
+  padding: var(--qr-space-step-2) var(--qr-space-step-4) var(--qr-space-step-4);
+}

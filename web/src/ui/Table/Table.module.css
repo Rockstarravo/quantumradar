@@ -62,15 +62,13 @@
   color: var(--qr-color-text-primary);
 }
 
-.row {
-  position: relative;
+.openable {
+  cursor: pointer;
 }
 .openable:hover {
   background: var(--qr-color-surface-sunken);
 }
 
-/* The button in the row's first cell covers the whole row, so a press
-   anywhere opens it and the keyboard still finds one button. */
 .open {
   padding: 0;
   border: 0;
@@ -82,14 +80,7 @@
   cursor: pointer;
 }
 
-.open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
 .actions {
-  position: relative;
   width: 1%;
 }
 

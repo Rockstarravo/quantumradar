@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, describe, type EnrollmentStatus } from "../api";
-import { Field } from "../Field";
+import { Field } from "../ui";
 import { caFile, installCommand, releasePattern, remaining, serverPattern, usableCA, type InstallSettings } from "../install";
 import { OutcomeLine, useAction } from "../useAction";
 import { usePoll } from "../usePoll";

@@ -55,12 +55,10 @@
     // shrink: tools/ui-lint fails when a file no longer needs its entry.
     {
       "files": [
-        "src/Field.tsx",
         "src/views/AddHost.tsx",
         "src/views/CollectorsView.tsx",
         "src/views/CoverageView.tsx",
         "src/views/Enrollment.tsx",
-        "src/views/FindingsView.tsx",
         "src/views/FleetView.tsx",
         "src/views/HealthView.tsx",
         "src/views/HomeView.tsx",
@@ -75,11 +73,9 @@
         "src/views/CollectorsView.tsx",
         "src/views/CoverageView.tsx",
         "src/views/Enrollment.tsx",
-        "src/views/FindingsView.tsx",
         "src/views/FleetView.tsx",
         "src/views/HealthView.tsx",
         "src/views/HomeView.tsx",
-        "src/views/Ratings.tsx",
         "src/views/ScanView.tsx",
         "src/views/Schedule.tsx"
       ],

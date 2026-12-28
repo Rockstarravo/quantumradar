@@ -1,0 +1,32 @@
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qr-space-step-3);
+  margin: 0 0 var(--qr-space-step-2);
+}
+
+.code {
+  margin: 0;
+  padding: var(--qr-space-step-3);
+  overflow-x: auto;
+  border: 1px solid var(--qr-color-border-default);
+  border-radius: var(--qr-radius-control);
+  background: var(--qr-color-surface-sunken);
+  font-size: var(--qr-text-caption);
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--qr-space-step-3);
+  padding: var(--qr-space-step-1) var(--qr-space-step-2);
+  border-radius: var(--qr-radius-control);
+  background: var(--qr-color-surface-sunken);
+  font-size: var(--qr-text-caption);
+}
+
+.command code {
+  overflow-wrap: anywhere;
+}
