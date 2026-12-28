@@ -154,9 +154,9 @@ func TestSourceUploadEndToEnd(t *testing.T) {
 		t.Fatal("source key equals the scope's locator key")
 	}
 
-	upload := func(report string) (int, managedResult, string) {
+	uploadTo := func(server, report string) (int, managedResult, string) {
 		t.Helper()
-		code, out, diag := runCmd("source-upload", "-state", state, "-server", e.scanURL, "-ca", e.caFile,
+		code, out, diag := runCmd("source-upload", "-state", state, "-server", server, "-ca", e.caFile,
 			"-asset", repoAsset, "-scope", repoScope, "-revision", "1", "-report", report)
 		if strings.Contains(out+diag, "synthetic") {
 			t.Fatalf("path leaked: %q %q", out, diag)
@@ -169,6 +169,10 @@ func TestSourceUploadEndToEnd(t *testing.T) {
 			checkSummary(t, lines[1], []runResult{{ScanID: r.ScanID, Pending: r.Pending}})
 		}
 		return code, r, diag
+	}
+	upload := func(report string) (int, managedResult, string) {
+		t.Helper()
+		return uploadTo(e.scanURL, report)
 	}
 	project := func() {
 		q := jobs.New(e.pool, nil)
@@ -271,6 +275,74 @@ func TestSourceUploadEndToEnd(t *testing.T) {
 	}
 	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM scan WHERE asset_id = $1`, repoAsset).Scan(&scans); err != nil || scans != 2 {
 		t.Fatalf("scans %d %v", scans, err)
+	}
+
+	// A CA file with no certificate, or a server that is not https, is a
+	// usage error, and nothing is spooled.
+	noCA := filepath.Join(t.TempDir(), "none.pem")
+	if err := os.WriteFile(noCA, []byte("nothing\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"no CA certificate": {"-server", e.scanURL, "-ca", noCA},
+		"plain http":        {"-server", "http://127.0.0.1:1", "-ca", e.caFile},
+	} {
+		code, out, diag := runCmd(append(append([]string{"source-upload", "-state", state}, args...),
+			"-asset", repoAsset, "-scope", repoScope, "-revision", "1", "-report", repo.report(second, &key))...)
+		if code == exitOK || out != "" || diag == "" {
+			t.Errorf("%s: %d %q %q", name, code, out, diag)
+		}
+	}
+
+	// While the server is down the scan waits in the spool, and the run
+	// says so once. While it waits, the scope is not uploaded again. One
+	// attempt is enough to find a server down.
+	saved := retryPolicy
+	retryPolicy = agent.Retry{Attempts: 1}
+	t.Cleanup(func() { retryPolicy = saved })
+	down := downURL(t)
+	third := repo.commit(map[string]string{"new.go": "package a\nimport \"crypto/sha1\"\nvar _ = sha1.New\n"})
+	code, r3, diag := uploadTo(down, repo.report(third, &key))
+	if code != exitPartial || r3.ScanID == "" || !r3.Pending || strings.Count(diag, "unavailable") != 1 || strings.Contains(diag, "heartbeat") {
+		t.Fatalf("upload while down: %d %+v %q", code, r3, diag)
+	}
+	if code, r, diag := uploadTo(down, repo.report(third, &key)); code != exitPartial || r.ScanID != "" || !strings.Contains(diag, "not scanning: spooled") {
+		t.Fatalf("second upload while one waits: %d %+v %q", code, r, diag)
+	}
+	// Back up: the waiting scan goes first, then the new one.
+	fourth := repo.commit(map[string]string{"more.go": "package a\nimport \"crypto/sha256\"\nvar _ = sha256.New\n"})
+	code, r4, diag := upload(repo.report(fourth, &key))
+	if code != exitOK || r4.ScanID == "" || r4.ScanID == r3.ScanID || r4.Pending {
+		t.Fatalf("upload after the outage: %d %+v %q", code, r4, diag)
+	}
+	for _, id := range []string{r3.ScanID, r4.ScanID} {
+		if status, err := e.store.GetScan(ctx, id); err != nil || status.State != "sealed" {
+			t.Fatalf("scan %s after the outage: %+v %v", id, status, err)
+		}
+	}
+
+	// A revoked collector's scan is refused, and kept for when the server
+	// accepts it again.
+	if err := e.store.SetCollectorStatus(ctx, localAdmin, enrolled.CollectorID, "revoked"); err != nil {
+		t.Fatal(err)
+	}
+	fifth := repo.commit(map[string]string{"last.go": "package a\nimport \"crypto/sha512\"\nvar _ = sha512.New\n"})
+	if code, r, diag := upload(repo.report(fifth, &key)); code != exitRejected || r.ScanID == "" || !r.Pending || strings.Count(diag, "rejected") != 1 {
+		t.Fatalf("revoked collector: %d %+v %q", code, r, diag)
+	}
+	sp, err := openSpool(st, agent.DefaultSpoolLimit>>20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := sp.Entries(); err != nil || len(entries) != 1 {
+		t.Fatalf("spool after rejection: %v %v", entries, err)
+	}
+	// The next run stops at the refused backlog and makes no new scan.
+	if code, r, diag := upload(repo.report(fifth, &key)); code != exitRejected || r.ScanID != "" || strings.Count(diag, "rejected") != 1 {
+		t.Fatalf("revoked collector, second run: %d %+v %q", code, r, diag)
+	}
+	if entries, err := sp.Entries(); err != nil || len(entries) != 1 {
+		t.Fatalf("spool after the second rejection: %v %v", entries, err)
 	}
 }
 

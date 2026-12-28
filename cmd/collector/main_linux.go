@@ -29,8 +29,6 @@ func runWithParsers(ctx context.Context, args []string, output, diagnostics io.W
 		switch args[0] {
 		case "enroll":
 			return runEnroll(ctx, args[1:], output, diagnostics)
-		case "managed-scan":
-			return runManagedScan(ctx, args[1:], output, diagnostics, parsers)
 		case "managed-run":
 			return runManaged(ctx, args[1:], output, diagnostics, parsers)
 		case "check":

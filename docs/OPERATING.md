@@ -71,7 +71,7 @@ The same script looks after the collector afterwards:
 
 These modes keep the installed settings and refuse options that would change them.
 
-To check a server, run `quantumradar doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server quantumradar doctor`). It starts nothing and changes nothing. `server doctor` does the same and stays for existing scripts. It checks:
+To check a server, run `quantumradar doctor` with the flags `server serve` is given (in the quickstart, simply `docker compose exec server quantumradar doctor`). It starts nothing and changes nothing. It checks:
 - the issuer, TLS and client CA files, and when each expires;
 - whether collectors' certificates will verify;
 - the database and its schema version;

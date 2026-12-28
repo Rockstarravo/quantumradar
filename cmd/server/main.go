@@ -27,7 +27,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Rockstarravo/quantumradar/internal/doctor"
 	"github.com/Rockstarravo/quantumradar/internal/httpapi"
 	"github.com/Rockstarravo/quantumradar/internal/identity"
 	"github.com/Rockstarravo/quantumradar/internal/inventory"
@@ -43,7 +42,6 @@ const usage = `usage:
                 [-oidc-issuer URL -oidc-audience AUD -oidc-jwks-url URL [-oidc-ca FILE] [-oidc-roles-claim PATH] [-oidc-role-prefix P] [-operator-addr ADDR]
                  [-oidc-client-id ID -oidc-client-secret-file FILE -public-origin https://HOST[:PORT] [-oidc-token-url URL] [-web-root DIR]
                   [-collector-host HOST] [-collector-ca FILE] [-collector-release vX.Y.Z]]]
-  server doctor [the flags serve takes; none beside a server running as process 1]
   server init -dir DIR [-realm FILE] [-public-origin https://HOST[:PORT]] [-database-host HOST] [-host NAME]...
   server admin register-asset -id UUID -kind host|repository -namespace NS -external-id ID -display HANDLE
   server admin put-scope -asset UUID -scope UUID -revision N -detectors a,b [-selectors a,b] [-freshness-hours N]
@@ -51,13 +49,9 @@ const usage = `usage:
   server admin collector-status -collector UUID -status active|suspended|revoked
   server admin retry-projection -scan UUID
 
-doctor checks a configuration without starting the server or changing
-anything: the issuer, TLS and client CA files and their expiry, whether the
-client CA trusts the issuer, the database and its schema version, whether
-the worker keeps up, collectors that have gone quiet, and Keycloak's key
-set. Each line starts with ok, warn or FAIL; it exits 1 if any check failed.
-Without flags, it uses those of the server running as process 1, as in a
-container: docker compose exec server server doctor.
+To check a configuration without starting the server, run quantumradar
+doctor with the flags serve takes (in a container: docker compose exec
+server quantumradar doctor).
 
 init writes a development configuration to DIR, for local evaluation only:
 TLS certificates for the server and Keycloak signed by a new root
@@ -96,23 +90,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = admin(ctx, args[1:], stdout)
 	case "init":
 		err = initDev(args[1:], stdout)
-	case "doctor":
-		err = doctor.Run(ctx, args[1:], stdout, time.Now())
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
-	}
-	var doctorUsage doctor.UsageError
-	if errors.As(err, &doctorUsage) {
-		err = usageError(doctorUsage)
 	}
 	var usageErr usageError
 	if errors.As(err, &usageErr) {
 		fmt.Fprintf(stderr, "%s\n%s", usageErr, usage)
 		return 2
-	}
-	if errors.Is(err, doctor.ErrFailed) {
-		return 1
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -436,7 +421,8 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		return usageError("missing admin command")
 	}
-	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	command, rest := args[0], args[1:] //nolint:gosec // args is not empty, checked above.
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dbURL := fs.String("database-url", "", "")
 	id := fs.String("id", "", "")
@@ -453,7 +439,7 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 	freshness := fs.Int("freshness-hours", 24, "")
 	collector := fs.String("collector", "", "")
 	status := fs.String("status", "", "")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
+	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
 		return usageError("invalid admin arguments")
 	}
 	pool, err := openDatabase(ctx, *dbURL)
@@ -463,7 +449,7 @@ func admin(ctx context.Context, args []string, stdout io.Writer) error {
 	defer pool.Close()
 	store := inventory.New(pool, nil, nil)
 	principal := inventory.Principal{Kind: "local_admin", ID: "cli"}
-	switch args[0] {
+	switch command {
 	case "register-asset":
 		err = store.PutAsset(ctx, principal, *id, inventory.AssetInput{Kind: *kind, Namespace: *namespace, ExternalIdentity: *externalID, DisplayHandle: *display})
 	case "put-scope":

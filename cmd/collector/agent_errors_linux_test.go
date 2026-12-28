@@ -108,20 +108,24 @@ func TestManagedCommandsRefuseWhatTheyCannotUse(t *testing.T) {
 		"enroll": func(state, ca string) []string {
 			return []string{"enroll", "-state", state, "-server", "https://127.0.0.1:1", "-ca", ca, "-authorization-file", auth}
 		},
-		"managed-scan": func(state, ca string) []string {
-			return []string{"managed-scan", "-state", state, "-server", "https://127.0.0.1:1", "-ca", ca,
-				"-asset", managedAsset, "-scope", managedScope, "-revision", "1", "-root", t.TempDir()}
-		},
 		"managed-run": func(state, ca string) []string {
 			return []string{"managed-run", "-state", state, "-server", "https://127.0.0.1:1", "-ca", ca, "-policy", policy}
+		},
+		"source-upload": func(state, ca string) []string {
+			return []string{"source-upload", "-state", state, "-server", "https://127.0.0.1:1", "-ca", ca,
+				"-asset", repoAsset, "-scope", repoScope, "-revision", "1", "-report", missing}
 		},
 	}
 	for name, args := range commands {
 		if code, out, diag := runCmd(args(missing, ca)...); code != exitUsage || out != "" || !strings.Contains(diag, "state directory must exist") {
 			t.Errorf("%s with no state directory: %d %q", name, code, diag)
 		}
-		if code, _, diag := runCmd(args(stateDir(t), noCA)...); code != exitUsage || !strings.Contains(diag, "holds no certificate") {
-			t.Errorf("%s with no CA certificate: %d %q", name, code, diag)
+		// source-upload needs the scope's key, and so an enrollment, before
+		// it reads the CA file; TestSourceUploadEndToEnd checks that case.
+		if name != "source-upload" {
+			if code, _, diag := runCmd(args(stateDir(t), noCA)...); code != exitUsage || !strings.Contains(diag, "holds no certificate") {
+				t.Errorf("%s with no CA certificate: %d %q", name, code, diag)
+			}
 		}
 		if name == "enroll" {
 			continue

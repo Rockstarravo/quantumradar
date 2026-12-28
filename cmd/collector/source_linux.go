@@ -123,7 +123,7 @@ func runSourceUpload(ctx context.Context, args []string, output, diagnostics io.
 		fmt.Fprintln(diagnostics, "source-upload: "+err.Error())
 		return exitUsage
 	}
-	return deliverTarget(ctx, "source-upload", uploadArgs{state: *stateDir, server: *server, ca: *caFile, spoolMiB: *spoolMiB}, t,
+	return deliverTarget(ctx, "source-upload", state, uploadArgs{server: *server, ca: *caFile, spoolMiB: *spoolMiB}, t,
 		func(_ *agent.State, sp *agent.Spool) (managedResult, error) {
 			if err := sp.Put(scan); err != nil {
 				return managedResult{}, err

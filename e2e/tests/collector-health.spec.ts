@@ -3,17 +3,21 @@
 // starts. It walks one collector through the states the console shows:
 // never connected, behind (its scan waits while the listener is down),
 // healthy once it is delivered, refused while suspended, and dropping once
-// a waiting scan expires, which System health also warns about. Late and
+// a waiting scan expires, which System health also warns about. The scans
+// that wait are of a small repository the collector is also assigned:
+// source-upload scans it from a report and keeps the scan while the
+// listener is down, which managed-run cannot do, because it needs the
+// server's plans before it scans. Late and
 // Offline need 30 minutes or a day of silence, so the console's unit tests
 // and the server's integration tests cover them instead.
 //
 // QR_E2E_COLLECTOR names the collector binary (CI copies it from the
-// server image), and QR_E2E_SHOTS the folder for the screenshot of each
+// server image), QR_E2E_SCANNER_IMAGE the offline scanner's image, and QR_E2E_SHOTS the folder for the screenshot of each
 // state. The screenshots show only the Collectors and System health pages,
 // never an enrollment authorization.
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +28,7 @@ import { stateDir } from "../state";
 const run = promisify(execFile);
 
 const collector = process.env.QR_E2E_COLLECTOR ?? "";
+const scannerImage = process.env.QR_E2E_SCANNER_IMAGE ?? "";
 const ca = process.env.QR_E2E_CA ?? "";
 const shots = process.env.QR_E2E_SHOTS ?? `${stateDir}/shots`;
 const enrollURL = process.env.QR_E2E_ENROLL_URL ?? "https://localhost:8443";
@@ -31,6 +36,11 @@ const listener = new URL(process.env.QR_E2E_COLLECTOR_URL ?? "https://localhost:
 
 // The detectors a host scope runs, as the server names them.
 const detectors = ["x509-certificate", "public-key", "crypto-config", "dpkg-installed", "elf-needed"];
+// And those a repository scope runs.
+const sourceDetectors = ["go-stdlib", "python-api", "java-api", "dependency-manifest", "source-config"];
+
+const git = (cwd: string, ...args: string[]) =>
+  run("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { timeout: 60_000 });
 
 // Relay forwards a local port to the collector listener while it is up;
 // while it is down nothing listens there, as if the listener had stopped.
@@ -73,35 +83,111 @@ test.describe.configure({ mode: "serial" });
 test("a collector's stuck and dropped scans show in the console with a next step", async ({ page }) => {
   test.setTimeout(6 * 60_000);
   if (!collector || !existsSync(collector)) throw new Error("set QR_E2E_COLLECTOR to the collector binary (see e2e/README.md)");
+  if (!scannerImage) throw new Error("set QR_E2E_SCANNER_IMAGE to the scanner image (see e2e/README.md)");
   mkdirSync(shots, { recursive: true, mode: 0o700 });
 
   const asset = randomUUID();
   const scope = randomUUID();
+  const repoAsset = randomUUID();
+  const repoScope = randomUUID();
   const handle = `e2e-${asset.slice(0, 8)}`;
   const work = mkdtempSync(join(tmpdir(), "qr-e2e-collector-"));
   const state = join(work, "state");
   const root = join(work, "root");
+  const repo = join(work, "repo");
+  const keys = join(work, "keys");
+  const policy = join(work, "policy.json");
   mkdirSync(state, { mode: 0o700 });
+  mkdirSync(keys, { mode: 0o700 });
   mkdirSync(root);
+  mkdirSync(repo);
   writeFileSync(join(root, "nginx.conf"), "ssl_protocols TLSv1;\n");
-  writeFileSync(join(work, "policy.json"), JSON.stringify({ selectors: { [handle]: { root, exclude: [] } } }));
+  writeFileSync(join(repo, "README.md"), "A repository for the collector health test.\n");
+  writeFileSync(policy, JSON.stringify({ selectors: { [handle]: { root, exclude: [] } } }), { mode: 0o600 });
   const relay = new Relay(19443 + Math.floor(Math.random() * 500));
 
   const cli = (...args: string[]) => run(collector, args, { timeout: 120_000 }).catch((e: { stdout?: string; stderr?: string }) => e);
-  const scan = () =>
-    cli("managed-scan", "-state", state, "-server", relay.url, "-ca", ca, "-asset", asset, "-scope", scope, "-revision", "1", "-root", root);
-  const check = () => cli("check", "-state", state, "-server", relay.url, "-ca", ca, "-policy", join(work, "policy.json"));
+  // scan is the collector's timer run: it delivers what waits, then scans
+  // the host's due plans.
+  const scan = () => cli("managed-run", "-state", state, "-server", relay.url, "-ca", ca, "-policy", policy);
+  const check = () => cli("check", "-state", state, "-server", relay.url, "-ca", ca, "-policy", policy);
+
+  // report scans the repository with the offline scanner, holding only the
+  // scope's source key, read-only, with no network. Each report is a new
+  // scan, because its times differ.
+  const report = async (n: number) => {
+    const key = join(keys, "source.key");
+    if (!existsSync(key)) await run(collector, ["source-key", "-state", state, "-asset", repoAsset, "-scope", repoScope, "-out", key]);
+    chmodSync(keys, 0o700);
+    const commit = (await git(repo, "rev-parse", "HEAD")).stdout.trim();
+    const scanned = await run(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--memory",
+        "512m",
+        "--pids-limit",
+        "128",
+        "--tmpfs",
+        "/tmp:size=64m,mode=1777",
+        "--user",
+        `${process.getuid!()}:${process.getgid!()}`,
+        "-v",
+        `${repo}:/repo:ro`,
+        "-v",
+        `${keys}:/keys:ro`,
+        scannerImage,
+        "-repo",
+        "/repo",
+        "-commit",
+        commit,
+        "-locator-key",
+        "/keys/source.key",
+      ],
+      { timeout: 180_000, maxBuffer: 16 << 20 },
+    );
+    const file = join(work, `report-${n}.json`);
+    writeFileSync(file, scanned.stdout, { mode: 0o600 });
+    return file;
+  };
   // The scans waiting in the spool: one folder each, named by scan ID.
   const scanID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const spooled = () => (existsSync(join(state, "spool")) ? readdirSync(join(state, "spool")).filter((n) => scanID.test(n)) : []);
 
-  // spoolOne scans while the listener is down and stops the collector
-  // once the scan is saved, rather than wait out its retries.
+  // spoolOne uploads a new repository scan while the listener is down and
+  // stops the collector once the scan is saved, rather than wait out its
+  // retries.
+  let reports = 0;
   const spoolOne = async () => {
+    const file = await report(++reports);
     const before = spooled().length;
     const child = spawn(
       collector,
-      ["managed-scan", "-state", state, "-server", relay.url, "-ca", ca, "-asset", asset, "-scope", scope, "-revision", "1", "-root", root],
+      [
+        "source-upload",
+        "-state",
+        state,
+        "-server",
+        relay.url,
+        "-ca",
+        ca,
+        "-asset",
+        repoAsset,
+        "-scope",
+        repoScope,
+        "-revision",
+        "1",
+        "-report",
+        file,
+      ],
       { stdio: "ignore" },
     );
     await expect.poll(() => spooled().length, { timeout: 60_000 }).toBe(before + 1);
@@ -141,8 +227,27 @@ test("a collector's stuck and dropped scans show in the console with a next step
     const grant = await api<{ authorization: string }>(page, "POST", `/v1/assets/${asset}/enrollments`);
     const authorization = join(work, "authorization");
     writeFileSync(authorization, grant.authorization, { mode: 0o600 });
-    await run(collector, ["enroll", "-state", state, "-server", enrollURL, "-ca", ca, "-authorization-file", authorization]);
+    const enrolled = await run(collector, ["enroll", "-state", state, "-server", enrollURL, "-ca", ca, "-authorization-file", authorization]);
     rmSync(authorization);
+
+    // The same collector also scans a small repository.
+    const { collectorId } = JSON.parse(enrolled.stdout.trim().split("\n").at(-1)!) as { collectorId: string };
+    await git(repo, "init", "-q");
+    await git(repo, "add", ".");
+    await git(repo, "-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "repository for the health test");
+    await api(page, "PUT", `/v1/assets/${repoAsset}`, {
+      kind: "repository",
+      namespace: "e2e",
+      externalIdentity: repoAsset,
+      displayHandle: `repo-${asset.slice(0, 8)}`,
+    });
+    await api(page, "PUT", `/v1/assets/${repoAsset}/scopes/${repoScope}`, {
+      revision: 1,
+      selectorHandles: ["repo"],
+      detectors: sourceDetectors,
+      freshnessHours: 24,
+    });
+    await api(page, "PUT", `/v1/collectors/${collectorId}/assignments/${repoAsset}`, { expiresAt: null });
 
     // Enrolled, never reported: the next step is to start its timer.
     let drawer = await openCollector("Never connected");
