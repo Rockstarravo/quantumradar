@@ -228,6 +228,14 @@ ul.plain {
   padding: 0;
 }
 
+/* A link in a stacked list gets a target of at least 24 px, as WCAG 2.2
+   asks (2.5.8), so two links one above the other are not too close. */
+ul.plain > li > a {
+  display: inline-block;
+  min-block-size: var(--qr-space-step-5);
+  line-height: var(--qr-space-step-5);
+}
+
 .secret {
   display: block;
   padding: 0.5rem;
