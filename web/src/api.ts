@@ -4,9 +4,9 @@
 
 import type { InstallSettings } from "./install";
 
-export type Role = "viewer" | "analyst" | "operator" | "administrator";
+export type Role = "viewer" | "operator" | "administrator";
 
-export const roleRank: Record<Role, number> = { viewer: 1, analyst: 2, operator: 3, administrator: 4 };
+export const roleRank: Record<Role, number> = { viewer: 1, operator: 2, administrator: 3 };
 
 export interface Session {
   subject: string;

@@ -261,7 +261,7 @@ export function ratingLabel(rating: string): string {
   return ratings[rating] ?? rating;
 }
 
-const roles: Record<string, string> = { viewer: "Viewer", analyst: "Analyst", operator: "Operator", administrator: "Administrator" };
+const roles: Record<string, string> = { viewer: "Viewer", operator: "Operator", administrator: "Administrator" };
 
 export function roleLabel(role: string): string {
   return roles[role] ?? role;
