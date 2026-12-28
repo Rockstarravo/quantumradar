@@ -4,7 +4,7 @@ import { IconButton } from "../IconButton/IconButton";
 import styles from "./Drawer.module.css";
 
 const focusable =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 // Drawer is a modal side panel. It moves focus to its heading when it
 // opens, keeps Tab inside, closes on Escape or a click outside, and gives
@@ -29,7 +29,10 @@ export function Drawer({ title, onClose, children }: { title: ReactNode; onClose
         return;
       }
       if (e.key !== "Tab" || !panel.current) return;
-      const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)];
+      const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)].filter(
+        // What is inside a closed details cannot take focus; its summary can.
+        (el) => el.tagName === "SUMMARY" || !el.closest("details:not([open])"),
+      );
       // The Close button is always there, so there is a first and a last.
       const first = items[0] as HTMLElement;
       const last = items[items.length - 1] as HTMLElement;

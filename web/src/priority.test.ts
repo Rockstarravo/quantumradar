@@ -87,7 +87,7 @@ describe("priority words", () => {
     const unknown = { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown" };
     expect(contextSummary({ ...unknown, revision: 0 })).toBe("Assumed: faces the internet, data secret 2 years");
     expect(contextSummary({ ...unknown, revision: 2 })).toBe("Assumed: faces the internet, data secret 2 years");
-    expect(contextSummary({ ...unknown, confidentialityYears: 0, revision: 1 })).toBe("secret 0 years · Assumed: faces the internet");
+    expect(contextSummary({ ...unknown, confidentialityYears: 0, revision: 1 })).toBe("Secret 0 years · Assumed: faces the internet");
     expect(contextSummary({ ...unknown, exposure: "isolated", sensitivity: "high", revision: 1 })).toBe(
       "Isolated · sensitivity high · Assumed: data secret 2 years",
     );

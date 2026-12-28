@@ -5,12 +5,12 @@ import { algorithmLabel, pending, priorityHelp, priorityLabel, priorityOrder, pu
 import { Ago, Status } from "../Status";
 import { useLoad, type Load } from "../useLoad";
 import { usePager } from "../usePager";
-import { Button, ButtonLink, EmptyState, FilterBar, Muted, PageHeader, Pagination, Stack, StateBadge, StatTile, Table, Text, Tiles } from "../ui";
+import { Button, EmptyState, FilterBar, Muted, PageHeader, Stack, StateBadge, StatTile, Text, Tiles } from "../ui";
 import type { TableColumn } from "../ui";
 import { defaults, filtersFrom, queryOf, sorts } from "./findingFilters";
 import { FindingDetails } from "./FindingDetails";
 import { RatingCell } from "./Ratings";
-import { findingName, PriorityCell } from "./shared";
+import { findingName, NextStep, PagedTable, PriorityCell } from "./shared";
 
 // searchDelayMs waits for typing to pause before searching.
 export const searchDelayMs = 300;
@@ -109,7 +109,6 @@ export function FindingsView({ query = "" }: { query?: string }) {
   const [load, retry] = useLoad(() => api.findings(filters, pager.cursor), `findings:${key}:${pager.cursor ?? ""}`);
   const narrowed = queryOf({ ...filters, sort: defaults.sort }) !== "";
   const clear = () => change({ ...defaults, sort: filters.sort });
-  const next = load.state === "ok" ? load.value.nextCursor : null;
   return (
     <Stack>
       <PageHeader title={routeText.pages.findings} description={text.about} />
@@ -117,40 +116,26 @@ export function FindingsView({ query = "" }: { query?: string }) {
       {summary.state === "ok" && <Summary summary={summary.value} filters={filters} change={change} />}
       <Filters summary={summary} findings={load} filters={filters} typed={typed} setTyped={setTyped} change={change} onClear={clear} />
       <Text tone="muted">{text.legend}</Text>
-      {load.state === "error" ? (
-        <Status load={load} retry={retry} />
-      ) : (
-        <Table
-          caption={routeText.pages.findings}
-          hideCaption
-          columns={columns}
-          rows={load.state === "ok" ? load.value.items : []}
-          rowKey={(f) => `${f.assetId}/${f.scopeId}/${f.fingerprint}`}
-          loading={load.state === "loading"}
-          onOpen={setOpen}
-          empty={
-            narrowed ? (
-              <EmptyState icon="search" title={text.noMatch} action={<Button onClick={clear}>{ui.clearFilters}</Button>}>
-                {text.noMatchHelp}
-              </EmptyState>
-            ) : (
-              <EmptyState
-                title={text.none}
-                action={
-                  <ButtonLink variant="primary" href="#/home">
-                    {text.setUp}
-                  </ButtonLink>
-                }
-              >
-                {text.noneHelp}
-              </EmptyState>
-            )
-          }
-        />
-      )}
-      {load.state === "ok" && (load.value.items.length > 0 || pager.page > 1) && (
-        <Pagination page={pager.page} onPrevious={pager.canGoBack ? pager.back : undefined} onNext={next ? () => pager.next(next) : undefined} />
-      )}
+      <PagedTable
+        load={load}
+        retry={retry}
+        pager={pager}
+        caption={routeText.pages.findings}
+        columns={columns}
+        rowKey={(f) => `${f.assetId}/${f.scopeId}/${f.fingerprint}`}
+        onOpen={setOpen}
+        empty={
+          narrowed ? (
+            <EmptyState icon="search" title={text.noMatch} action={<Button onClick={clear}>{ui.clearFilters}</Button>}>
+              {text.noMatchHelp}
+            </EmptyState>
+          ) : (
+            <NextStep title={text.none} action={text.setUp} href="#/home">
+              {text.noneHelp}
+            </NextStep>
+          )
+        }
+      />
       {open && <FindingDetails finding={open} onClose={() => setOpen(null)} />}
     </Stack>
   );

@@ -6,7 +6,7 @@ import { usePager } from "../usePager";
 import { usePoll } from "../usePoll";
 import { refreshMs } from "./ScanView";
 import { OutcomeLine, saved, useAction } from "../useAction";
-import { NextStep } from "./HomeView";
+import { NextStep } from "./shared";
 import {
   collectorAdvice,
   collectorErrorLabel,
@@ -75,13 +75,17 @@ export function CollectorsView({ query = "" }: { query?: string }) {
       {load.state === "ok" &&
         (load.value.items.length === 0 && pager.page === 1 ? (
           filter ? (
-            <NextStep message={`No ${filterLabel(filter)}.`} href="#/collectors" action="Show all collectors" />
+            <NextStep title={`No ${filterLabel(filter)}.`} href="#/collectors" action="Show all collectors">
+              {null}
+            </NextStep>
           ) : (
             <NextStep
-              message="No collectors are enrolled yet. Issue an enrollment for a host, then run the install command on it."
+              title="No collectors are enrolled yet. Issue an enrollment for a host, then run the install command on it."
               href="#/fleet"
               action="Go to Fleet"
-            />
+            >
+              {null}
+            </NextStep>
           )
         ) : (
           <>

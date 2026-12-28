@@ -1,9 +1,26 @@
-import { api, authorities, type CollectorSummary, type Finding, type FindingSummary } from "../api";
+import type { ComponentProps, ReactNode } from "react";
+import { api, authorities, type CollectorSummary, type Finding, type FindingSummary, type Page } from "../api";
 import { findingsText, homeText, kindLabel, rulesText, sharedText } from "../labels";
 import { algorithmLabel, factLabel, pending, priorityHelp, priorityHelpFor, priorityReason } from "../priority";
 import { Status } from "../Status";
-import { useLoad } from "../useLoad";
-import { Banner, CountList, DescriptionList, EmptyState, Inline, Muted, PriorityBadge, Stack, Table, Text, type TableColumn } from "../ui";
+import { useLoad, type Load } from "../useLoad";
+import type { usePager } from "../usePager";
+import {
+  Banner,
+  Button,
+  ButtonLink,
+  CountList,
+  DescriptionList,
+  EmptyState,
+  Inline,
+  Muted,
+  Pagination,
+  PriorityBadge,
+  Stack,
+  Table,
+  Text,
+  type TableColumn,
+} from "../ui";
 import { filtersFrom, queryOf } from "./findingFilters";
 import { authorityName } from "./Ratings";
 
@@ -115,5 +132,60 @@ export function RulesInUse({ summary }: { summary: FindingSummary | null }) {
       />
       <Text tone="muted">{rulesText.help}</Text>
     </Stack>
+  );
+}
+
+// NextStep is an empty state: what is missing and a button to fix it,
+// either a link to another page or an action on this one.
+export function NextStep({
+  title,
+  children,
+  action,
+  href,
+  onClick,
+}: {
+  title: string;
+  children?: ReactNode;
+  action: string;
+  href?: string;
+  onClick?: () => void;
+}) {
+  const button = onClick ? (
+    <Button variant="primary" onClick={onClick}>
+      {action}
+    </Button>
+  ) : (
+    <ButtonLink variant="primary" href={href ?? "#/home"}>
+      {action}
+    </ButtonLink>
+  );
+  return (
+    <EmptyState title={title} action={button}>
+      {children}
+    </EmptyState>
+  );
+}
+
+// PagedTable is a table of one page of a list, saying when it loads or
+// fails, with the buttons that walk its pages.
+export function PagedTable<Row>({
+  load,
+  retry,
+  pager,
+  ...table
+}: { load: Load<Page<Row>>; retry: () => void; pager: ReturnType<typeof usePager> } & Omit<
+  ComponentProps<typeof Table<Row>>,
+  "rows" | "loading" | "error"
+>) {
+  if (load.state === "error") return <Status load={load} retry={retry} />;
+  const page = load.state === "ok" ? load.value : null;
+  const next = page?.nextCursor;
+  return (
+    <>
+      <Table {...table} hideCaption rows={page?.items ?? []} loading={!page} />
+      {page && (page.items.length > 0 || pager.page > 1) && (
+        <Pagination page={pager.page} onPrevious={pager.canGoBack ? pager.back : undefined} onNext={next ? () => pager.next(next) : undefined} />
+      )}
+    </>
   );
 }

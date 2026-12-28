@@ -291,7 +291,8 @@ export function contextSummary(c: HostContext): string {
   ].filter((p) => p !== null);
   const assumed = [c.exposure === "unknown" ? assumedReach : null, c.confidentialityYears === null ? assumedYears : null].filter((p) => p !== null);
   if (assumed.length > 0) said.push(`Assumed: ${assumed.join(", ")}`);
-  return said.join(" · ");
+  const line = said.join(" · ");
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
 }
 
 function yearsText(years: number): string {

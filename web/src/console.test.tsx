@@ -79,6 +79,41 @@ function expectLabelledByColumn(table: HTMLElement) {
   expect(problems).toEqual([]);
 }
 
+const finding = (n: number, over: Record<string, unknown> = {}) => ({
+  assetId: "11111111-1111-4111-8111-111111111111",
+  scopeId: "22222222-2222-4222-8222-222222222222",
+  fingerprint: `${n}`.repeat(64),
+  state: "confirmed_removed",
+  lastSeen: "2026-12-09T12:00:00Z",
+  observationId: null,
+  detector: "go-stdlib",
+  evidenceType: "static_call",
+  artifactKind: "source",
+  identity: "RSA",
+  firstSeen: "2026-12-01T12:00:00Z",
+  assetName: "web-01",
+  concerns: n === 1 ? ["weak_key"] : [],
+  evidence:
+    n === 1
+      ? {
+          detectorVersion: "1",
+          source: "git",
+          confidence: "high",
+          line: 42,
+          algorithm: "RSA",
+          purpose: null,
+          keyBits: 1024,
+          curve: null,
+          library: "crypto/rsa",
+          libraryVersion: null,
+          observedAt: "2026-12-09T12:00:00Z",
+        }
+      : null,
+  assessment: null,
+  rankingPending: true,
+  ...over,
+});
+
 const coverage = {
   expected: 8,
   registered: 7,
@@ -349,40 +384,6 @@ group("console", () => {
     expect(screen.getByText("never")).toBeTruthy();
   });
 
-  const finding = (n: number, over: Record<string, unknown> = {}) => ({
-    assetId: "11111111-1111-4111-8111-111111111111",
-    scopeId: "22222222-2222-4222-8222-222222222222",
-    fingerprint: `${n}`.repeat(64),
-    state: "confirmed_removed",
-    lastSeen: "2026-12-09T12:00:00Z",
-    observationId: null,
-    detector: "go-stdlib",
-    evidenceType: "static_call",
-    artifactKind: "source",
-    identity: "RSA",
-    firstSeen: "2026-12-01T12:00:00Z",
-    assetName: "web-01",
-    concerns: n === 1 ? ["weak_key"] : [],
-    evidence:
-      n === 1
-        ? {
-            detectorVersion: "1",
-            source: "git",
-            confidence: "high",
-            line: 42,
-            algorithm: "RSA",
-            purpose: null,
-            keyBits: 1024,
-            curve: null,
-            library: "crypto/rsa",
-            libraryVersion: null,
-            observedAt: "2026-12-09T12:00:00Z",
-          }
-        : null,
-    assessment: null,
-    rankingPending: true,
-    ...over,
-  });
   const summary = {
     total: 12,
     new: 3,
@@ -625,13 +626,15 @@ group("console", () => {
     expect(within(technical).getByTitle("1".repeat(64))).toBeTruthy();
     expect(within(technical).getByTitle("33333333-3333-4333-8333-333333333333")).toBeTruthy();
     expect(d.getByText(/under 2048 bits/)).toBeTruthy();
-    // Tab stays inside: from the last control back to the first.
-    const buttons = d.getAllByRole("button");
-    buttons.at(-1)!.focus();
+    // Tab stays inside: from the last control, the closed technical details,
+    // back to the first. The controls hidden in them are left out.
+    const first = d.getAllByRole("button")[0]!;
+    const last = technical.querySelector("summary")!;
+    last.focus();
     fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(buttons.at(-1));
+    expect(document.activeElement).toBe(last);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -2112,6 +2115,7 @@ group("home", () => {
     collectors: [],
     collectorsTruncated: false,
     context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
+    findingsByPriority: [],
   };
   const collector = {
     id: "cccccccc-0000-4000-8000-000000000001",
@@ -2179,8 +2183,8 @@ group("home", () => {
     const bar = screen.getByRole("progressbar");
     expect([bar.getAttribute("value"), bar.getAttribute("max")]).toEqual(["1", "5"]);
     const next = screen.getByRole("listitem", { current: "step" });
-    expect(next.textContent).toMatch(/Choose what to scan.*next step/);
-    expect(screen.getByRole("link", { name: "Add a scope" }).getAttribute("href")).toBe("#/fleet");
+    expect(next.textContent).toMatch(/Choose what to scan.*Next step/);
+    expect(screen.getByRole("link", { name: "Choose in Fleet" }).getAttribute("href")).toBe("#/fleet");
     // Only the next step has a button.
     expect(screen.queryByRole("link", { name: "Add a host" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Open findings" })).toBeNull();
@@ -2201,17 +2205,20 @@ group("home", () => {
     replies["/v1/coverage"] = json(200, { ...zero, expected: 1, registered: 1, complete: 1 });
     replies["/v1/findings"] = json(200, none);
     render(<App />);
-    expect((await screen.findByRole("link", { name: "Open findings" })).getAttribute("href")).toBe("#/findings");
+    const next = await screen.findByRole("listitem", { current: "step" });
+    expect(within(next).getByRole("link", { name: "Open findings" }).getAttribute("href")).toBe("#/findings");
     expect(screen.queryByText("An operator or administrator does this step.")).toBeNull();
   });
 
   it("says so once everything is done", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
-    replies["/v1/findings"] = json(200, { items: [{}], nextCursor: null });
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "You are set up" })).toBeTruthy();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    // The setup steps give way to what to fix next.
+    expect(await screen.findByRole("heading", { name: "Fix next" })).toBeTruthy();
+    expect(screen.queryByText(/steps done/)).toBeNull();
+    expect(screen.queryByRole("listitem", { current: "step" })).toBeNull();
   });
 
   it("opens the Add a host wizard from its link", async () => {
@@ -3456,10 +3463,29 @@ group("collector health", () => {
     );
   });
 
+  it("shows an operator the collectors by state on Home, and says when a count could not be read", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors/summary"] = json(200, { byState: { healthy: 3, late: 1 }, attention: 1, total: 4 });
+    render(<App />);
+    const card = await screen.findByRole("region", { name: "Collector health" });
+    const links = within(card).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/collectors", "#/collectors?state=late", "#/collectors?state=healthy"]);
+    expect(screen.getByText("The counts could not be read just now. Reload the page to try again.")).toBeTruthy();
+    cleanup();
+    replies["/v1/collectors/summary"] = json(200, { byState: {}, attention: 0, total: 0 });
+    render(<App />);
+    expect(within(await screen.findByRole("region", { name: "Collector health" })).getByText("No collector is enrolled yet.")).toBeTruthy();
+  });
+
   it("counts current findings by headline rating on Home", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
     replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    const counts = { byPriority: [{ key: "high", count: 1 }], hosts: { affected: 1, total: 4 }, rulesVersion: "2026.12" };
     const byHeadline = (pending: number) => [
       { key: "broken", count: 1 },
       { key: "disallowed", count: 4 },
@@ -3468,7 +3494,7 @@ group("collector health", () => {
       { key: "unknown", count: 2 },
       { key: "pending", count: pending },
     ];
-    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(0) });
+    replies["/v1/findings/summary"] = json(200, { ...counts, byHeadline: byHeadline(0) });
     render(<App />);
     let card = await screen.findByRole("region", { name: "Findings by rating" });
     expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
@@ -3478,10 +3504,17 @@ group("collector health", () => {
       "1,200 Acceptable",
       "2 Can't tell",
     ]);
-    expect(within(card).getByRole("link", { name: "Open findings" }).getAttribute("href")).toBe("#/findings");
+    // Each count opens the findings it counts.
+    expect(
+      within(card)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["broken", "disallowed", "deprecated", "acceptable", "unknown"].map((r) => `#/findings?rating=${r}`));
+    expect(screen.getByText("1 of 4 hosts have a current finding that a source rates broken, disallowed or deprecated.")).toBeTruthy();
+    expect(screen.getByText("2026.12")).toBeTruthy();
     cleanup();
     // Pending shows only while the worker catches up.
-    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(3) });
+    replies["/v1/findings/summary"] = json(200, { ...counts, byHeadline: byHeadline(3) });
     render(<App />);
     card = await screen.findByRole("region", { name: "Findings by rating" });
     expect(card.querySelectorAll("li")[5]?.textContent).toBe("3 Not ranked yet");

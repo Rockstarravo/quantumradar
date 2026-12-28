@@ -62,6 +62,8 @@ export function Menu({ label, trigger, items }: { label?: string; trigger: React
                     className={styles.item}
                     onClick={() => {
                       setOpen(false);
+                      // The item goes away: what it opens gives focus back here.
+                      button.current?.focus();
                       item.onSelect();
                     }}
                   >

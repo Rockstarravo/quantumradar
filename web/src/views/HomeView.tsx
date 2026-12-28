@@ -10,22 +10,53 @@ import {
   type Page,
   type Role,
 } from "../api";
+import {
+  affectedHosts,
+  collectorStateCodes,
+  collectorStateLabel,
+  collectorStateTone,
+  coverageRows,
+  homeText as text,
+  ratingLabel,
+  routeText,
+  rulesText,
+  setupSteps,
+} from "../labels";
 import { pending, priorityLabel } from "../priority";
-import { ratingLabel } from "../labels";
-import { RatingBadge } from "../ui";
 import { Status } from "../Status";
 import { useLoad } from "../useLoad";
+import {
+  Banner,
+  ButtonLink,
+  Card,
+  Checklist,
+  Column,
+  CountList,
+  Grid,
+  PageHeader,
+  PriorityBadge,
+  PriorityBar,
+  Progress as ProgressBar,
+  RatingBadge,
+  Stack,
+  StateBadge,
+  Text,
+} from "../ui";
+import { AttentionCount, RulesInUse, TopFindings } from "./shared";
 
-// What the checklist reads. Assets and collectors are visible to operators
-// only; for other roles they are null and later steps fill the gaps.
+// What Home reads. Assets and collectors are visible to operators only; for
+// other roles they are null and later steps fill the gaps.
 export interface Progress {
   coverage: Coverage;
+  // Any one finding, which proves a scan reported.
   findings: Page<Finding>;
   assets: Page<Asset> | null;
   collectors: Page<Collector> | null;
-  // How many collectors need attention, for operators.
+  // The current findings of the highest priority.
+  top?: Finding[];
+  // How many collectors there are in each state, for operators.
   summary?: CollectorSummary | null;
-  // Current findings by headline rating, for everyone.
+  // Current findings by priority and rating, for everyone.
   findingSummary?: FindingSummary | null;
 }
 
@@ -54,188 +85,184 @@ export function steps(p: Progress): Step[] {
   const scope = scan || c.registered > 0 || (p.assets?.items.some((a) => a.scopes.length > 0) ?? false);
   const asset = scope || collector || (p.assets?.items.length ?? 0) > 0;
   return [
-    {
-      key: "asset",
-      title: "Add a host",
-      detail: "Name the machine you want to inventory and choose what to scan on it.",
-      href: "#/fleet/add",
-      action: "Add a host",
-      done: asset,
-    },
-    {
-      key: "scope",
-      title: "Choose what to scan",
-      detail: "Add a scope to the host: which detectors run and which folders they read.",
-      href: "#/fleet",
-      action: "Add a scope",
-      done: scope,
-    },
-    {
-      key: "collector",
-      title: "Install a collector",
-      detail: "Issue an enrollment for the host, then run the install command on it.",
-      href: "#/fleet",
-      action: "Issue an enrollment",
-      done: collector,
-    },
-    {
-      key: "scan",
-      title: "Check the first scan",
-      detail: "The first scan is automatic. The collector checks for due scans every 15 minutes by default.",
-      href: "#/collectors",
-      action: "Check the collectors",
-      done: scan,
-    },
-    {
-      key: "findings",
-      title: "Review the first findings",
-      detail: "See the certificates, keys and libraries the scan found.",
-      href: "#/findings",
-      action: "Open findings",
-      done: findings,
-    },
+    { key: "asset", ...setupSteps.asset, href: "#/fleet/add", done: asset },
+    { key: "scope", ...setupSteps.scope, href: "#/fleet", done: scope },
+    { key: "collector", ...setupSteps.collector, href: "#/fleet", done: collector },
+    { key: "scan", ...setupSteps.scan, href: "#/collectors", done: scan },
+    { key: "findings", ...setupSteps.findings, href: "#/findings", done: findings },
   ];
 }
 
+const fixNext = 5;
+
 async function loadProgress(role: Role): Promise<Progress> {
   const operator = roleRank[role] >= roleRank.operator;
-  const [coverage, findings, assets, collectors, summary, findingSummary] = await Promise.all([
+  const [coverage, findings, top, assets, collectors, summary, findingSummary] = await Promise.all([
     api.coverage(),
-    api.findings(),
+    api.findings({}, undefined, 1),
+    api.findings({ sort: "priority", state: "current" }, undefined, fixNext),
     operator ? api.assets() : Promise.resolve(null),
     operator ? api.collectors() : Promise.resolve(null),
-    // The count is a hint: without it the checklist still shows.
+    // The counts are hints: without them the rest still shows.
     operator ? api.collectorSummary().catch(() => null) : Promise.resolve(null),
-    // So are the rating counts.
     api.findingSummary().catch(() => null),
   ]);
-  return { coverage, findings, assets, collectors, summary, findingSummary };
+  return { coverage, findings, top: top.items, assets, collectors, summary, findingSummary };
 }
 
 export function HomeView({ role }: { role: Role }) {
   const [load, retry] = useLoad(() => loadProgress(role), `home:${role}`);
+  const p = load.state === "ok" ? load.value : null;
+  const list = p ? steps(p) : [];
+  const hosts = p?.findingSummary?.hosts;
+  const scanned = list.some((s) => s.key === "scan" && s.done);
   return (
-    <section aria-labelledby="home-title">
-      <h1 id="home-title">Home</h1>
+    <Stack gap="5">
+      <PageHeader
+        title={routeText.pages.home}
+        description={scanned && hosts && hosts.total > 0 ? affectedHosts(hosts.affected, hosts.total) : text.about}
+      />
       <Status load={load} retry={retry} />
-      {load.state === "ok" && (
+      {p && (
         <>
-          <Checklist list={steps(load.value)} canAct={roleRank[role] >= roleRank.operator} />
-          <AttentionCount summary={load.value.summary ?? null} />
-          <RatingCounts summary={load.value.findingSummary ?? null} />
+          <AttentionCount summary={p.summary ?? null} />
+          {list.some((s) => !s.done) && <Setup list={list} canAct={roleRank[role] >= roleRank.operator} />}
+          {scanned && <Dashboard progress={p} operator={roleRank[role] >= roleRank.operator} />}
         </>
       )}
-    </section>
+    </Stack>
   );
 }
 
-function Checklist({ list, canAct }: { list: Step[]; canAct: boolean }) {
+// Setup is the one thing a new install shows: what to do, in order.
+function Setup({ list, canAct }: { list: Step[]; canAct: boolean }) {
   const done = list.filter((s) => s.done).length;
-  const next = list.find((s) => !s.done);
-  if (!next) {
+  const act = (key: string) => {
+    const step = list.find((s) => s.key === key);
+    if (!step) return null;
+    if (!canAct && key !== "findings") return <Text tone="muted">{text.operatorStep}</Text>;
     return (
-      <div className="panel">
-        <h2>You are set up</h2>
-        <p>Scans are reporting. Check how much of the fleet is covered, then review what was found.</p>
-        <p className="actions">
-          <a className="button primary" href="#/findings">
-            Open findings
-          </a>
-          <a href="#/coverage">See coverage</a>
-        </p>
-      </div>
+      <ButtonLink variant="primary" href={step.href}>
+        {step.action}
+      </ButtonLink>
     );
-  }
+  };
   return (
-    <div className="panel">
-      <h2 id="get-started">Get started</h2>
-      <p>
-        <label htmlFor="setup-progress">
-          {done} of {list.length} steps done
-        </label>
-        <progress id="setup-progress" className="setup" value={done} max={list.length} />
-      </p>
-      <ol className="checklist" aria-labelledby="get-started">
-        {list.map((s) => {
-          const current = s === next;
-          return (
-            <li key={s.key} className={s.done ? "done" : current ? "current" : "todo"} aria-current={current ? "step" : undefined}>
-              <span className="mark" aria-hidden="true">
-                {s.done ? "✓" : ""}
-              </span>
-              <div>
-                <strong>{s.title}</strong>
-                <span className="visually-hidden">{s.done ? " (done)" : current ? " (next step)" : " (to do)"}</span>
-                {!s.done && <p className="muted">{s.detail}</p>}
-                {current &&
-                  (canAct || s.key === "findings" ? (
-                    <a className="button primary" href={s.href}>
-                      {s.action}
-                    </a>
-                  ) : (
-                    <p className="muted">An operator or administrator does this step.</p>
-                  ))}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
+    <Card title={text.getStarted}>
+      <Stack>
+        <ProgressBar text={text.stepsDone(done, list.length)} value={done} max={list.length} />
+        <Checklist label={text.getStarted} tasks={list} action={act} />
+      </Stack>
+    </Card>
   );
 }
 
-// NextStep is an empty state: what is missing and a button to fix it,
-// either a link to another page or an action on this one.
-export function NextStep({ message, action, href, onClick }: { message: string; action: string; href?: string; onClick?: () => void }) {
+// Dashboard is what to fix next, then what the scans cover.
+function Dashboard({ progress: p, operator }: { progress: Progress; operator: boolean }) {
+  const counts = p.findingSummary;
   return (
-    <div className="empty">
-      <p>{message}</p>
-      {onClick ? (
-        <button type="button" className="primary" onClick={onClick}>
-          {action}
-        </button>
-      ) : (
-        <a className="button primary" href={href}>
-          {action}
-        </a>
+    <>
+      {!counts && <Banner tone="warning">{text.countsMissing}</Banner>}
+      <Grid>
+        <Column span={counts ? 8 : 12}>
+          <Card title={text.fixNext} action={<a href="#/findings?sort=priority">{text.allFindings}</a>}>
+            <TopFindings caption={text.fixNext} findings={p.top ?? []} />
+          </Card>
+        </Column>
+        {counts && (
+          <Column span={4}>
+            <Stack>
+              <PriorityCard summary={counts} />
+              <RatingCard summary={counts} />
+            </Stack>
+          </Column>
+        )}
+      </Grid>
+      <Grid>
+        <Column span={operator ? 4 : 6}>
+          <CoverageCard coverage={p.coverage} />
+        </Column>
+        {operator && (
+          <Column span={4}>
+            <CollectorCard summary={p.summary ?? null} />
+          </Column>
+        )}
+        <Column span={operator ? 4 : 6}>
+          <Card title={rulesText.title}>
+            <RulesInUse summary={counts ?? null} />
+          </Card>
+        </Column>
+      </Grid>
+    </>
+  );
+}
+
+// started leaves out what is not ranked yet unless there is some: it shows
+// only while the worker catches up.
+const started = (counts: { key: string; count: number }[]) => counts.filter((c) => c.key !== pending || c.count > 0);
+
+function PriorityCard({ summary }: { summary: FindingSummary }) {
+  const counts = started(summary.byPriority);
+  return (
+    <Card title={text.byPriority}>
+      <Stack gap="3">
+        <PriorityBar counts={counts} />
+        <CountList
+          label={text.byPriority}
+          items={counts.map(({ key, count }) => ({ key, count, href: `#/findings?priority=${key}`, badge: <PriorityBadge level={key} /> }))}
+        />
+      </Stack>
+    </Card>
+  );
+}
+
+function RatingCard({ summary }: { summary: FindingSummary }) {
+  return (
+    <Card title={text.byRating}>
+      <CountList
+        label={text.byRating}
+        items={started(summary.byHeadline).map(({ key, count }) => ({
+          key,
+          count,
+          href: `#/findings?rating=${key}`,
+          badge: <RatingBadge rating={key}>{key === pending ? priorityLabel(pending) : ratingLabel(key)}</RatingBadge>,
+        }))}
+      />
+    </Card>
+  );
+}
+
+function CoverageCard({ coverage: c }: { coverage: Coverage }) {
+  return (
+    <Card title={text.coverage} action={<a href="#/coverage">{text.openCoverage}</a>}>
+      <Stack gap="3">
+        <Text>{text.coverageOf(c.complete, c.expected)}</Text>
+        <CountList
+          label={text.coverage}
+          items={coverageRows.map((r) => ({ key: r.key, count: c[r.key], badge: <StateBadge state={r.tone}>{r.label}</StateBadge> }))}
+        />
+      </Stack>
+    </Card>
+  );
+}
+
+function CollectorCard({ summary }: { summary: CollectorSummary | null }) {
+  const states = collectorStateCodes.filter((s) => (summary?.byState[s] ?? 0) > 0);
+  return (
+    <Card title={text.collectors} action={<a href="#/collectors">{text.openCollectors}</a>}>
+      {!summary && <Text tone="muted">{text.countsMissing}</Text>}
+      {summary && states.length === 0 && <Text tone="muted">{text.noCollectors}</Text>}
+      {summary && states.length > 0 && (
+        <CountList
+          label={text.collectors}
+          items={states.map((s) => ({
+            key: s,
+            count: summary.byState[s] ?? 0,
+            href: `#/collectors?state=${s}`,
+            badge: <StateBadge state={collectorStateTone(s)}>{collectorStateLabel(s)}</StateBadge>,
+          }))}
+        />
       )}
-    </div>
-  );
-}
-
-// RatingCounts counts current findings by headline rating, most severe
-// first. Pending shows only while the worker catches up.
-export function RatingCounts({ summary }: { summary: FindingSummary | null }) {
-  const counts = summary?.byHeadline;
-  if (!counts) return null;
-  const shown = counts.filter((c) => c.key !== pending || c.count > 0);
-  return (
-    <section className="panel" aria-labelledby="home-ratings">
-      <h2 id="home-ratings">Findings by rating</h2>
-      <ul className="rating-counts">
-        {shown.map((c) => (
-          <li key={c.key}>
-            <strong>{c.count.toLocaleString()}</strong>{" "}
-            <RatingBadge rating={c.key}>{c.key === pending ? priorityLabel(pending) : ratingLabel(c.key)}</RatingBadge>
-          </li>
-        ))}
-      </ul>
-      <a href="#/findings">Open findings</a>
-    </section>
-  );
-}
-
-// AttentionCount says how many collectors need attention, linking to the
-// Collectors page filtered to them, or nothing when none do.
-export function AttentionCount({ summary }: { summary: CollectorSummary | null }) {
-  if (!summary || summary.attention === 0) return null;
-  const n = summary.attention;
-  return (
-    <p className="attention" role="status">
-      <strong>
-        {n} {n === 1 ? "collector needs" : "collectors need"} attention.
-      </strong>{" "}
-      <a href="#/collectors?state=attention">Open Collectors</a>
-    </p>
+    </Card>
   );
 }

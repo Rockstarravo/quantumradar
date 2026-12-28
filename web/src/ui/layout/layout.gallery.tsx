@@ -1,4 +1,4 @@
-import { Column, Grid, Inline, PageHeader, Section, StatTile, Stack, Toolbar, Button, Split, Card } from "..";
+import { Centered, Column, Grid, Inline, PageHeader, Section, StatTile, Stack, Toolbar, Button, Split, Card, Tiles } from "..";
 
 export default function Gallery() {
   return (
@@ -19,6 +19,15 @@ export default function Gallery() {
             </Column>
           </Grid>
         </Section>
+        <Section title="A section inside another" level={3}>
+          <Tiles label="Example tiles">
+            <StatTile label="One" value={1} />
+            <StatTile label="Two" value={2} />
+          </Tiles>
+        </Section>
+        <Centered>
+          <Card title="Centred">A lone panel, such as sign-in.</Card>
+        </Centered>
         <Inline between>
           <span>Left</span>
           <span>Right</span>

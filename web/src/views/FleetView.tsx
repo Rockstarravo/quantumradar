@@ -9,7 +9,7 @@ import { OutcomeLine, saved, useAction, words } from "../useAction";
 import { AddHost } from "./AddHost";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
 import { Enrollment } from "./Enrollment";
-import { AttentionCount, NextStep } from "./HomeView";
+import { AttentionCount, NextStep } from "./shared";
 import { contextSummary, reachChoices, reachLabel, scaleChoices, scaleLabel } from "../priority";
 import { Drawer, Confirm } from "../ui";
 
@@ -64,10 +64,12 @@ export function FleetView({ add = false }: { add?: boolean }) {
         (load.value.items.length === 0 && pager.page === 1 ? (
           !adding && (
             <NextStep
-              message="No hosts are registered yet. Add the first one to start the inventory."
+              title="No hosts are registered yet. Add the first one to start the inventory."
               action="Add a host"
               onClick={() => setAdding(true)}
-            />
+            >
+              {null}
+            </NextStep>
           )
         ) : (
           <>

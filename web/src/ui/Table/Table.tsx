@@ -122,7 +122,7 @@ export function Table<Row>({
                 })}
                 {more && (
                   <td className={styles.actions}>
-                    <Menu label={more.label} trigger={<Icon name="ellipsis" />} items={more.items} />
+                    {more.items.length > 0 && <Menu label={more.label} trigger={<Icon name="ellipsis" />} items={more.items} />}
                   </td>
                 )}
               </tr>

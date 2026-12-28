@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { cx } from "../cx";
 import styles from "./layout.module.css";
 
@@ -33,12 +33,25 @@ export function Centered({ children }: { children: ReactNode }) {
 // Section is a titled part of a page, a region named by its heading. Inside
 // a drawer or a card, whose title is a level 2, it is a level 3, and a part
 // of such a part a level 4.
-export function Section({ title, level = 2, children }: { title: string; level?: 2 | 3 | 4; children: ReactNode }) {
+// headingRef lets a flow move focus to the part it opens.
+export function Section({
+  title,
+  level = 2,
+  headingRef,
+  children,
+}: {
+  title: string;
+  level?: 2 | 3 | 4;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
   const id = useId();
   const Heading = `h${level}` as const;
   return (
     <section className={cx(styles.section, level > 2 && styles.part)} aria-labelledby={id}>
-      <Heading id={id}>{title}</Heading>
+      <Heading id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {title}
+      </Heading>
       {children}
     </section>
   );
