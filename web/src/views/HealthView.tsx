@@ -1,8 +1,27 @@
-import { api, type HealthStatus } from "../api";
+import { api, type HealthStatus, type SystemHealth } from "../api";
+import { healthText as text, routeText, rulesText } from "../labels";
 import { Ago, Status } from "../Status";
 import { useLoad } from "../useLoad";
+import {
+  Banner,
+  Button,
+  Command,
+  Muted,
+  PageHeader,
+  Section,
+  Skeleton,
+  Stack,
+  StateBadge,
+  Table,
+  Text,
+  type BannerTone,
+  type State,
+  type TableColumn,
+} from "../ui";
+import { RulesInUse } from "./shared";
 
-const statusText: Record<HealthStatus, string> = { ok: "OK", warn: "Needs attention", fail: "Failing" };
+const states: Record<HealthStatus, State> = { ok: "ok", warn: "warn", fail: "bad" };
+const tones: Record<HealthStatus, BannerTone> = { ok: "success", warn: "warning", fail: "error" };
 
 // A link from the server is used only when it is a console route with a
 // simple query, so a check can never point the page anywhere else.
@@ -11,65 +30,65 @@ const routePattern = /^[a-z]+(\?[A-Za-z0-9_=,&-]*)?$/;
 export function checkLink(link: string | undefined): { href: string; text: string } | null {
   if (!link || !routePattern.test(link)) return null;
   const page = link.split("?")[0] ?? "";
-  return { href: `#/${link}`, text: `Open ${page.charAt(0).toUpperCase()}${page.slice(1)}` };
+  return { href: `#/${link}`, text: text.open(`${page.charAt(0).toUpperCase()}${page.slice(1)}`) };
 }
 
-const summary: Record<HealthStatus, string> = {
-  ok: "Everything the server checks is healthy.",
-  warn: "The server is running; some things need attention soon.",
-  fail: "Something is failing; fix it to keep scans and sign-in working.",
-};
+const columns: TableColumn<SystemHealth["checks"][number]>[] = [
+  { key: "area", header: text.area, heading: true, cell: (c) => `${c.area.charAt(0).toUpperCase()}${c.area.slice(1)}` },
+  {
+    key: "status",
+    header: text.state,
+    cell: (c) => <StateBadge state={states[c.status] ?? "muted"}>{text.status[c.status] ?? c.status}</StateBadge>,
+  },
+  {
+    key: "says",
+    header: text.says,
+    cell: (c) => {
+      const link = checkLink(c.link);
+      return (
+        <>
+          {c.message}
+          {link && " "}
+          {link && <a href={link.href}>{link.text}</a>}
+        </>
+      );
+    },
+  },
+];
 
 // HealthView shows the server's own checks, the ones `quantumradar doctor`
 // prints: its certificates, the database, the worker and the collectors.
 export function HealthView() {
   const [load, retry] = useLoad(api.health, "health");
+  const [summary] = useLoad(api.findingSummary, "health-rules");
   return (
-    <section aria-labelledby="health-title">
-      <h1 id="health-title">System health</h1>
+    <Stack>
+      <PageHeader title={routeText.pages.health} description={text.about} />
       <Status load={load} retry={retry} />
       {load.state === "ok" && (
         <>
-          <p className={`health-summary health-${load.value.status}`}>
-            <strong>{statusText[load.value.status] ?? load.value.status}.</strong> {summary[load.value.status]} Checked{" "}
-            <Ago value={load.value.asOf} />.{" "}
-            <button type="button" onClick={retry}>
-              Check again
-            </button>
-          </p>
-          <table className="stack">
-            <thead>
-              <tr>
-                <th scope="col">Area</th>
-                <th scope="col">Status</th>
-                <th scope="col">What it says</th>
-              </tr>
-            </thead>
-            <tbody>
-              {load.value.checks.map((c) => (
-                <tr key={`${c.area}: ${c.message}`}>
-                  <th scope="row">{c.area.charAt(0).toUpperCase() + c.area.slice(1)}</th>
-                  <td data-label="Status">
-                    <span className={`state health-${c.status}`}>{statusText[c.status] ?? c.status}</span>
-                  </td>
-                  <td data-label="What it says">
-                    <span>{c.message}</span>
-                    {checkLink(c.link) && (
-                      <>
-                        {" "}
-                        <a href={checkLink(c.link)?.href}>{checkLink(c.link)?.text}</a>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted">
-            For the full check, including Keycloak and the configuration files, run <code>quantumradar doctor</code> beside the server.
-          </p>
+          <Banner tone={tones[load.value.status] ?? "info"} action={<Button onClick={retry}>{text.again}</Button>}>
+            <strong>{`${text.status[load.value.status] ?? load.value.status}.`}</strong> {text.summary[load.value.status]}{" "}
+            <Muted>
+              {text.checked} <Ago value={load.value.asOf} />
+              {"."}
+            </Muted>
+          </Banner>
+          <Table
+            caption={text.caption}
+            hideCaption
+            columns={columns}
+            rows={load.value.checks}
+            rowKey={(c) => `${c.area}: ${c.message}`}
+            empty={<Text tone="muted">{text.none}</Text>}
+          />
+          <Section title={rulesText.title}>
+            {summary.state === "loading" ? <Skeleton /> : <RulesInUse summary={summary.state === "ok" ? summary.value : null} />}
+          </Section>
+          <Text tone="muted">{text.doctor}</Text>
+          <Command text={text.doctorCommand} label={text.copyDoctor} />
         </>
       )}
-    </section>
+    </Stack>
   );
 }

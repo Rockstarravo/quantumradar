@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 import { stateDir } from "../state";
-import { expect, expectAccessible, test } from "./helpers";
+import { expect, expectAccessible, opener, test } from "./helpers";
 
 const gallery = process.env.QR_E2E_GALLERY ?? "../web/dist-gallery";
 const screens = process.env.QR_E2E_SCREENS ?? `${stateDir}/screens`;
@@ -85,6 +85,62 @@ test("the keyboard reaches the skip button, every section and the user menu, wit
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
+});
+
+for (const { hash, title } of pages) {
+  test(`the keyboard reaches everything on ${title}, with visible focus`, async ({ page }) => {
+    await open(page, hash, title);
+    // Every link and control on the page is a stop, but for those in a
+    // closed disclosure. New rows may arrive while it walks, so "at least".
+    const controls = await page
+      .getByRole("main")
+      .locator('a[href], button:enabled, input:enabled, select:enabled, summary, [tabindex="0"]')
+      .evaluateAll((all) => all.filter((el) => el.tagName === "SUMMARY" || !el.closest("details:not([open])")).length);
+    const stops = await walk(page, 600);
+    expect(stops[0]).toBe("Skip to the page");
+    expect(stops.length).toBeGreaterThanOrEqual(controls + 9);
+  });
+}
+
+test("the drawers and the wizard are captured for review, and meet WCAG 2.2 AA", async ({ page }, info) => {
+  test.setTimeout(270_000);
+  const drawer = page.getByRole("dialog");
+  await expect(async () => {
+    await page.goto("about:blank");
+    await open(page, "#/findings", "Findings");
+    await expect(page.locator("td [data-rating]").first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 240_000, intervals: [5_000] });
+  await opener(page).first().click();
+  await expect(drawer.getByRole("heading", { name: "Why this rating" })).toBeVisible();
+  await expectAccessible(page, "[role=dialog]");
+  await capture(page, info, "finding-drawer");
+
+  for (const [name, hash, title] of [
+    ["host-drawer", "#/fleet", "Fleet"],
+    ["collector-drawer", "#/collectors", "Collectors"],
+  ] as const) {
+    await page.keyboard.press("Escape");
+    await open(page, hash, title);
+    await opener(page).first().click();
+    await expect(drawer).toBeVisible();
+    await expectAccessible(page, "[role=dialog]");
+    // A collector's next step can be a command of the installer's, which no
+    // picture shows; the collector health test has pictures of its drawer.
+    if (name === "host-drawer") await capture(page, info, name);
+  }
+
+  await page.keyboard.press("Escape");
+  await open(page, "#/scan", "Scans");
+  await opener(page).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Scan", exact: true })).toBeVisible();
+  await expect(page.locator("[data-skeleton]")).toHaveCount(0);
+  await expectAccessible(page);
+  await capture(page, info, "scan-detail");
+
+  await open(page, "#/fleet/add", "Fleet");
+  await expect(page.getByRole("region", { name: "Add a host" })).toBeVisible();
+  await expectAccessible(page);
+  await capture(page, info, "add-host");
 });
 
 test("the user menu opens, meets WCAG 2.2 AA, and Escape gives focus back", async ({ page }, info) => {

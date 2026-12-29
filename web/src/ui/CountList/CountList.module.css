@@ -1,0 +1,33 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qr-space-step-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: 4rem auto 1fr;
+  align-items: center;
+}
+
+.list strong {
+  font-weight: var(--qr-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.list a {
+  text-decoration: none;
+}
+
+.inline {
+  flex-flow: row wrap;
+  gap: var(--qr-space-step-1) var(--qr-space-step-3);
+}
+
+.inline li {
+  display: inline-flex;
+  gap: var(--qr-space-step-1);
+}

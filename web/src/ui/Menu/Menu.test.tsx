@@ -25,6 +25,8 @@ it("opens a list of links and actions, and closes on a choice", () => {
   expect(document.getElementById(button.getAttribute("aria-controls")!)?.tagName).toBe("UL");
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(act).toHaveBeenCalledTimes(1);
+  // What the choice opens can give focus back to the menu's button.
+  expect(document.activeElement).toBe(button);
   expect(screen.queryByRole("list")).toBeNull();
   open();
   fireEvent.click(screen.getByRole("link", { name: "Open" }));

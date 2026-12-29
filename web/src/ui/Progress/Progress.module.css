@@ -1,0 +1,11 @@
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--qr-space-step-2);
+}
+
+.bar {
+  width: 6rem;
+  height: var(--qr-space-step-2);
+  accent-color: var(--qr-color-accent-default);
+}

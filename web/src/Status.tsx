@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ApiError, describe } from "./api";
+import { sharedText } from "./labels";
 import { SignInLink } from "./signin";
-import { Button, CopyButton, Skeleton } from "./ui";
+import { Banner, Button, Muted, Skeleton } from "./ui";
 import type { Load } from "./useLoad";
 
 // Status renders the loading and error states of a Load, or nothing once
@@ -10,20 +11,14 @@ import type { Load } from "./useLoad";
 export function Status<T>({ load, retry }: { load: Load<T>; retry?: () => void }) {
   if (load.state === "loading") return <Skeleton />;
   if (load.state === "error") {
+    const signedOut = load.error instanceof ApiError && load.error.status === 401;
     return (
-      <p className="error" role="alert">
-        {describe(load.error)}{" "}
-        {load.error instanceof ApiError && load.error.status === 401 ? <SignInLink /> : retry && <Button onClick={retry}>Try again</Button>}
-      </p>
+      <Banner tone="error" action={signedOut ? <SignInLink /> : retry && <Button onClick={retry}>{sharedText.tryAgain}</Button>}>
+        {describe(load.error)}
+      </Banner>
     );
   }
   return null;
-}
-
-export function Time({ value }: { value: string | null }) {
-  if (!value) return <span className="muted">never</span>;
-  const d = new Date(value);
-  return <time dateTime={value}>{Number.isNaN(d.getTime()) ? value : d.toLocaleString()}</time>;
 }
 
 // relativeTime says how long ago (or how far ahead) value is from now, in
@@ -50,34 +45,14 @@ export function useNow(intervalMs = 30_000): number {
 }
 
 // Ago shows a time relative to now, with the exact local time on hover.
-export function Ago({ value, never = "never" }: { value: string | null; never?: string }) {
+export function Ago({ value, never = sharedText.never }: { value: string | null; never?: string }) {
   const now = useNow();
-  if (!value) return <span className="muted">{never}</span>;
+  if (!value) return <Muted>{never}</Muted>;
   const d = new Date(value);
   const exact = Number.isNaN(d.getTime()) ? value : d.toLocaleString();
   return (
     <time dateTime={value} title={exact}>
       {relativeTime(value, now)}
     </time>
-  );
-}
-
-// Id shows the start of an identifier, with the whole value on hover. With
-// copy set, a button beside it copies the whole value.
-export function Id({ value, copy = false }: { value: string; copy?: boolean }) {
-  const short = value.length > 13 ? `${value.slice(0, 8)}…` : value;
-  if (!copy)
-    return (
-      <code title={value} className="id">
-        {short}
-      </code>
-    );
-  return (
-    <span className="id-copy">
-      <code title={value} className="id">
-        {short}
-      </code>
-      <CopyButton text={value} label="Copy" ariaLabel={`Copy the ID ${value}`} small />
-    </span>
   );
 }

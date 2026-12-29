@@ -147,6 +147,14 @@ const PriorityPending = "pending"
 
 var priorities = map[string]bool{"high": true, "medium": true, "low": true, "unknown": true, PriorityPending: true}
 
+// ratings are the headline ratings to filter by, with the stored severity
+// of each. PriorityPending also selects the findings not yet rated: rating
+// and ranking are one step.
+var ratings = map[string]int{
+	string(knowledge.ClassicalBroken): 4, string(knowledge.ClassicalDisallowed): 3, string(knowledge.ClassicalDeprecated): 2,
+	string(knowledge.ClassicalAcceptable): 1, string(knowledge.ClassicalUnknown): 0,
+}
+
 // Sort positions of a finding not yet ranked: after every ranked one.
 const (
 	unrankedPosition = 4
@@ -211,6 +219,7 @@ type FindingQuery struct {
 	Algorithm string // matched without regard to case
 	Concern   string // ConcernWeakKey or ConcernLegacyAlgorithm
 	Priority  string // high, medium, low, unknown or pending
+	Rating    string // the headline rating: a key of ratings, or pending
 	Search    string // a substring of host name, algorithm, library, detector, identity or artifact kind
 }
 
@@ -222,6 +231,7 @@ func (q *FindingQuery) validate() error {
 		q.Sort = SortAsset
 	}
 	_, stateOK := findingStates[q.State]
+	_, ratingOK := ratings[q.Rating]
 	switch {
 	case q.Sort != SortAsset && q.Sort != SortRecent && q.Sort != SortOldest && q.Sort != SortPriority && q.Sort != SortRating:
 		return fail(KindInvalid, "invalid_sort")
@@ -230,6 +240,7 @@ func (q *FindingQuery) validate() error {
 		q.Algorithm != "" && !contracts.ValidToken(q.Algorithm),
 		q.Concern != "" && q.Concern != ConcernWeakKey && q.Concern != ConcernLegacyAlgorithm,
 		q.Priority != "" && !priorities[q.Priority],
+		q.Rating != "" && q.Rating != PriorityPending && !ratingOK,
 		len(q.Search) > MaxSearch || !utf8.ValidString(q.Search) || strings.ContainsFunc(q.Search, unicode.IsControl):
 		return fail(KindInvalid, "invalid_filter")
 	}
@@ -382,6 +393,13 @@ func (s *Store) ListFindings(ctx context.Context, q FindingQuery) (FindingPage, 
 		where = append(where, "fa.priority IS NULL")
 	default:
 		where = append(where, "fa.priority = "+arg(q.Priority))
+	}
+	switch q.Rating {
+	case "":
+	case PriorityPending:
+		where = append(where, "fa.headline_severity IS NULL")
+	default:
+		where = append(where, "fa.headline_severity = "+arg(ratings[q.Rating]))
 	}
 	if q.Search != "" {
 		// strpos, not LIKE: the search is plain text, with no wildcards.
@@ -546,7 +564,28 @@ type FindingSummary struct {
 	ByHeadline  []Count `json:"byHeadline"`
 	ByAlgorithm []Count `json:"byAlgorithm"`
 	ByAsset     []Count `json:"byAsset"`
-	AsOf        string  `json:"asOf"`
+	// Hosts counts the hosts these findings are on.
+	Hosts HostCount `json:"hosts"`
+	// RulesVersion is the release of the rules this server rates with, or
+	// empty when it has none loaded.
+	RulesVersion string `json:"rulesVersion"`
+	AsOf         string `json:"asOf"`
+}
+
+// HostCount says how many hosts have at least one current finding whose
+// headline rating is deprecated, disallowed or broken, out of all of them.
+// Repositories and retired hosts are in neither number.
+type HostCount struct {
+	Affected int64 `json:"affected"`
+	Total    int64 `json:"total"`
+}
+
+// currentSQL selects current findings: new, changed or present.
+const currentSQL = `f.status IN ('new', 'changed', 'present')`
+
+// priorityCounts are the buckets of a count by priority, all zero.
+func priorityCounts() []Count {
+	return []Count{{Key: "high"}, {Key: "medium"}, {Key: "low"}, {Key: "unknown"}, {Key: PriorityPending}}
 }
 
 // summaryTop bounds the algorithm and asset buckets.
@@ -557,9 +596,12 @@ const summaryTop = 8
 // they are not current, but they may still be there.
 func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
 	out := FindingSummary{AsOf: timestamp(s.now()), ByAlgorithm: []Count{}, ByAsset: []Count{},
-		ByPriority: []Count{{Key: "high"}, {Key: "medium"}, {Key: "low"}, {Key: "unknown"}, {Key: PriorityPending}},
+		ByPriority: priorityCounts(),
 		ByHeadline: []Count{{Key: "broken"}, {Key: "disallowed"}, {Key: "deprecated"}, {Key: "acceptable"}, {Key: "unknown"}, {Key: PriorityPending}}}
-	const current = `f.status IN ('new', 'changed', 'present')`
+	if s.rules != nil {
+		out.RulesVersion = s.rules.ReleaseVersion()
+	}
+	const current = currentSQL
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+current+`),
 			count(*) FILTER (WHERE f.status = 'new'), count(*) FILTER (WHERE f.status = 'changed'),
 			count(*) FILTER (WHERE f.status = 'stale'),
@@ -582,6 +624,12 @@ func (s *Store) SummarizeFindings(ctx context.Context) (FindingSummary, error) {
 			&out.ByHeadline[0].Count, &out.ByHeadline[1].Count, &out.ByHeadline[2].Count, &out.ByHeadline[3].Count, &out.ByHeadline[4].Count)
 	out.ByHeadline[5].Count = out.ByPriority[4].Count
 	if err != nil {
+		return FindingSummary{}, err
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE EXISTS (
+			SELECT 1 FROM finding f JOIN finding_assessment fa ON (fa.asset_id, fa.scope_id, fa.fingerprint) = (f.asset_id, f.scope_id, f.fingerprint)
+			WHERE f.asset_id = h.id AND `+current+` AND fa.headline_severity >= 2))
+		FROM asset h WHERE h.kind = 'host' AND h.status = 'expected'`).Scan(&out.Hosts.Total, &out.Hosts.Affected); err != nil {
 		return FindingSummary{}, err
 	}
 	collect := func(query string, into *[]Count) error {

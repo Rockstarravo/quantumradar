@@ -93,11 +93,23 @@ export function Table<Row>({
           rows.map((row) => {
             const more = actions?.(row);
             return (
-              <tr key={rowKey(row)} className={cx(styles.row, onOpen && styles.openable)}>
+              // The keyboard opens a row from the button in its heading cell; a
+              // press anywhere else on the row that is not a control does too.
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+              <tr
+                key={rowKey(row)}
+                className={cx(onOpen && styles.openable)}
+                onClick={onOpen && ((e) => !(e.target instanceof Element && e.target.closest("a, button")) && onOpen(row))}
+              >
                 {columns.map((c) => {
                   const Cell = c.heading ? "th" : "td";
                   return (
-                    <Cell key={c.key} scope={c.heading ? "row" : undefined} className={cx(c.numeric && styles.numeric)}>
+                    <Cell
+                      key={c.key}
+                      scope={c.heading ? "row" : undefined}
+                      data-label={c.heading ? undefined : c.header}
+                      className={cx(c.numeric && styles.numeric)}
+                    >
                       {c.heading && onOpen ? (
                         <button type="button" className={styles.open} onClick={() => onOpen(row)}>
                           {c.cell(row)}
@@ -110,7 +122,7 @@ export function Table<Row>({
                 })}
                 {more && (
                   <td className={styles.actions}>
-                    <Menu label={more.label} trigger={<Icon name="ellipsis" />} items={more.items} />
+                    {more.items.length > 0 && <Menu label={more.label} trigger={<Icon name="ellipsis" />} items={more.items} />}
                   </td>
                 )}
               </tr>

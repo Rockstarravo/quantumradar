@@ -271,7 +271,7 @@ func contains(list []string, s string) bool {
 
 // findingFilters are the query parameters that narrow and order findings,
 // beyond the cursor and limit.
-var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "priority", "q"}
+var findingFilters = []string{"sort", "state", "assetId", "algorithm", "concern", "priority", "rating", "q"}
 
 func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id string, _ oidc.Principal) {
 	cursor, limit, ok := page(w, r, id, findingFilters...)
@@ -281,7 +281,7 @@ func (a *operatorAPI) listFindings(w http.ResponseWriter, r *http.Request, id st
 	q := r.URL.Query()
 	out, err := a.svc.ListFindings(r.Context(), inventory.FindingQuery{Cursor: cursor, Limit: limit,
 		Sort: q.Get("sort"), State: q.Get("state"), AssetID: q.Get("assetId"), Algorithm: q.Get("algorithm"),
-		Concern: q.Get("concern"), Priority: q.Get("priority"), Search: q.Get("q")})
+		Concern: q.Get("concern"), Priority: q.Get("priority"), Rating: q.Get("rating"), Search: q.Get("q")})
 	if err != nil {
 		a.fail(w, r, id, err)
 		return

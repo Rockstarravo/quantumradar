@@ -10,11 +10,11 @@ The rules for every word in the console. Part of the [design standard](README.md
 
 ## Terms to replace
 
-The brief names the terms and gives the replacement for "Not described". The other replacements are proposals, settled in the pull request that changes each page (pull request B).
+The brief names the terms and gives the replacement for "Not described". The others were settled in pull request B, which replaced every term here.
 
-| Internal term | On screen today | Instead |
+| Internal term | Where it was | Instead |
 | --- | --- | --- |
-| legacy schedule | Fleet, a host's scopes | Say when it scans |
+| legacy schedule | Fleet, a host's scopes | Say when it scans, such as "Every day at 04:30 UTC" or "12 hours after its last complete scan" |
 | with no end | Fleet, a host's collectors | Leave it out; say only when an assignment does end |
 | Not described | Fleet, for ranking | "Assumed: faces the internet, data secret 2 years" |
 | another use, other (as a purpose) | Findings, the drawer | Say that the use is not known |

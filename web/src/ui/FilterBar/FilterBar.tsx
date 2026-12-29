@@ -30,11 +30,11 @@ export function FilterBar({
   return (
     <div className={styles.bar} role="search" aria-label={label}>
       {search && (
-        <label className={styles.field}>
+        <label className={cx(styles.field, styles.wide)}>
           {search.label}
           <input
             type="search"
-            className={cx(styles.control, styles.search)}
+            className={styles.control}
             value={search.value}
             placeholder={search.placeholder}
             maxLength={100}

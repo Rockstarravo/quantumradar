@@ -139,7 +139,7 @@ export interface CollectorFacts {
 export interface CollectorAdvice {
   // The problem in one plain sentence.
   problem: string;
-  // What Quantum Radar is already doing about it.
+  // What QuantumRadar is already doing about it.
   doing: string;
   steps: CollectorStep[];
 }
@@ -288,6 +288,9 @@ export const ui = {
   page: (n: number) => `Page ${n}`,
   previous: "Previous",
   next: "Next",
+  stepDone: "Done",
+  stepNext: "Next step",
+  stepToDo: "To do",
 };
 
 // The frame's own words: the pages, their groups in the side menu, and
@@ -311,4 +314,567 @@ export const routeText = {
 export const licencesText = {
   about: "What QuantumRadar is built from, with each part's own licence. The server image holds the same file.",
   text: "Third-party notices",
+};
+
+const plenty = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+
+// Words several pages use.
+export const sharedText = {
+  tryAgain: "Try again",
+  signInAgain: "Sign in again",
+  saving: "Saving…",
+  never: "never",
+  attention: (n: number) => `${plenty(n, "collector needs", "collectors need")} attention.`,
+  openCollectors: "Open Collectors",
+  noFindings: "No findings",
+  firstFindings: "Its first findings, highest priority first",
+  updates: (seconds: number) => `Updates every ${seconds} seconds while this page is open.`,
+  technical: "Technical details",
+  copyID: (what: string) => `Copy the ${what.charAt(0).toLowerCase()}${what.slice(1)}`,
+  more: (name: string) => `More for ${name}`,
+  notShown: "and more not shown",
+  assumed: "assumed",
+  assumedHelp: (facts: string) => `Rests on a default for ${facts}.`,
+  updating: "updating",
+  updatingHelp: "New facts are waiting to be ranked; this is the previous ranking.",
+};
+
+// affectedHosts is the size of the problem in one sentence.
+export function affectedHosts(affected: number, total: number): string {
+  return `${affected.toLocaleString("en")} of ${plenty(total, "host has", "hosts have")} a current finding that a source rates broken, disallowed or deprecated.`;
+}
+
+export const findingsText = {
+  about: "The cryptography found on your hosts and in your code, and what to do about it.",
+  legend: "Priority is what to fix first. Rating is what a standards body says about the algorithm today.",
+  byPriority: "Current findings by priority",
+  filters: "Filter findings",
+  columns: { priority: "Priority", rating: "Rating", finding: "Finding", host: "Host", state: "State", lastSeen: "Last seen", why: "Why" },
+  search: "Search",
+  searchHint: "Host, algorithm, library…",
+  show: "Show",
+  everything: "Everything",
+  any: "Any",
+  allHosts: "All hosts",
+  chosenHost: "the chosen host",
+  counted: (label: string, count: number) => `${label} (${count.toLocaleString("en")})`,
+  concern: "Concern",
+  algorithm: "Algorithm",
+  sort: "Sort by",
+  sorts: { rating: "Rating", priority: "Priority", asset: "Host name", recent: "Recently seen", oldest: "First found" },
+  notRatedYet: "Not rated yet",
+  line: (n: number) => `, line ${n}`,
+  noMatch: "No findings match these filters.",
+  noMatchHelp: "Remove a filter above, or start over.",
+  none: "No findings yet",
+  noneHelp: "They appear after a collector's first scan.",
+  setUp: "See what is left to set up",
+  evidenceGone: "The evidence is no longer kept.",
+};
+
+export const findingText = {
+  title: (what: string, host: string) => `${what} on ${host}`,
+  whatToDo: "What to do",
+  whyPriority: "Why this priority",
+  whyRating: "Why this rating",
+  exposure: "Exposure",
+  evidence: "Evidence",
+  fromRating: "The priority comes from the headline rating plus the host details.",
+  sourceOnly: "Evidence in source code does not confirm that the code runs.",
+  deadlines: "Deadlines",
+  deadlinesHelp: "Deadlines are shown for planning. They never change the priority.",
+  nobodySaid: (facts: string) => `Nobody has said ${facts}, so the priority uses a default.`,
+  setInFleet: "An operator can set this host's details in Fleet to replace it.",
+  assumed: "Assumed",
+  helps: "Would help to know",
+  sources: "Sources",
+  quantum: "Quantum computer",
+  asOfRules: (label: string, version: string) => `${label}, as of rules ${version}`,
+  today: "Today",
+  usedFor: "Used for",
+  keyAssessed: "Key size assessed",
+  reachable: "Reachable from",
+  secrecy: "Data must stay secret",
+  host: "Host",
+  what: "What",
+  state: "State",
+  concerns: "Concerns",
+  noConcerns: "none",
+  notKnownYet: "not known yet",
+  firstFound: "First found",
+  lastSeen: "Last seen",
+  foundBy: "Found by",
+  algorithm: "Algorithm",
+  keySize: "Key size",
+  bits: (n: number) => `${n} bits`,
+  curve: "Curve",
+  library: "Library",
+  line: "Line",
+  confidence: "Confidence",
+  seenIn: "Seen in",
+  seenAt: "Evidence from",
+  origins: { git: "a Git repository", host: "a host's files" } as Record<string, string>,
+  gone: "This finding's evidence is past the time it is kept. It comes back with the next scan that sees it.",
+  rankedBy: (rule: string, rules: string, policy: string, context: number) =>
+    `Ranked by rule ${rule} in rules ${rules}, policy ${policy}, ${context > 0 ? `host details revision ${context}` : "host details not set"}.`,
+  evidenceType: "Evidence type",
+  detector: "Detector",
+  detectorVersion: (id: string, version: string) => `${id}, version ${version}`,
+  fingerprint: "Fingerprint",
+  hostID: "Host ID",
+  scopeID: "Scope ID",
+  evidenceID: "Evidence ID",
+};
+
+export const ratingText = {
+  notRated: "Not rated",
+  notRatedHelp: "No source used by the rules rates it.",
+  needsFact: (facts: string) => `A source covers it but needs ${facts}.`,
+  cannotRate: "A source covers it but cannot rate it from what is known.",
+  notCovered: (name: string) => `${name}: Not covered`,
+  cannotTell: (name: string, facts: string) => `${name}: Can't tell${facts ? `: needs ${facts}` : ""}`,
+  says: (name: string, rating: string, headline: boolean) => `${name}: ${rating}${headline ? " · sets the headline" : ""}`,
+  readSource: "Read the source",
+  supportedBy: "Supported by",
+  until: (date: string) => `Date set by the source: ${date}`,
+  untilHelp: "Shown for planning. It does not change the rating.",
+  quoteLater: "The quoted text returns once this finding is ranked again.",
+  headline: "Headline rating:",
+  noHeadline: "No source gives a known rating, so the headline is not known.",
+  bySource: "Rating by source",
+  doesNotRate: (name: string) => `${name} does not rate it.`,
+};
+
+export const homeText = {
+  about: "What to fix next, and how much of the fleet you can see.",
+  getStarted: "Get started",
+  stepsDone: (done: number, all: number) => `${done} of ${all} steps done`,
+  operatorStep: "An operator or administrator does this step.",
+  fixNext: "Fix next",
+  nothingToFix: "Nothing to fix: the last scans found no cryptography to report",
+  allSafe: "Nothing to fix: no current finding is weak today or open to a quantum computer",
+  noneChecked: "None to fix among the findings checked",
+  lowUnchecked: (checked: number) => `Only the first ${checked} Low findings were checked for this list.`,
+  openLow: "Open the Low findings",
+  seeCoverage: "Check that the scans covered everything",
+  allFindings: "Open findings",
+  byPriority: "Findings by priority",
+  byRating: "Findings by rating",
+  countsMissing: "The counts could not be read just now. Reload the page to try again.",
+  coverage: "Coverage",
+  coverageOf: (complete: number, expected: number) => `${complete} of ${plenty(expected, "scan scope is", "scan scopes are")} fully covered.`,
+  openCoverage: "See coverage",
+  collectors: "Collector health",
+  noCollectors: "No collector is enrolled yet.",
+  openCollectors: "See collectors",
+  rules: "Rules in use",
+};
+
+export const rulesText = {
+  title: "Rules in use",
+  version: "Version",
+  sources: "Sources",
+  help: "Every rating quotes one of these sources.",
+  missing: "The rules in use could not be read just now. Reload the page to try again.",
+};
+
+export const setupSteps = {
+  asset: { title: "Add a host", detail: "Name the machine you want to inventory and choose what to scan on it.", action: "Add a host" },
+  scope: { title: "Choose what to scan", detail: "Say what to look for on the host and which folders to read.", action: "Choose in Fleet" },
+  collector: {
+    title: "Install a collector",
+    detail: "Issue an enrollment for the host, then run the install command on it.",
+    action: "Issue an enrollment",
+  },
+  scan: {
+    title: "Check the first scan",
+    detail: "The first scan is automatic. The collector checks for due scans every 15 minutes by default.",
+    action: "Check the collectors",
+  },
+  findings: { title: "Review the first findings", detail: "See the certificates, keys and libraries the scan found.", action: "Open findings" },
+};
+
+// What each result of a scope's last scan means, in the order shown.
+export const coverageRows = [
+  { key: "complete", tone: "ok", label: "Complete", help: "The last scan covered everything it should." },
+  { key: "partial", tone: "warn", label: "Partial", help: "The last scan missed part of it." },
+  { key: "failed", tone: "bad", label: "Failed", help: "The last scan failed." },
+  { key: "stale", tone: "warn", label: "Out of date", help: "The last scan is older than the scope allows." },
+  { key: "unknown", tone: "muted", label: "Not scanned yet", help: "No scan with the current settings has finished." },
+] as const;
+
+export const coverageText = {
+  about: "How much of what you asked to scan has been scanned. It does not measure how much cryptography was found.",
+  none: "Nothing is set up to scan yet",
+  noneHelp: "Add a host first. Its coverage shows here after its first scan.",
+  getStarted: "Get started",
+  registered: (registered: number, expected: number) =>
+    `${registered} of ${plenty(expected, "expected scan scope is", "expected scan scopes are")} registered.`,
+  counted: "Counted",
+  caption: "Scan scopes by the result of their last scan",
+  result: "Last scan",
+  count: "Scopes",
+  share: "Of expected",
+  meaning: "Meaning",
+  notUpdated: (n: number) => `The findings could not be updated from ${plenty(n, "finished scan", "finished scans")}.`,
+  notUpdatedHelp: "They are marked “Findings not updated” in Scans. An operator can update the findings again from each one.",
+  openScans: "Open Scans",
+};
+
+export const healthText = {
+  about: "What the server checks about itself: its certificates, the database, the worker and the collectors.",
+  status: { ok: "OK", warn: "Needs attention", fail: "Failing" } as Record<string, string>,
+  summary: {
+    ok: "Everything the server checks is healthy.",
+    warn: "The server is running; some things need attention soon.",
+    fail: "Something is failing; fix it to keep scans and sign-in working.",
+  } as Record<string, string>,
+  checked: "Checked",
+  again: "Check again",
+  caption: "Server checks",
+  none: "The server reported no checks",
+  area: "Area",
+  state: "Status",
+  says: "What it says",
+  open: (page: string) => `Open ${page}`,
+  doctor: "For the full check, including Keycloak and the configuration files, run this beside the server:",
+  doctorCommand: "quantumradar doctor",
+  copyDoctor: "Copy the doctor command",
+};
+
+export const collectorStatusText: Record<string, string> = { active: "Active", suspended: "Suspended", revoked: "Revoked" };
+
+// collectorName names a collector by the hosts it scans: it has no name of
+// its own, and an ID tells a reader nothing.
+export function collectorName(c: { assets: { name: string }[]; assetsTruncated: boolean }): string {
+  if (c.assets.length === 0) return "Collector with no host";
+  const [first, second] = c.assets;
+  const more = c.assets.length > 2 || c.assetsTruncated ? " and more" : "";
+  return `Collector on ${[first, second].flatMap((a) => (a ? [a.name] : [])).join(", ")}${more}`;
+}
+
+export const collectorsText = {
+  about: "The programs on your hosts that scan them and send the results.",
+  caption: "Collectors",
+  filters: "Filter collectors",
+  show: "Show",
+  all: "All collectors",
+  attention: "Needing attention",
+  noneMatch: (filter: string) => `No ${filter}`,
+  noneMatchHelp: "Show all collectors to see the rest.",
+  showAll: "Show all collectors",
+  none: "No collectors are enrolled yet",
+  noneHelp: "Issue an enrollment for a host, then run the install command on it.",
+  goToFleet: "Go to Fleet",
+  columns: {
+    collector: "Collector",
+    health: "Health",
+    status: "Status",
+    version: "Version",
+    heard: "Last heard from",
+    scan: "Last scan",
+    detectors: "Looks for",
+  },
+  unknownVersion: "not known",
+  latestScan: "Latest scan",
+  latestScanBy: (name: string) => `Latest scan, ${name}`,
+  noScan: "none",
+  noDetectors: "none reported",
+  changeStatus: "Change status",
+  changeStatusOf: (name: string) => `Change status: ${name}`,
+  wrong: "What is wrong",
+  doing: "What QuantumRadar is doing",
+  next: "Next step",
+  copyCommand: (command: string) => `Copy the command ${command}`,
+  reactivate: "Reactivate",
+  reactivateName: (name: string) => `Reactivate: ${name}`,
+  reactivateAsk: (name: string) => `Let this collector send scans again? (${name})`,
+  reactivated: "Collector reactivated.",
+  alreadyActive: "It was already active.",
+  report: "Last report",
+  waiting: "Scans waiting to send",
+  notReported: "not reported by this version",
+  dropped: "Scans dropped in the last 7 days",
+  problem: "Last problem it reported",
+  assigned: "Scans",
+  noHost: "no host",
+  ends: "until",
+  collectorID: "Collector ID",
+  newStatus: "New status",
+  reason: "Reason code",
+  reasonHint: "Recorded in the audit log. Letters, digits and _ . : - only.",
+  understand: "I understand that a revoked collector can never upload again and its certificates stop working.",
+  revoke: "Revoke for good",
+  needReason: "Enter a reason code.",
+  needConfirm: "Confirm the revocation first.",
+};
+
+export const scansText = {
+  about: "Each time a collector read a host, and how it went.",
+  caption: "Scans",
+  filters: "Filter scans",
+  show: "Show",
+  shows: { "": "All scans", open: "Running", sealed: "Finished", expired: "Timed out" } as Record<string, string>,
+  columns: { host: "Host", started: "Started", state: "Result", progress: "Progress" },
+  running: "Running",
+  timedOut: "Timed out",
+  complete: "Complete",
+  partial: "Partial",
+  failed: "Failed",
+  updating: "Updating findings",
+  notUpdated: "Findings not updated",
+  stopped: "The collector stopped sending before the scan finished.",
+  noReason: "The collector gave no reason.",
+  noMatch: "No scans match",
+  noMatchHelp: "Show all scans to see the rest.",
+  showAll: "Show all scans",
+  none: "No scans yet",
+  noneHelp: "Collectors check for due scans every 15 minutes by default. Check the schedule in Fleet.",
+  goHome: "See what is left to set up",
+  hostFindings: "View host findings",
+  onlyHost: (host: string) => `Only scans of ${host}`,
+  chosenHost: "the chosen host",
+  one: "Scan",
+  oneOf: (host: string) => `Scan of ${host}`,
+  allScans: "All scans",
+  badLink: "This link does not name a scan.",
+  seeAll: "See all scans",
+  finished: "Finished",
+  stillRunning: "still running",
+  didNotFinish: "did not finish",
+  read: "What it read",
+  sources: { host: "Files on the host", git: "A Git repository" } as Record<string, string>,
+  everything: "everything",
+  changes: "only what changed",
+  collectorID: "Collector ID",
+  scanID: "Scan ID",
+  next: "What happens next",
+  updateAgain: "Update the findings again",
+  askOperator: "Ask an operator to update the findings again from this scan.",
+  queued: "Queued again. The findings will update shortly.",
+  detectors: "What each detector read",
+  noDetectors: "The collector has not said what each detector read",
+  coverage: {
+    detector: "Looked for",
+    eligible: "To read",
+    visited: "Read",
+    skipped: "Skipped",
+    inaccessible: "No access",
+    unsupported: "Unsupported",
+    budget: "Over a limit",
+  },
+  notKnown: "not known",
+};
+
+const hoursText = (h: number) => plenty(h, "hour", "hours");
+
+// scheduleText says when a scope is scanned. A scope from before scan times
+// could be set is scanned again once half its freshness time has passed.
+export function scheduleText(s: { scanHours?: number; dailyUTC?: string; freshnessHours: number }): string {
+  if (s.dailyUTC) return `Every day at ${s.dailyUTC} UTC`;
+  if (s.scanHours === 168) return "Every week";
+  if (s.scanHours) return s.scanHours === 1 ? "Every hour" : `Every ${s.scanHours} hours`;
+  if (s.freshnessHours) return `${hoursText(s.freshnessHours / 2)} after its last complete scan`;
+  return "Each time the collector checks in";
+}
+
+export function freshnessText(hours: number): string {
+  return hours ? `Results count as out of date after ${hoursText(hours)}.` : "Results never count as out of date.";
+}
+
+export const scheduleWords = {
+  frequency: "Scan frequency",
+  keep: "Keep the current timing",
+  daily: "Daily time in UTC (optional)",
+  first: "The first scan is due immediately. The collector picks up due scans at its next check-in.",
+  unchanged: (when: string) => `The timing does not change: ${when.charAt(0).toLowerCase()}${when.slice(1)}.`,
+};
+
+export const tokenHint = "Letters, digits and _ . : - only, up to 96 characters.";
+export const nameHint = "How it appears in QuantumRadar. Spaces are fine, such as Web server 1.";
+
+export const fleetText = {
+  about: "Every host and repository, how its last scan went and what was found on it.",
+  caption: "Hosts and repositories",
+  add: "Add a host",
+  none: "No hosts are registered yet",
+  noneHelp: "Add the first one to start the inventory.",
+  kinds: { host: "Host", repository: "Repository" } as Record<string, string>,
+  // The schema allows only these two; Coverage counts "expected" ones too.
+  statuses: { expected: "Expected", retired: "Retired" } as Record<string, string>,
+  columns: { name: "Name", kind: "Kind", status: "Status", lastScan: "Last scan", findings: "Findings by priority", details: "Host details" },
+  notScanned: "Not scanned yet",
+  notRecent: "Not among the latest scans",
+  scanUnknown: "Could not be read just now",
+  scansOf: (name: string) => `Scans of ${name}`,
+  findingsOn: (name: string) => `Findings on ${name}`,
+  setDetails: "Set details",
+  setDetailsOf: (name: string) => `Set details of ${name}`,
+  viewScans: "View its scans",
+  viewFindings: "View its findings",
+  openHost: "Open its settings",
+  register: "Register a repository or another asset",
+  registerButton: "Register",
+  kind: "Kind",
+  namespace: "Namespace",
+  identifier: "Identifier",
+  identifierHint: `Unique within the namespace, such as the repository's path. ${tokenHint}`,
+  displayName: "Display name",
+  badToken: "The namespace and identifier use letters, digits and _ . : - only, up to 96 characters.",
+  badName: "The display name has a character it may not hold, or is too long.",
+  hostID: "Inventory ID",
+  collectorN: (n: number) => `Collector ${n}`,
+  scopeOf: (folders: string) => `Scan scope ${folders}`,
+  revision: (n: number) => `Revision ${n}`,
+};
+
+export const hostText = {
+  title: "Host details",
+  about: "Findings are ranked by what you say here. Findings that rest on a default are marked assumed.",
+  now: "In use now",
+  reach: "Reachable from",
+  reachHint: "Can the internet reach this host? If not known, ranking assumes the internet can reach it.",
+  criticality: "Criticality",
+  criticalityHint:
+    "How much would it matter if this host were compromised? If not known, nothing is assumed: internet-facing signatures stay Medium.",
+  sensitivity: "Sensitivity",
+  sensitivityHint: "Recorded for reference. Does not affect Policy v1.",
+  years: "Years the data must stay secret",
+  yearsHint: "A whole number from 0 to 200. 5 or more ranks its key exchange High. If empty, ranking assumes 2 years.",
+  badYears: "The years must be a whole number from 0 to 200, or empty.",
+  save: "Save details",
+  check: "Check updated priorities for this host",
+  notKnown: "Not known",
+  conflict: "Someone else saved this host's details",
+  refused: "Your save was refused because newer details are saved. Reload to see them.",
+  changed: "They changed after you started. Your draft was not saved. Compare, reload, then make your change again.",
+  field: "Field",
+  saved: (revision: number) => `Saved (revision ${revision})`,
+  draft: "Your draft",
+  reload: "Reload the saved details",
+};
+
+export const scopeText = {
+  scanned: "What is scanned",
+  none: "Nothing yet. Choose what to scan below.",
+  looksFor: "Looks for",
+  folders: "Folders",
+  when: "Scanned",
+  // The server plans scans of hosts only; a repository's come as reports.
+  uploaded: "When a scan report is uploaded for it",
+  scanNow: "Scan now",
+  queued: "Scan queued for the next collector check-in. The default check-in interval is 15 minutes.",
+  title: "What to scan",
+  scope: "Scope",
+  newScope: "New scope",
+  folderNames: "Folder names",
+  folderHint: "Names from the host's policy.json, separated by commas, such as etc.",
+  lookFor: "Look for",
+  detectors: "Detectors",
+  detectorsHint: "Separated by commas.",
+  staleAfter: "Out of date after",
+  hours: hoursText,
+  changed: "The scope changed. Review the latest settings before editing again.",
+  discard: "Discard draft and reload scope",
+  save: "Save changes",
+  add: "Add scope",
+  needFolder: "Enter at least one folder name from the host's policy.json.",
+  needDetector: "Choose at least one thing to look for.",
+};
+
+export const assignText = {
+  title: "Collectors",
+  none: "No collector is assigned.",
+  end: "End assignment",
+  endOf: (n: number) => `End assignment of collector ${n}`,
+  endAsk: (host: string) => `Stop this collector from scanning ${host}? A scan it is sending now is refused.`,
+  until: "until",
+  version: (v: string) => `Version ${v || "not known"}`,
+  heard: "last heard from",
+  noOther: "No other active collector is enrolled. Issue an enrollment below and install the collector on the host.",
+  form: "Assign a collector",
+  collector: "Collector",
+  choose: "Choose a collector",
+  untilOptional: "Until (optional)",
+  untilHint: "Leave empty for no end; otherwise a time in the future.",
+  assign: "Assign",
+  needCollector: "Choose a collector.",
+  needFuture: "The end must be in the future.",
+};
+
+export const wizardText = {
+  title: "Add a host",
+  steps: ["Name the host", "What to look for", "Where to look", "Review", "Install the collector", "See its findings"],
+  stepsLabel: "Steps",
+  done: "Done",
+  cancel: "Cancel",
+  back: "Back",
+  next: "Next",
+  hostName: "Host name",
+  hostNameHint: "The machine's own name, such as web-1.",
+  displayName: "Display name (optional)",
+  displayNameHint: "How it appears in QuantumRadar; spaces are fine, such as Web server 1. Left empty, the host name is used.",
+  group: "Group",
+  groupHint: "Hosts with the same name must be in different groups.",
+  badHost: "Enter the host's name: letters, digits and _ . : - only.",
+  badGroup: "The group uses letters, digits and _ . : - only.",
+  sameName: "Give each folder its own name.",
+  overlap: (a: string, b: string) => `${a} and ${b} overlap; files would be counted twice. Keep one.`,
+  policy: "The collector reads only the folders the host itself allows, in its policy.json. QuantumRadar sees each folder's name, never its path.",
+  policyPath: "/etc/quantumradar/policy.json on the host",
+  policyLabel: "policy.json",
+  folders: "Folders",
+  folderName: "Name",
+  folderRoot: "Folder on the host",
+  remove: "Remove",
+  removeFolder: (name: string | number) => `Remove folder ${name}`,
+  addFolder: "Add a folder",
+  needs: (what: string, why: string, root: string) => `${what} needs ${why} in ${root}.`,
+  addRoot: (root: string) => `Add ${root}`,
+  host: "Host",
+  inGroup: (group: string) => `in group ${group}`,
+  namedInGroup: (name: string, group: string) => `(${name}, in group ${group})`,
+  looksFor: "Looks for",
+  scanned: "Scanned",
+  details: "Host details",
+  detailsHelp: "You can change this in Fleet.",
+  create: "Add the host",
+  added: (name: string) => `${name} is added. Install a collector on it to start scanning.`,
+};
+
+export const enrollText = {
+  title: "Install and enroll",
+  settings: "Install settings",
+  server: "Server address",
+  serverHint: "The host name or address the host uses to reach this server, without a port.",
+  release: "Collector release",
+  releaseHint: "The release to install, such as v1.2.3.",
+  run: "Run on the host",
+  command: "Install command",
+  copyCommand: "Copy command",
+  fillIn: "Fill in the server address and the collector release to see the command.",
+  withCA: (file: string) =>
+    `The command saves the server's CA certificate as ${file}, downloads the installer, checks it against the release's checksums and runs it.`,
+  withoutCA:
+    "First copy the server's CA certificate to the host as ca.pem (public/ca.pem in a quickstart). The command downloads the installer, checks it against the release's checksums and runs it.",
+  asks: "The installer asks for the authorization without showing it.",
+  expired: "This enrollment expired before a collector used it. Issue a new one.",
+  revoked: "The enrollment is revoked.",
+  issue: "Issue an enrollment",
+  issueNew: "Issue a new enrollment",
+  region: "Enrollment",
+  paste: "When the installer asks, paste this authorization. It works once, and leaves this page when you copy it or after 60 seconds.",
+  copyAuthorization: "Copy authorization",
+  copied: "The authorization is copied and cleared from this page. Paste it when the installer asks.",
+  cleared: "The authorization was cleared from this page after 60 seconds. If you did not keep it, revoke this enrollment and issue a new one.",
+  waiting: "Waiting for the collector to enroll…",
+  expiresIn: (left: string) => (left ? `Expires in ${left}.` : "Expiring now."),
+  checkFailed: "Could not check just now:",
+  revoke: "Revoke it",
+  revokeAsk: "Revoke this enrollment? The install command stops working, and you will need a new enrollment to add this host.",
+  revokeAction: "Revoke enrollment",
+  enrolled: "The collector is enrolled and assigned to this host. It scans when its timer next runs, within 15 minutes by default.",
+  firstScan: "First scan",
+  openScan: "Open the scan",
+  allFindings: "See all of this host's findings",
 };

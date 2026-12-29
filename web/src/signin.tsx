@@ -4,6 +4,7 @@
 // itself: in this tab's session storage, only for the round trip, and only
 // if it is a plain console route.
 
+import { sharedText } from "./labels";
 import { ButtonLink } from "./ui";
 
 const key = "qr-return";
@@ -49,7 +50,7 @@ export function SignInButton({ label }: { label: string }) {
   );
 }
 
-export function SignInLink({ label = "Sign in again" }: { label?: string }) {
+export function SignInLink({ label = sharedText.signInAgain }: { label?: string }) {
   return (
     <a href="/auth/login" onClick={rememberPlace}>
       {label}

@@ -68,3 +68,23 @@ it("says so when it is loading, has failed or is empty", () => {
   rerender(<Table {...base} rows={[]} />);
   expect(screen.getByText("No hosts yet")).toBeTruthy();
 });
+
+it("opens a row from anywhere on it, but not from a control of its own", () => {
+  const open = vi.fn();
+  render(
+    <Table
+      {...base}
+      rows={hosts}
+      onOpen={open}
+      actions={(h) => ({ label: `More for ${h.name}`, items: h.id === "a" ? [{ label: "Remove", onSelect: () => {} }] : [] })}
+    />,
+  );
+  const row = screen.getByRole("row", { name: /web-1/ });
+  fireEvent.click(within(row).getAllByRole("cell")[0]!);
+  expect(open).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(row).getByRole("button", { name: "More for web-1" }));
+  fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+  expect(open).toHaveBeenCalledTimes(1);
+  // A row with nothing to offer has no menu.
+  expect(screen.queryByRole("button", { name: "More for db-1" })).toBeNull();
+});

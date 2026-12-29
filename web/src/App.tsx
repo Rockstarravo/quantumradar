@@ -3,7 +3,7 @@ import { ApiError, api, logout, roleRank, type Session } from "./api";
 import { Status } from "./Status";
 import { useLoad } from "./useLoad";
 import { roleLabel, routeText, ui } from "./labels";
-import { AppShell, Banner, ToastProvider, UserMenu, type IconName } from "./ui";
+import { AppShell, Banner, Centered, ToastProvider, UserMenu, type IconName } from "./ui";
 import { CoverageView } from "./views/CoverageView";
 import { FindingsView } from "./views/FindingsView";
 import { ScanView } from "./views/ScanView";
@@ -79,11 +79,11 @@ function useHashRoute() {
 
 function SignIn() {
   return (
-    <main className="signin">
+    <Centered>
       <h1>{ui.product}</h1>
       <p>{routeText.signInHelp}</p>
       <SignInButton label={routeText.signIn} />
-    </main>
+    </Centered>
   );
 }
 

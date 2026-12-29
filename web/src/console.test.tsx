@@ -3,19 +3,21 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { filtersFrom, queryOf, searchDelayMs, summarize } from "./views/FindingsView";
+import { filtersFrom, queryOf } from "./views/findingFilters";
+import { searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
 import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
-import { ApiError, csrfToken, describe, getJSON, isDisplayName, isToken, sentences, tidyName } from "./api";
+import { ApiError, api, csrfToken, describe, getJSON, isDisplayName, isToken, logout as signOut, sentences, tidyName } from "./api";
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
 import { installCommand, remaining, usableCA } from "./install";
+import { FirstScan } from "./views/FirstScan";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
 import { listHash, partialReason, progressText, refreshMs, scanChips, scanFiltersFrom, scanGuidance } from "./views/ScanView";
 import { capabilityLabel, filterLabel, stateFilter } from "./views/CollectorsView";
 import { checkLink } from "./views/HealthView";
-import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, type CollectorFacts } from "./labels";
+import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReasons, freshnessText, scheduleText, type CollectorFacts } from "./labels";
 import { Status, relativeTime } from "./Status";
 import { Drawer, ToastProvider, toastMs, useToast } from "./ui";
 import { rememberPlace, safePlace, takePlace } from "./signin";
@@ -62,13 +64,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// expectLabelledByColumn checks a stacked table: on a phone each cell shows
-// its column's name, so every labelled cell must carry its own column's
-// heading, and only a row's actions may go unlabelled.
+// expectLabelledByColumn checks a table: every cell carries its own column's
+// heading, a row is named by its heading cell, and only a row's actions may
+// go unlabelled.
+// loadedTable waits for the rows: the table shows placeholders until then.
+const loadedTable = async () => {
+  await screen.findAllByRole("rowheader");
+  return screen.getByRole("table");
+};
+
 function expectLabelledByColumn(table: HTMLElement) {
   const headings = [...table.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
   const problems: string[] = [];
-  if (!table.classList.contains("stack")) problems.push("the table does not stack");
   for (const row of table.querySelectorAll("tbody tr")) {
     [...row.children].forEach((cell, i) => {
       const label = cell.getAttribute("data-label");
@@ -78,6 +85,41 @@ function expectLabelledByColumn(table: HTMLElement) {
   }
   expect(problems).toEqual([]);
 }
+
+const finding = (n: number, over: Record<string, unknown> = {}) => ({
+  assetId: "11111111-1111-4111-8111-111111111111",
+  scopeId: "22222222-2222-4222-8222-222222222222",
+  fingerprint: `${n}`.repeat(64),
+  state: "confirmed_removed",
+  lastSeen: "2026-12-09T12:00:00Z",
+  observationId: null,
+  detector: "go-stdlib",
+  evidenceType: "static_call",
+  artifactKind: "source",
+  identity: "RSA",
+  firstSeen: "2026-12-01T12:00:00Z",
+  assetName: "web-01",
+  concerns: n === 1 ? ["weak_key"] : [],
+  evidence:
+    n === 1
+      ? {
+          detectorVersion: "1",
+          source: "git",
+          confidence: "high",
+          line: 42,
+          algorithm: "RSA",
+          purpose: null,
+          keyBits: 1024,
+          curve: null,
+          library: "crypto/rsa",
+          libraryVersion: null,
+          observedAt: "2026-12-09T12:00:00Z",
+        }
+      : null,
+  assessment: null,
+  rankingPending: true,
+  ...over,
+});
 
 const coverage = {
   expected: 8,
@@ -139,6 +181,132 @@ group("api", () => {
     );
     const err = await getJSON("/v1/coverage").catch((e: unknown) => e);
     expect((err as ApiError).status).toBe(0);
+  });
+});
+
+group("a read the server refuses for now", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  // answer replies with each of these in turn, then with the last for good.
+  const answer = (...turns: { status: number; after?: string }[]) => {
+    const fetched = vi.fn(async (_url: string, _init?: RequestInit) => {
+      const { status, after } = turns[Math.min(fetched.mock.calls.length, turns.length) - 1]!;
+      const headers: Record<string, string> = after === undefined ? {} : { "Retry-After": after };
+      return new Response(JSON.stringify(status === 200 ? { ok: true } : { code: "rate_limited", requestId: "r" }), { status, headers });
+    });
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const refused = { status: 429, after: "1" };
+
+  it("is read again by itself after the wait the server asks for", async () => {
+    const fetched = answer({ status: 429, after: "3" }, { status: 200 });
+    const got = getJSON("/v1/coverage", { a: "b" }, { background: true });
+    await wait(2_999);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(await got).toEqual({ ok: true });
+    expect(fetched).toHaveBeenCalledTimes(2);
+    // The second read is the same as the first.
+    expect(fetched.mock.calls[1]).toEqual(fetched.mock.calls[0]);
+  });
+
+  it("is given up after the second try", async () => {
+    const fetched = answer(refused);
+    const got = getJSON("/v1/coverage").catch((e: unknown) => e);
+    await wait(60_000);
+    const err = (await got) as ApiError;
+    expect([err.status, err.code, err.requestId]).toEqual([429, "rate_limited", "r"]);
+    expect(fetched).toHaveBeenCalledTimes(3);
+  });
+
+  it("never waits more than 5 seconds", async () => {
+    const fetched = answer({ status: 429, after: "3600" }, { status: 200 });
+    const got = getJSON("/v1/coverage");
+    await wait(4_999);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(await got).toEqual({ ok: true });
+  });
+
+  it("waits a second when the server does not say how long, or not in seconds", async () => {
+    for (const after of [undefined, "", "soon", "-4", "1.5", "Wed, 21 Oct 2026 07:28:00 GMT"]) {
+      const fetched = answer({ status: 429, ...(after === undefined ? {} : { after }) }, { status: 200 });
+      const got = getJSON("/v1/coverage");
+      await wait(999);
+      expect([after, fetched.mock.calls.length]).toEqual([after, 1]);
+      await wait(1);
+      expect(await got).toEqual({ ok: true });
+    }
+  });
+
+  it("is not read again for any other refusal, and a write never is", async () => {
+    for (const status of [400, 401, 403, 404, 409, 500, 503]) {
+      const fetched = answer({ status, after: "1" });
+      const got = getJSON("/v1/coverage").catch((e: unknown) => e);
+      await wait(60_000);
+      expect(((await got) as ApiError).status).toBe(status);
+      expect(fetched).toHaveBeenCalledTimes(1);
+    }
+    for (const write of [() => api.requestScan("a", "s"), () => api.revokeEnrollment("a", "e"), () => signOut()]) {
+      const fetched = answer(refused);
+      const got = write().catch((e: unknown) => e);
+      await wait(60_000);
+      expect(((await got) as ApiError).status).toBe(429);
+      expect(fetched).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("shows the page as loading while it waits, then the page", async () => {
+    answer(refused, { status: 200 });
+    const { result } = renderHook(() => useLoad(api.coverage, "k"));
+    await wait(999);
+    expect(result.current[0]).toEqual({ state: "loading" });
+    await wait(1);
+    expect(result.current[0]).toEqual({ state: "ok", value: { ok: true } });
+  });
+
+  it("shows the error and Try again once it has given up", async () => {
+    answer(refused);
+    render(<App />);
+    await wait(1_999);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await wait(1);
+    expect(screen.getByRole("alert").textContent).toMatch(/Too many requests at once/);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("does nothing more once the page is left, or reads something else", async () => {
+    let fetched = answer(refused);
+    const left = renderHook(() => useLoad(api.coverage, "k"));
+    await wait(500);
+    left.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await wait(60_000);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    // Left before the refusal arrives: it does not start to wait.
+    const early = renderHook(() => useLoad(api.coverage, "k"));
+    early.unmount();
+    await wait(60_000);
+    expect(fetched).toHaveBeenCalledTimes(2);
+
+    fetched = answer(refused, { status: 200 });
+    const moved = renderHook(({ id }) => useLoad((o) => api.scan(id, o), id), { initialProps: { id: "one" } });
+    await wait(500);
+    moved.rerender({ id: "two" });
+    await wait(60_000);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/v1/scans/one", "/v1/scans/two"]);
+  });
+
+  it("stops asking after an enrollment once its page is left", async () => {
+    const fetched = answer(refused);
+    const page = render(<Enrollment assetId="a" />);
+    await wait(500);
+    page.unmount();
+    await wait(60_000);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/v1/install"]);
   });
 });
 
@@ -318,8 +486,8 @@ group("console", () => {
     expect(complete?.textContent).toContain("50%");
     expectLabelledByColumn(screen.getByRole("table"));
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toMatch(/^The findings could not be updated from 2 finished scans\. In Scans, they are marked "Findings not updated"/);
-    expect(within(alert).getByRole("link", { name: "Scans" }).getAttribute("href")).toBe("#/scan");
+    expect(alert.textContent).toMatch(/^The findings could not be updated from 2 finished scans\. They are marked “Findings not updated” in Scans/);
+    expect(within(alert).getByRole("link", { name: "Open Scans" }).getAttribute("href")).toBe("#/scan");
   });
 
   it("shows collectors to operators", async () => {
@@ -349,40 +517,6 @@ group("console", () => {
     expect(screen.getByText("never")).toBeTruthy();
   });
 
-  const finding = (n: number, over: Record<string, unknown> = {}) => ({
-    assetId: "11111111-1111-4111-8111-111111111111",
-    scopeId: "22222222-2222-4222-8222-222222222222",
-    fingerprint: `${n}`.repeat(64),
-    state: "confirmed_removed",
-    lastSeen: "2026-12-09T12:00:00Z",
-    observationId: null,
-    detector: "go-stdlib",
-    evidenceType: "static_call",
-    artifactKind: "source",
-    identity: "RSA",
-    firstSeen: "2026-12-01T12:00:00Z",
-    assetName: "web-01",
-    concerns: n === 1 ? ["weak_key"] : [],
-    evidence:
-      n === 1
-        ? {
-            detectorVersion: "1",
-            source: "git",
-            confidence: "high",
-            line: 42,
-            algorithm: "RSA",
-            purpose: null,
-            keyBits: 1024,
-            curve: null,
-            library: "crypto/rsa",
-            libraryVersion: null,
-            observedAt: "2026-12-09T12:00:00Z",
-          }
-        : null,
-    assessment: null,
-    rankingPending: true,
-    ...over,
-  });
   const summary = {
     total: 12,
     new: 3,
@@ -410,8 +544,12 @@ group("console", () => {
       { key: "unknown", count: 0 },
       { key: "pending", count: 0 },
     ],
+    hosts: { affected: 21, total: 34 },
+    rulesVersion: "2026.12.1",
     asOf: "2026-12-09T12:00:00Z",
   };
+  // openRow opens a finding from the button that names its row.
+  const openRow = (row: HTMLElement) => fireEvent.click(within(within(row).getByRole("rowheader")).getByRole("button"));
   const findingsQuery = () =>
     requests
       .filter((r) => r.url.startsWith("/v1/findings?"))
@@ -426,18 +564,22 @@ group("console", () => {
     window.location.hash = "#/findings";
     render(<App />);
     await screen.findByText("Page 1");
+    expect(screen.getByText("21 of 34 hosts have a current finding that a source rates broken, disallowed or deprecated.")).toBeTruthy();
+    expect(screen.getByText("Priority is what to fix first. Rating is what a standards body says about the algorithm today.")).toBeTruthy();
+    const headings = within(screen.getByRole("table")).getAllByRole("columnheader");
+    expect(headings.map((h) => h.textContent)).toEqual(["Priority", "Rating", "Finding", "Host", "State", "Last seen"]);
     expect(within(screen.getByRole("table")).getByText("Removed")).toBeTruthy();
-    expect(screen.getByText("RSA · 1024-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
-    expect(screen.getByText("Source code · RSA")).toBeTruthy();
+    // The finding says what it is; everything the evidence says is on hover.
+    expect(screen.getByRole("rowheader").textContent).toBe("RSA 1024-bit Source code, line 42");
+    expect(screen.getByTitle("RSA · 1024-bit · crypto/rsa · high confidence · line 42")).toBeTruthy();
     expect(screen.getAllByText("web-01").length).toBeGreaterThan(0);
-    expect(within(screen.getByRole("table")).getByText("Weak key").getAttribute("title")).toMatch(/under 2048 bits/);
     expectLabelledByColumn(screen.getByRole("table"));
     // Current findings, most severe rating first, are the default.
     expect(findingsQuery()?.toString()).toBe("limit=50&sort=rating&state=current");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
-    expect(screen.getByText("no longer kept")).toBeTruthy();
-    expect(screen.getByText("not known yet")).toBeTruthy();
+    expect(screen.getByTitle("The evidence is no longer kept.").textContent).toBe("Source code");
+    expect(within(screen.getByRole("table")).getByText("Not rated yet")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true));
     expect(findingsQuery()?.get("cursor")).toBe("c2");
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
@@ -450,17 +592,26 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: "c2" });
     window.location.hash = "#/findings";
     render(<App />);
-    const weak = await screen.findByRole("button", { name: /4\s*Weak keys/ });
-    expect(weak.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(weak);
+    const high = await screen.findByRole("button", { name: /5\s*High/ });
+    expect(high.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(high);
+    await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("high"));
+    expect(high.getAttribute("aria-pressed")).toBe("true");
+    // Pressing it again takes the filter off.
+    fireEvent.click(high);
+    await waitFor(() => expect(findingsQuery()?.has("priority")).toBe(false));
+    // The choices say how many current findings each has.
+    expect(within(screen.getByLabelText("Concern")).getByRole("option", { name: "Weak key (4)" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Show")).getByRole("option", { name: "Current (12)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Concern"), { target: { value: "weak_key" } });
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("weak_key"));
-    expect(weak.getAttribute("aria-pressed")).toBe("true");
     expect(window.location.hash).toBe("#/findings?concern=weak_key");
 
     // Moving to the next page, then changing a filter, starts again at page 1.
     fireEvent.click(await screen.findByRole("button", { name: "Next" }));
     await screen.findByText("Page 2");
-    fireEvent.click(screen.getByRole("button", { name: "EC · 5" }));
+    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "EC (5)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Algorithm"), { target: { value: "EC" } });
     await screen.findByText("Page 1");
     await waitFor(() => expect(findingsQuery()?.get("algorithm")).toBe("EC"));
     expect(findingsQuery()?.has("cursor")).toBe(false);
@@ -474,7 +625,7 @@ group("console", () => {
     expect(q.has("state")).toBe(false);
     expect(window.location.hash).toBe(`#/findings?sort=recent&state=&assetId=${summary.byAsset[0]!.key}&algorithm=EC&concern=weak_key`);
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset algorithm · EC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Algorithm: EC" }));
     await waitFor(() => expect(findingsQuery()?.has("algorithm")).toBe(false));
     expect(findingsQuery()?.get("concern")).toBe("weak_key");
     expect(findingsQuery()?.get("sort")).toBe("recent");
@@ -489,6 +640,42 @@ group("console", () => {
     await waitFor(() => expect(findingsQuery()?.get("concern")).toBe("legacy_algorithm"));
     expect(findingsQuery()?.get("sort")).toBe("rating");
     expect((screen.getByLabelText("Concern") as HTMLSelectElement).value).toBe("legacy_algorithm");
+  });
+
+  it("filters by rating and priority together, clears them one by one, and keeps them through a reload", async () => {
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/findings/summary"] = json(200, summary);
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    window.location.hash = "#/findings";
+    render(<App />);
+    const rating = await screen.findByLabelText<HTMLSelectElement>("Rating");
+    await within(rating).findByRole("option", { name: "Disallowed (4)" });
+    expect([...rating.options].map((o) => o.textContent)).toEqual([
+      "Any",
+      "Broken (1)",
+      "Disallowed (4)",
+      "Deprecated (2)",
+      "Acceptable (5)",
+      "Can't tell (0)",
+      "Not rated yet (0)",
+    ]);
+    fireEvent.change(rating, { target: { value: "disallowed" } });
+    fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "high" } });
+    await waitFor(() => expect(findingsQuery()?.toString()).toBe("limit=50&sort=rating&state=current&priority=high&rating=disallowed"));
+    expect(window.location.hash).toBe("#/findings?priority=high&rating=disallowed");
+
+    // A reload reads both back from the address.
+    cleanup();
+    requests = [];
+    render(<App />);
+    await loadedTable();
+    await waitFor(() => expect([findingsQuery()?.get("priority"), findingsQuery()?.get("rating")]).toEqual(["high", "disallowed"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Rating: Disallowed" }));
+    await waitFor(() => expect(findingsQuery()?.has("rating")).toBe(false));
+    expect(findingsQuery()?.get("priority")).toBe("high");
+    expect(screen.queryByRole("button", { name: "Remove filter Rating: Disallowed" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Priority: High" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/findings"));
   });
 
   it("searches once typing pauses", async () => {
@@ -551,24 +738,31 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { observationId: "33333333-3333-4333-8333-333333333333" })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    const opener = await screen.findByRole("button", { name: "Details: Source code on web-01" });
+    const opener = await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" });
     opener.focus();
     fireEvent.click(opener);
-    const dialog = screen.getByRole("dialog", { name: "Source code on web-01" });
-    expect(document.activeElement?.textContent).toBe("Source code on web-01");
+    const dialog = screen.getByRole("dialog", { name: "RSA 1024-bit on web-01" });
+    expect(document.activeElement?.textContent).toBe("RSA 1024-bit on web-01");
     const d = within(dialog);
     expect(d.getByText("1024 bits")).toBeTruthy();
     expect(d.getByText("a Git repository")).toBeTruthy();
-    expect(d.getByText("Go crypto calls (go-stdlib version 1)")).toBeTruthy();
-    expect(d.getByText("1".repeat(64))).toBeTruthy();
+    expect(d.getByText("Go crypto calls")).toBeTruthy();
+    // IDs and versions wait in the technical details, closed at first.
+    const technical = d.getByText("Technical details").closest("details")!;
+    expect(technical.open).toBe(false);
+    expect(within(technical).getByText("go-stdlib, version 1")).toBeTruthy();
+    expect(within(technical).getByTitle("1".repeat(64))).toBeTruthy();
+    expect(within(technical).getByTitle("33333333-3333-4333-8333-333333333333")).toBeTruthy();
     expect(d.getByText(/under 2048 bits/)).toBeTruthy();
-    // Tab stays inside: from the last control back to the first.
-    const buttons = d.getAllByRole("button");
-    buttons.at(-1)!.focus();
+    // Tab stays inside: from the last control, the closed technical details,
+    // back to the first. The controls hidden in them are left out.
+    const first = d.getAllByRole("button")[0]!;
+    const last = technical.querySelector("summary")!;
+    last.focus();
     fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(buttons.at(-1));
+    expect(document.activeElement).toBe(last);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -632,7 +826,7 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]!).getByText("High").dataset.priority).toBe("high");
     expect(within(rows[1]!).queryByText("assumed")).toBeNull();
@@ -656,7 +850,7 @@ group("console", () => {
     expect((screen.getByLabelText("Priority") as HTMLSelectElement).value).toBe("high");
     fireEvent.change(screen.getByLabelText("Priority"), { target: { value: "pending" } });
     await waitFor(() => expect(findingsQuery()?.get("priority")).toBe("pending"));
-    fireEvent.click(screen.getByRole("button", { name: /Current findings/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Priority: Not ranked yet" }));
     await waitFor(() => expect(findingsQuery()?.has("priority")).toBe(false));
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "asset" } });
     await waitFor(() => expect(window.location.hash).toBe("#/findings?sort=asset"));
@@ -669,12 +863,26 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: rsaAssessment, rankingPending: false })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     expect(d.getByText("Vulnerable to a quantum computer")).toBeTruthy();
     expect(d.getByText("Acceptable today")).toBeTruthy();
     expect(d.getByText("signatures, key transport")).toBeTruthy();
+    // It opens with the risk and what to do, before why.
     expect(d.getByText("A quantum computer could forge its signatures.")).toBeTruthy();
+    expect(d.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "RSA 1024-bit on web-01",
+      "What to do",
+      "Why this priority",
+      "Assumed",
+      "Deadlines",
+      "Sources",
+      "Why this rating",
+      "Exposure",
+      "Evidence",
+    ]);
+    expect(d.getByText("Assumed: The internet can reach it")).toBeTruthy();
+    expect(d.getByText("Assumed: 2 years")).toBeTruthy();
     expect(d.getByText("NIST plans to retire it by 2035 (IR 8547).")).toBeTruthy();
     // Advice for the uses this finding has, not for every use of RSA.
     expect(d.getByText("Move for signatures to ML-DSA or SLH-DSA.")).toBeTruthy();
@@ -686,11 +894,11 @@ group("console", () => {
     expect(d.getByText("Designated US federal systems must move signatures by 31 December 2031.")).toBeTruthy();
     expect(d.getByText("Deadlines are shown for planning. They never change the priority.")).toBeTruthy();
     expect(d.getByText(/Nobody has said how long the host's data must stay secret, or what the key is used for/).textContent).toMatch(
-      /describe this host in Fleet/,
+      /set this host's details in Fleet/,
     );
     const source = d.getByRole("link", { name: "https://csrc.nist.gov/pubs/ir/8547/final" });
     expect(source.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(d.getByText("Ranked by rule rsa-2048-and-up in rules 2026.12.1, policy 1, host not described.")).toBeTruthy();
+    expect(d.getByText("Ranked by rule rsa-2048-and-up in rules 2026.12.1, policy 1, host details not set.")).toBeTruthy();
     expect(d.queryByText("Would help to know")).toBeNull();
   });
 
@@ -714,7 +922,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: resistant, rankingPending: false })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     expect(d.getByText("Resistant under current NIST standards, as of rules 2026.12.1")).toBeTruthy();
     expect(d.getByText("A NIST post-quantum standard.")).toBeTruthy();
@@ -723,7 +931,7 @@ group("console", () => {
     expect(d.getByText("made_up_fact")).toBeTruthy();
     expect(d.getByText("future_advice: X")).toBeTruthy();
     expect(d.getByText("future_deadline (signature): 2 January 2040")).toBeTruthy();
-    expect(d.getByText(/host description revision 4\.$/)).toBeTruthy();
+    expect(d.getByText(/host details revision 4\.$/)).toBeTruthy();
     expect(d.queryByText("Assumed")).toBeNull();
     expect(d.queryByText("Used for")).toBeNull();
   });
@@ -766,12 +974,12 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const rows = within(table).getAllByRole("row");
     const neutral = "Low: the version alone shows no quantum risk, but it is not a sign of safety. Check the key exchange and authentication.";
     expect(within(rows[1]!).getByText("Low").getAttribute("title")).toBe(neutral);
     expect(within(rows[2]!).getByText("Low").getAttribute("title")).toBe("Not open to a quantum computer under current NIST standards.");
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[1]!);
     let d = within(screen.getByRole("dialog"));
     expect(d.getByText("Version recorded. Key exchange and authentication still need verification.")).toBeTruthy();
     expect(d.getByText("the key exchange")).toBeTruthy();
@@ -779,7 +987,7 @@ group("console", () => {
     expect(d.queryByText("Not vulnerable to a quantum computer under current NIST standards.")).toBeNull();
     expect(d.queryByText("Key size assessed")).toBeNull();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
-    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[2]!);
     d = within(screen.getByRole("dialog"));
     expect(d.getByText("128 bits, as the algorithm's name states")).toBeTruthy();
   });
@@ -869,18 +1077,20 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     expect(findingsQuery()?.get("sort")).toBe("rating");
     expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("rating");
     const rows = within(table).getAllByRole("row");
-    expect(within(rows[0]!).getAllByRole("columnheader")[0]!.textContent).toBe("Rating");
+    expect(within(rows[0]!).getAllByRole("columnheader")[1]!.textContent).toBe("Rating");
     expect(within(rows[1]!).getByText("Disallowed · NIST").dataset.rating).toBe("disallowed");
     expect(within(rows[2]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but needs what the key is used for.");
     expect(within(rows[3]!).getByText("Not rated").getAttribute("title")).toBe("No source used by the rules rates it.");
     expect(rows[4]!.querySelector('td[data-label="Rating"]')?.textContent).toBe("Not rated yet");
     expect(within(rows[5]!).getByText("Can't tell").getAttribute("title")).toBe("A source covers it but cannot rate it from what is known.");
-    fireEvent.click(within(rows[5]!).getByRole("button", { name: /^Details/ }));
-    const badge = within(screen.getByRole("dialog")).getAllByRole("listitem")[0]!.querySelector("[data-rating]");
+    openRow(rows[5]!);
+    const badge = within(screen.getByRole("list", { name: "Rating by source" }))
+      .getAllByRole("listitem")[0]!
+      .querySelector("[data-rating]");
     expect(badge?.textContent).toBe("NIST: Can't tell");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     expectLabelledByColumn(table);
@@ -897,7 +1107,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assessment: tlsv1, rankingPending: false, quotes: tlsQuotes })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     const d = within(screen.getByRole("dialog"));
     const badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges.map((b) => b.querySelector("[data-rating]")!.textContent)).toEqual([
@@ -967,11 +1177,11 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const line = (row: number) => {
-      fireEvent.click(within(within(table).getAllByRole("row")[row]!).getByRole("button", { name: /^Details/ }));
+      openRow(within(table).getAllByRole("row")[row]!);
       const dialog = screen.getByRole("dialog");
-      const text = dialog.querySelector(".priority-line .muted")!.textContent;
+      const text = dialog.querySelector("[data-reason]")!.textContent;
       const or = within(dialog).queryByText(/weak today, or open to a quantum computer/);
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
       return { text, or };
@@ -1002,14 +1212,18 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const rows = within(await screen.findByRole("table")).getAllByRole("row");
-    const cell = (n: number) => rows[n]!.querySelector('td[data-label="Concerns"]')!.textContent;
-    expect(cell(1)).toBe("not known yet");
-    expect(cell(2)).toBe("Legacy algorithm");
-    expect(cell(3)).toBe("none");
-    expect(within(rows[2]!).getByText("Legacy algorithm").getAttribute("title")).toMatch(/deprecates, disallows or rates broken/);
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
-    expect(within(screen.getByRole("dialog")).getByText("not known yet").getAttribute("title")).toBe("Not known until the worker ranks it.");
+    const rows = within(await loadedTable()).getAllByRole("row");
+    const concerns = (row: number) => {
+      openRow(rows[row]!);
+      const dialog = screen.getByRole("dialog");
+      const value = [...dialog.querySelectorAll("dt")].find((dt) => dt.textContent === "Concerns")!.nextElementSibling!;
+      const said = { text: value.textContent, help: value.querySelector("[title]")?.getAttribute("title") };
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      return said;
+    };
+    expect(concerns(1)).toEqual({ text: "not known yet", help: "Not known until the worker ranks it." });
+    expect(concerns(2).text).toMatch(/^Legacy algorithm .*deprecates, disallows or rates broken/);
+    expect(concerns(3).text).toBe("none");
   });
 
   // Item 4: names, not IDs, on the header, the filter chips and the algorithm list.
@@ -1027,19 +1241,18 @@ group("console", () => {
     // A reload with the filters in the address still shows the names.
     window.location.hash = `#/findings?assetId=${host}&algorithm=tlsv1&concern=weak_key&priority=high&state=stale`;
     render(<App />);
-    await screen.findByRole("table");
+    await loadedTable();
     expect(screen.getByRole("banner").textContent).toBe("Olga Operator Viewer");
     expect(screen.queryByText(/0c9a6e1e/)).toBeNull();
-    const active = within(screen.getByRole("group", { name: "Active filters" }));
-    expect(active.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Reset show · Not seen recently",
-      "Reset priority · High",
-      "Reset concern · Weak key",
-      "Reset host · web-01",
-      "Reset algorithm · TLSv1",
+    await screen.findByRole("button", { name: "Remove filter Host: web-01" });
+    expect(screen.getAllByRole("button", { name: /^Remove filter/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Remove filter Show: Not seen recently",
+      "Remove filter Priority: High",
+      "Remove filter Concern: Weak key",
+      "Remove filter Host: web-01",
+      "Remove filter Algorithm: TLS 1.0",
     ]);
-    expect(screen.getByRole("button", { name: "TLSv1 · 1" })).toBeTruthy();
-    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "TLSv1" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Algorithm")).getByRole("option", { name: "TLS 1.0 (1)" })).toBeTruthy();
     expect(screen.queryByText(host)).toBeNull();
   });
 
@@ -1049,12 +1262,12 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1, { assetName: "db-02" })], nextCursor: null });
     window.location.hash = "#/findings?assetId=33333333-3333-4333-8333-333333333333";
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Reset host · the chosen host" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove filter Host: the chosen host" })).toBeTruthy();
     expect(screen.getByRole("banner").textContent).toBe("viewer-1 Viewer");
     act(() => {
       window.location.hash = "#/findings?assetId=11111111-1111-4111-8111-111111111111";
     });
-    expect(await screen.findByRole("button", { name: "Reset host · db-02" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove filter Host: db-02" })).toBeTruthy();
   });
 
   it("says what a source needs to rate it, and when the quotes are not at hand", async () => {
@@ -1075,8 +1288,8 @@ group("console", () => {
     });
     window.location.hash = "#/findings";
     render(<App />);
-    const rows = within(await screen.findByRole("table")).getAllByRole("row");
-    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^Details/ }));
+    const rows = within(await loadedTable()).getAllByRole("row");
+    openRow(rows[1]!);
     let d = within(screen.getByRole("dialog"));
     let badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Can't tell: needs what the key is used for, made_up_fact");
@@ -1084,7 +1297,7 @@ group("console", () => {
     expect(d.getByText("No source gives a known rating, so the headline is not known.")).toBeTruthy();
     fireEvent.click(d.getByRole("button", { name: "Close" }));
 
-    fireEvent.click(within(rows[2]!).getByRole("button", { name: /^Details/ }));
+    openRow(rows[2]!);
     d = within(screen.getByRole("dialog"));
     badges = within(d.getByRole("list", { name: "Rating by source" })).getAllByRole("listitem");
     expect(badges[0]!.querySelector("[data-rating]")!.textContent).toBe("NIST: Disallowed · sets the headline");
@@ -1097,7 +1310,7 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: Source code on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA 1024-bit Source code, line 42" }));
     expect(within(screen.getByRole("dialog")).getByText(/The worker has not ranked it yet/)).toBeTruthy();
     // No findings waiting: no pending card.
     expect(within(screen.getByRole("group", { name: "Current findings by priority" })).getAllByRole("button")).toHaveLength(4);
@@ -1109,11 +1322,11 @@ group("console", () => {
     replies["/v1/findings"] = json(200, { items: [finding(2, { detector: "made-up", artifactKind: "thing", state: "odd" })], nextCursor: null });
     window.location.hash = "#/findings";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details: thing on web-01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RSA thing" }));
     const d = within(screen.getByRole("dialog"));
-    expect(d.getByText(/Retention has removed/)).toBeTruthy();
+    expect(d.getByText(/past the time it is kept/)).toBeTruthy();
     // Unknown codes are shown as they are.
-    expect(d.getByText("made-up (made-up)")).toBeTruthy();
+    expect(d.getAllByText("made-up")[0]).toBeTruthy();
     expect(d.getByText("odd")).toBeTruthy();
   });
 
@@ -1263,6 +1476,13 @@ group("fleet", () => {
     collectors: [{ collectorId: collectorC, expiresAt: null }],
     collectorsTruncated: true,
     context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
+    findingsByPriority: [
+      { key: "high", count: 2 },
+      { key: "medium", count: 5 },
+      { key: "low", count: 0 },
+      { key: "unknown", count: 0 },
+      { key: "pending", count: 0 },
+    ],
   };
   const ack = (id: string, replayed = false) => json(200, { resourceId: id, replayed });
 
@@ -1286,7 +1506,7 @@ group("fleet", () => {
     });
     window.location.hash = "#/fleet";
     render(<App />);
-    const table = await screen.findByRole("table");
+    const table = await loadedTable();
     const [first, second] = within(table).getAllByRole("row").slice(1);
     expect(within(first!).getByText("Host")).toBeTruthy();
     expect(within(first!).getByText("Expected")).toBeTruthy();
@@ -1302,7 +1522,8 @@ group("fleet", () => {
     replies[path] = ack(scopeS);
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Scan now" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Scan now" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({ method: "POST", url: path });
     expect((await screen.findAllByText(/Scan queued for the next collector/)).length).toBeGreaterThan(0);
@@ -1313,8 +1534,18 @@ group("fleet", () => {
     replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    expect(await screen.findByText(/etc → x509 · revision 3 · legacy schedule/)).toBeTruthy();
-    expect(screen.getByText("and more not shown")).toBeTruthy();
+    // What is scanned and when, in words; the revision waits in the technical details.
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    const drawer = within(screen.getByRole("dialog"));
+    const scanned = drawer.getByRole("region", { name: "What is scanned" });
+    expect([...scanned.querySelectorAll("dd")].map((d) => d.textContent)).toEqual([
+      "etc",
+      "x509",
+      "12 hours after its last complete scan. Results count as out of date after 24 hours.",
+    ]);
+    expect(drawer.getByText("Revision 3").closest("details")).toBeTruthy();
+    expect(drawer.getByText("and more not shown")).toBeTruthy();
+    fireEvent.click(drawer.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByText("Register a repository or another asset"));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(screen.getByRole("alert").textContent).toMatch(/namespace and identifier use letters/);
@@ -1343,7 +1574,7 @@ group("fleet", () => {
     const form = screen.getByRole("button", { name: "Register" }).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     // The same words are announced once, in a toast that goes after a while.
     expect(within(screen.getByRole("status")).getByText("Saved.")).toBeTruthy();
     const sent = writes();
@@ -1412,7 +1643,7 @@ group("fleet", () => {
     });
     window.location.hash = "#/fleet";
     render(<App />);
-    const manage = await screen.findByRole("button", { name: "Manage web-1" });
+    const manage = await screen.findByRole("button", { name: "web-1" });
     manage.focus();
     fireEvent.click(manage);
 
@@ -1426,14 +1657,14 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
     replies["/v1/assets"] = json(200, { items: [{ ...asset, scopes: [{ ...asset.scopes[0], revision: 4 }] }], nextCursor: null });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({
       method: "PUT",
       url: `/v1/assets/${assetA}/scopes/${scopeS}`,
       body: { revision: 4, selectorHandles: ["etc"], detectors: ["x509", "dpkg-installed"], freshnessHours: 24 },
     });
 
-    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 4/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Revision 4")).toBeTruthy());
     expect(screen.queryByText(/The scope changed/)).toBeNull();
     expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -1443,7 +1674,7 @@ group("fleet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/scope_revision_stale.*req-5/);
     replies[`/v1/assets/${assetA}/scopes/${scopeS}`] = ack(scopeS);
-    await waitFor(() => expect(screen.getByText(/etc → x509 · revision 7/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Revision 7")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
     expect(writes().at(-1)?.body).toMatchObject({ revision: 5 });
@@ -1464,7 +1695,7 @@ group("fleet", () => {
     expect(writes().length).toBe(none);
     fireEvent.click(screen.getByRole("checkbox", { name: /^Programs using crypto libraries/ }));
     fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "6" } });
-    expect(screen.getByText(/Inventory becomes stale after 8 hours/)).toBeTruthy();
+    expect(screen.getByText(/Results count as out of date after 8 hours/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Scan frequency"), { target: { value: "168" } });
     // Every mocked ID answers, so the test learns which one the form chose.
     for (let i = 1; i <= 9; i++) replies[`/v1/assets/${assetA}/scopes/dddddddd-0000-4000-8000-00000000000${i}`] = ack(scopeS);
@@ -1477,7 +1708,7 @@ group("fleet", () => {
     const other = "eeeeeeee-0000-4000-8000-000000000001";
     const select = screen.getByLabelText("Collector") as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["", other]);
-    expect(select.options[1]?.textContent).toBe("eeeeeeee · 0.4.0 · not heard from yet");
+    expect(select.options[1]?.textContent).toBe("Collector with no host · version 0.4.0 · last heard from never");
     fireEvent.click(screen.getByRole("button", { name: "Assign" }));
     expect(screen.getByText("Choose a collector.")).toBeTruthy();
     replies[`/v1/collectors/${other}/assignments/${assetA}`] = ack(assetA);
@@ -1502,22 +1733,22 @@ group("fleet", () => {
     // Ending an assignment asks first. Nothing is sent until confirmed;
     // focus rests on Cancel, and Escape cancels without closing the drawer.
     const sent = writes().length;
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    const ask = screen.getByRole("group", { name: /^Stop collector cccccccc from scanning web-1\? A scan it is sending now is refused\.$/ });
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
+    const ask = screen.getByRole("group", { name: /^Stop this collector from scanning web-1\? A scan it is sending now is refused\.$/ });
     expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
     // Only Escape answers the question; other keys leave it open.
     fireEvent.keyDown(document.activeElement!, { key: "Shift" });
-    expect(screen.getByRole("group", { name: /Stop collector/ })).toBeTruthy();
+    expect(screen.getByRole("group", { name: /Stop this collector/ })).toBeTruthy();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    expect(screen.queryByRole("group", { name: /Stop collector/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /Stop this collector/ })).toBeNull();
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "End assignment of collector 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(writes().length).toBe(sent);
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
-    expect(await screen.findByText("No change: it was already so.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("No change: it was already so.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes().at(-1)).toMatchObject({ method: "DELETE", url: `/v1/collectors/${collectorC}/assignments/${assetA}`, body: undefined });
 
     // An enrollment's authorization is shown once and can be revoked.
@@ -1543,12 +1774,12 @@ group("fleet", () => {
     expect(screen.getByRole("button", { name: "Issue a new enrollment" })).toBeTruthy();
 
     // The panel stays open while the list reloads, and closes on request.
-    expect(screen.getByRole("heading", { name: /Manage web-1/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "web-1" })).toBeTruthy();
     // Saves reload the list quietly: the table never left, so focus goes
     // back to the very button that opened the drawer.
     expect(manage.isConnected).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("heading", { name: /Manage web-1/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "web-1" })).toBeNull();
     expect(document.activeElement).toBe(manage);
   });
 
@@ -1584,9 +1815,13 @@ group("fleet", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: `Change status of ${collectorC}` }));
-    // A revoked collector cannot change again.
-    expect(screen.queryByRole("button", { name: `Change status of ${revoked}` })).toBeNull();
+    // A revoked collector cannot change again: only the active one has a menu.
+    expect(within(await loadedTable()).getAllByRole("rowheader")).toHaveLength(2);
+    const more = screen.getAllByRole("button", { name: /^More for/ });
+    expect(more).toHaveLength(1);
+    expect(more[0]!.closest("tr")!.textContent).toContain("Active");
+    fireEvent.click(more[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
     const select = screen.getByLabelText("New status") as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["suspended", "revoked"]);
 
@@ -1598,7 +1833,7 @@ group("fleet", () => {
     fireEvent.change(screen.getByLabelText("Reason code"), { target: { value: "maintenance" } });
     const listed = requests.filter((r) => r.url.startsWith("/v1/collectors?")).length;
     fireEvent.click(screen.getByRole("button", { name: "Change status" }));
-    expect(await screen.findByText("Saved.", { selector: ".saved" })).toBeTruthy();
+    expect(await screen.findByText("Saved.", { selector: "p:not([data-toast])" })).toBeTruthy();
     expect(writes()).toMatchObject([{ method: "PUT", url: path, body: { status: "suspended", reasonCode: "maintenance" } }]);
     // The list reads again, so the new status shows behind the drawer.
     await waitFor(() => expect(requests.filter((r) => r.url.startsWith("/v1/collectors?")).length).toBe(listed + 1));
@@ -1798,8 +2033,8 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = ack(assetA);
     window.location.hash = "#/fleet";
     render(<App />);
-    expect(await screen.findByText("Not described")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    expect(await screen.findByText("Assumed: faces the internet, data secret 2 years")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("unknown");
     fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "internet" } });
@@ -1810,13 +2045,13 @@ group("fleet", () => {
     const years = form.getByLabelText("Years the data must stay secret");
     for (const bad of ["201", "1.5", "-1", "ten"]) {
       fireEvent.change(years, { target: { value: bad } });
-      fireEvent.click(form.getByRole("button", { name: "Save description" }));
+      fireEvent.click(form.getByRole("button", { name: "Save details" }));
       expect((await form.findByRole("alert")).textContent).toBe("The years must be a whole number from 0 to 200, or empty.");
     }
     expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
 
     fireEvent.change(years, { target: { value: " 10 " } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("Saved.")).toBeTruthy();
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(put.init?.method).toBe("PUT");
@@ -1841,11 +2076,11 @@ group("fleet", () => {
     window.location.hash = "#/fleet";
     render(<App />);
     expect(await screen.findByText("Internal network only · criticality low · sensitivity secret · secret 1 year")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     expect((form.getByLabelText("Sensitivity") as HTMLSelectElement).value).toBe("secret");
     fireEvent.change(form.getByLabelText("Years the data must stay secret"), { target: { value: "" } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-9/);
     const put = requests.find((r) => r.url === `/v1/assets/${assetA}/context`)!;
     expect(JSON.parse(String(put.init?.body))).toMatchObject({ revision: 4, sensitivity: "secret", confidentialityYears: null });
@@ -1853,19 +2088,19 @@ group("fleet", () => {
     replies["/v1/assets"] = json(200, { items: [newer], nextCursor: null });
     // The list read after the refusal still showed revision 3: the refusal
     // is explained, and Save stays disabled. No second save is sent.
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(requests.filter((r) => r.url === `/v1/assets/${assetA}/context`)).toHaveLength(1);
-    expect(form.getByText(/Your save was refused because a newer description is saved/)).toBeTruthy();
+    expect(form.getByText(/Your save was refused because newer details are saved/)).toBeTruthy();
     // Reloading before the list caught up keeps the draft and its revision;
     // once revision 4 arrives, it is shown beside the draft.
-    const reload = form.getByRole("button", { name: "Reload the saved description" });
+    const reload = form.getByRole("button", { name: "Reload the saved details" });
     fireEvent.click(reload);
     expect(await form.findByText("Saved (revision 4)")).toBeTruthy();
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
     expect(save.disabled).toBe(true);
-    fireEvent.click(form.getByRole("button", { name: "Reload the saved description" }));
+    fireEvent.click(form.getByRole("button", { name: "Reload the saved details" }));
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("isolated");
     expect(save.disabled).toBe(false);
   });
@@ -1885,15 +2120,15 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = json(409, { code: "context_revision_stale", requestId: "req-7" });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     fireEvent.change(form.getByLabelText("Reachable from"), { target: { value: "isolated" } });
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
     // Another operator saved revision 1 after this draft began at revision 0.
     current = theirs;
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/changed since the page loaded.*req-7/);
-    const conflict = within(await form.findByRole("region", { name: "Someone else saved this host's description" }));
+    const conflict = within(await form.findByRole("region", { name: "Someone else saved this host's details" }));
     // Until the list catches up, the refusal is explained without values.
     expect(await conflict.findByText("Saved (revision 1)")).toBeTruthy();
     expect(JSON.parse(String(requests.find((r) => r.url.endsWith("/context"))?.init?.body))).toMatchObject({ revision: 1 });
@@ -1908,19 +2143,19 @@ group("fleet", () => {
       ["Years the data must stay secret", "7", "Not known"],
     ]);
     // Saving again is refused: nothing more is sent until a reload.
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(requests.filter((r) => r.url.endsWith("/context"))).toHaveLength(1);
 
     // Reloading replaces the draft with what is saved, at that revision.
     replies[`/v1/assets/${assetA}/context`] = ack(assetA);
-    fireEvent.click(conflict.getByRole("button", { name: "Reload the saved description" }));
-    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    fireEvent.click(conflict.getByRole("button", { name: "Reload the saved details" }));
+    expect(form.queryByRole("region", { name: "Someone else saved this host's details" })).toBeNull();
     expect((form.getByLabelText("Reachable from") as HTMLSelectElement).value).toBe("internal");
     expect((form.getByLabelText("Years the data must stay secret") as HTMLInputElement).value).toBe("7");
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("Saved.")).toBeTruthy();
     const puts = requests.filter((r) => r.url.endsWith("/context"));
     expect(puts).toHaveLength(2);
@@ -1941,17 +2176,17 @@ group("fleet", () => {
     replies[`/v1/collectors/${collectorC}/assignments/${assetA}`] = ack(collectorC);
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     fireEvent.change(form.getByLabelText("Criticality"), { target: { value: "high" } });
     // Another write on the panel reloads the list, which now holds revision 1.
     current = { ...asset, context: { ...asset.context, criticality: "moderate", revision: 1 } };
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
-    expect(await form.findByRole("region", { name: "Someone else saved this host's description" })).toBeTruthy();
+    expect(await form.findByRole("region", { name: "Someone else saved this host's details" })).toBeTruthy();
     // The draft is kept as typed, and cannot be sent over revision 1.
     expect((form.getByLabelText("Criticality") as HTMLSelectElement).value).toBe("high");
-    const save = form.getByRole("button", { name: "Save description" }) as HTMLButtonElement;
+    const save = form.getByRole("button", { name: "Save details" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.submit(save.closest("form")!);
     expect(requests.some((r) => r.url.endsWith("/context"))).toBe(false);
@@ -1963,7 +2198,7 @@ group("fleet", () => {
     replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
     const hint = (label: string) => {
       const id = form.getByLabelText(label).getAttribute("aria-describedby")!;
@@ -1986,18 +2221,180 @@ group("fleet", () => {
     replies[`/v1/assets/${assetA}/context`] = json(403, { code: "csrf_failed", requestId: "req-4" });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
     const form = within(screen.getByRole("dialog"));
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect((await form.findByRole("alert")).textContent).toMatch(/security check failed.*req-4/);
-    expect(form.queryByRole("region", { name: "Someone else saved this host's description" })).toBeNull();
+    expect(form.queryByRole("region", { name: "Someone else saved this host's details" })).toBeNull();
     // The operator may try again: the draft still rests on revision 0.
     replies[`/v1/assets/${assetA}/context`] = ack(assetA, true);
-    fireEvent.click(form.getByRole("button", { name: "Save description" }));
+    fireEvent.click(form.getByRole("button", { name: "Save details" }));
     expect(await form.findByText("No change: it was already so.")).toBeTruthy();
     const puts = requests.filter((r) => r.url.endsWith("/context")).map((r) => JSON.parse(String(r.init?.body)).revision);
     expect(puts).toEqual([1, 1]);
   });
+
+  // Each host's last scan comes from one read of the newest scans.
+  group("shows how each host's last scan went", () => {
+    const at = "2026-12-12T11:58:00Z";
+    const newest = {
+      id: "33333333-3333-4333-8333-333333333333",
+      assetId: assetA,
+      assetName: "web-1",
+      collectorId: collectorC,
+      mode: "full",
+      source: "host",
+      startedAt: at,
+      receivedAt: at,
+      finishedAt: at,
+      state: "sealed",
+      outcome: "partial",
+      projectedAt: at,
+      projection: "projected",
+      batches: 1,
+      observations: 3,
+      visited: 5,
+      eligible: 8,
+      coverage: [],
+      omissions: [],
+    };
+    const cell = async (scans: () => Reply) => {
+      replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+      replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+      replies["/v1/scans"] = scans;
+      window.location.hash = "#/fleet";
+      render(<App />);
+      await loadedTable();
+      await waitFor(() => expect(document.querySelector('td[data-label="Last scan"]')?.textContent).not.toBe(""));
+      return within(document.querySelector<HTMLElement>('td[data-label="Last scan"]')!);
+    };
+
+    it("by its newest scan", async () => {
+      const older = { ...newest, id: "44444444-4444-4444-8444-444444444444", outcome: "complete" };
+      const last = await cell(() => json(200, { items: [newest, older], nextCursor: null }));
+      expect(last.getByText("Partial")).toBeTruthy();
+      expect(last.queryByText("Complete")).toBeNull();
+    });
+    it("saying not scanned only when the list is whole", async () => {
+      expect((await cell(() => json(200, { items: [], nextCursor: null }))).getByText("Not scanned yet")).toBeTruthy();
+      cleanup();
+      const last = await cell(() => json(200, { items: [], nextCursor: "more" }));
+      expect(last.getByRole("link", { name: "Scans of web-1" }).getAttribute("href")).toBe(`#/scan?assetId=${assetA}`);
+      expect(last.queryByText("Not scanned yet")).toBeNull();
+    });
+    it("saying so when it cannot be read", async () => {
+      const last = await cell(() => json(503, { code: "unavailable", requestId: "r" }));
+      expect(last.getByText("Could not be read just now")).toBeTruthy();
+    });
+  });
+
+  it("does not claim a schedule for a repository, which the server never plans", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/assets"] = json(200, { items: [{ ...asset, kind: "repository" }], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    const scanned = within(screen.getByRole("dialog")).getByRole("region", { name: "What is scanned" });
+    expect(scanned.textContent).toContain("When a scan report is uploaded for it.");
+    expect(scanned.textContent).not.toContain("last complete scan");
+    expect(within(scanned).queryByRole("button", { name: "Scan now" })).toBeNull();
+  });
+
+  it("shows findings by priority, and offers to set details only where nobody has", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    const known = {
+      ...asset,
+      id: "aaaaaaaa-0000-4000-8000-0000000000a8",
+      displayHandle: "db-1",
+      context: { ...asset.context, exposure: "internal", revision: 2 },
+    };
+    replies["/v1/assets"] = json(200, { items: [asset, known], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    await loadedTable();
+    const counts = screen.getByRole("list", { name: "Findings on web-1" });
+    expect(counts.textContent).toMatch(/2.*5/);
+    expect(screen.queryByRole("button", { name: "Set details of db-1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set details of web-1" }));
+    expect(within(screen.getByRole("dialog")).getByRole("region", { name: "Host details" })).toBeTruthy();
+  });
+
+  it("goes from adding a host to its first findings without leaving the flow", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    let enrolled = false;
+    let scans: unknown[] = [];
+    replies["/v1/scans"] = () => json(200, { items: scans, nextCursor: null });
+    window.location.hash = "#/fleet/add";
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Host name"), { target: { value: "web-9" } });
+    for (let k = 0; k < 3; k++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // What the ranking will assume is said before anything is created.
+    expect(screen.getByText("Assumed: faces the internet, data secret 2 years")).toBeTruthy();
+    // Every mocked ID answers.
+    const e = "ffffffff-0000-4000-8000-000000000003";
+    const ids = Array.from({ length: 9 }, (_, i) => `dddddddd-0000-4000-8000-00000000000${i + 1}`);
+    for (const id of ids) {
+      replies[`/v1/assets/${id}`] = ack(id);
+      for (const s of ids) replies[`/v1/assets/${id}/scopes/${s}`] = ack(s);
+      replies[`/v1/assets/${id}/enrollments`] = json(201, { enrollmentId: e, authorization: "secret-auth-3", expiresAt: "2099-01-01T00:00:00Z" });
+      replies[`/v1/assets/${id}/enrollments/${e}`] = () =>
+        json(200, {
+          enrollmentId: e,
+          state: enrolled ? "enrolled" : "waiting",
+          expiresAt: "2099-01-01T00:00:00Z",
+          collectorId: enrolled ? collectorC : null,
+        });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Issue an enrollment" }));
+    await screen.findByText("secret-auth-3");
+    const step = () => screen.getByRole("listitem", { current: "step" }).textContent;
+    expect(step()).toBe("Install the collector");
+
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    enrolled = true;
+    await waitFor(() => expect(step()).toBe("See its findings"), { timeout: pollMs * 2 });
+    expect(document.activeElement?.textContent).toBe("See its findings");
+    expect(screen.queryByText("secret-auth-3")).toBeNull();
+    const first = await screen.findByRole("region", { name: "First scan" });
+    expect(await within(first).findByText(/first scan/)).toBeTruthy();
+    expect(within(first).queryByRole("link", { name: "Open the scan" })).toBeNull();
+
+    // Closing and following the host's scan is the same question again.
+    cleanup();
+    const at = "2026-12-12T11:58:00Z";
+    scans = [
+      {
+        id: "33333333-3333-4333-8333-333333333333",
+        assetId: assetA,
+        assetName: "web-9",
+        collectorId: collectorC,
+        mode: "full",
+        source: "host",
+        startedAt: at,
+        receivedAt: at,
+        finishedAt: at,
+        state: "sealed",
+        outcome: "complete",
+        projectedAt: at,
+        projection: "projected",
+        batches: 1,
+        observations: 3,
+        visited: 5,
+        eligible: 5,
+        coverage: [],
+        omissions: [],
+      },
+    ];
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
+    render(<FirstScan assetId={assetA} />);
+    expect(await screen.findByRole("link", { name: "RSA 1024-bit" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the scan" }).getAttribute("href")).toBe("#/scan/33333333-3333-4333-8333-333333333333");
+    expect(screen.getByRole("link", { name: "See all of this host's findings" }).getAttribute("href")).toBe(`#/findings?assetId=${assetA}`);
+    expect(requests.some((r) => r.url.startsWith("/v1/findings?") && r.url.includes(`assetId=${assetA}`))).toBe(true);
+  }, 15_000);
 
   it("explains a refused write", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
@@ -2006,8 +2403,8 @@ group("fleet", () => {
     replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
     window.location.hash = "#/fleet";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage web-1" }));
-    fireEvent.click(screen.getByRole("button", { name: `End assignment of ${collectorC}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "web-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "End assignment of collector 1" }));
     fireEvent.click(screen.getByRole("button", { name: "End assignment" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/security check failed.*req-3/);
   });
@@ -2030,6 +2427,7 @@ group("home", () => {
     collectors: [],
     collectorsTruncated: false,
     context: { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 },
+    findingsByPriority: [],
   };
   const collector = {
     id: "cccccccc-0000-4000-8000-000000000001",
@@ -2097,8 +2495,8 @@ group("home", () => {
     const bar = screen.getByRole("progressbar");
     expect([bar.getAttribute("value"), bar.getAttribute("max")]).toEqual(["1", "5"]);
     const next = screen.getByRole("listitem", { current: "step" });
-    expect(next.textContent).toMatch(/Choose what to scan.*next step/);
-    expect(screen.getByRole("link", { name: "Add a scope" }).getAttribute("href")).toBe("#/fleet");
+    expect(next.textContent).toMatch(/Choose what to scan.*Next step/);
+    expect(screen.getByRole("link", { name: "Choose in Fleet" }).getAttribute("href")).toBe("#/fleet");
     // Only the next step has a button.
     expect(screen.queryByRole("link", { name: "Add a host" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Open findings" })).toBeNull();
@@ -2119,17 +2517,119 @@ group("home", () => {
     replies["/v1/coverage"] = json(200, { ...zero, expected: 1, registered: 1, complete: 1 });
     replies["/v1/findings"] = json(200, none);
     render(<App />);
-    expect((await screen.findByRole("link", { name: "Open findings" })).getAttribute("href")).toBe("#/findings");
+    const next = await screen.findByRole("listitem", { current: "step" });
+    expect(within(next).getByRole("link", { name: "Open findings" }).getAttribute("href")).toBe("#/findings");
     expect(screen.queryByText("An operator or administrator does this step.")).toBeNull();
   });
 
   it("says so once everything is done", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
-    replies["/v1/findings"] = json(200, { items: [{}], nextCursor: null });
+    replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "You are set up" })).toBeTruthy();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    // The setup steps give way to what to fix next.
+    expect(await screen.findByRole("heading", { name: "Fix next" })).toBeTruthy();
+    expect(screen.queryByText(/steps done/)).toBeNull();
+    expect(screen.queryByRole("listitem", { current: "step" })).toBeNull();
+  });
+
+  // serve answers the findings list as the server does: in priority order,
+  // by priority filter, a page at a time.
+  const order = ["high", "medium", "low", "unknown", "pending"];
+  const serve = (all: { priority: string; reason?: string; name: string }[]) => {
+    const rows = order
+      .flatMap((level) => all.filter((f) => f.priority === level))
+      .map(({ priority, reason, name }, i) => ({
+        priority,
+        row: finding(2, {
+          fingerprint: String(i).padStart(64, "0"),
+          state: "present",
+          identity: name,
+          assessment:
+            priority === "pending" ? null : { priority, classical: "acceptable", reasonCodes: [reason ?? "x"], assumed: false, assumedFacts: [] },
+          rankingPending: priority === "pending",
+        }),
+      }));
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = (url: string) => {
+      const q = new URL(url, "https://qr.example").searchParams;
+      const [from, limit, priority] = [Number(q.get("cursor") ?? 0), Number(q.get("limit")), q.get("priority")];
+      if (limit > 100) return json(400, { code: "invalid_limit", requestId: "r" });
+      const some = rows.filter((r) => !priority || r.priority === priority);
+      const next = from + limit;
+      return json(200, { items: some.slice(from, next).map((r) => r.row), nextCursor: next < some.length ? String(next) : null });
+    };
+  };
+  const safe = (n: number) => Array.from({ length: n }, (_, i) => ({ priority: "low", reason: "not_quantum_vulnerable", name: `SAFE-${i}` }));
+  const fixNextCard = async () => within(await screen.findByRole("region", { name: "Fix next" }));
+  const fixNextNames = async () => {
+    const rows = await (await fixNextCard()).findAllByRole("rowheader");
+    return rows.map((r) => within(r).getByRole("link").textContent);
+  };
+
+  it("leaves quantum-safe Low findings out of Fix next, and keeps the rest in order", async () => {
+    serve([...safe(3), { priority: "medium", name: "RSA" }, { priority: "high", name: "MD5" }, { priority: "medium", name: "ECDSA" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MD5", "RSA", "ECDSA"]);
+    expect((await fixNextCard()).queryByText(/were checked/)).toBeNull();
+  });
+
+  it("shows the first five findings to fix, reading no more than it needs", async () => {
+    serve([...safe(3), ...["A", "B", "C", "D", "E", "F"].map((name) => ({ priority: "high", name }))]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["A", "B", "C", "D", "E"]);
+    expect(requests.filter((r) => r.url.startsWith("/v1/findings?"))).toHaveLength(2);
+  });
+
+  it("still shows what is not known to be safe behind many safe findings", async () => {
+    serve([
+      ...safe(130),
+      { priority: "low", reason: "version_recorded_needs_verification", name: "TLSv1.3" },
+      { priority: "unknown", reason: "not_enough_to_rank", name: "MYSTERY" },
+      { priority: "pending", name: "NEW" },
+      { priority: "high", reason: "weak_today", name: "MD5" },
+    ]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MD5", "TLS 1.3", "MYSTERY", "NEW"]);
+  });
+
+  it("lists each finding once when only a few are safe", async () => {
+    serve([...safe(1), { priority: "unknown", name: "MYSTERY" }, { priority: "pending", name: "NEW" }, { priority: "medium", name: "RSA" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["RSA", "MYSTERY", "NEW"]);
+  });
+
+  it("says there is nothing to fix when every finding is quantum-safe", async () => {
+    serve(safe(130));
+    render(<App />);
+    const card = await fixNextCard();
+    expect(card.getByText("Nothing to fix: no current finding is weak today or open to a quantum computer")).toBeTruthy();
+    expect(card.queryByText(/found no cryptography/)).toBeNull();
+    expect(card.getByRole("link", { name: "Check that the scans covered everything" }).getAttribute("href")).toBe("#/coverage");
+  });
+
+  it("says the scans found nothing when there are no findings", async () => {
+    serve([]);
+    render(<App />);
+    expect((await fixNextCard()).getByText("Nothing to fix: the last scans found no cryptography to report")).toBeTruthy();
+  });
+
+  it("never says there is nothing to fix when it did not read every Low finding", async () => {
+    serve(safe(501));
+    render(<App />);
+    let card = await fixNextCard();
+    expect(card.queryByText(/Nothing to fix/)).toBeNull();
+    expect(card.getByText("None to fix among the findings checked")).toBeTruthy();
+    expect(card.getByText(/Only the first 500 Low findings were checked/)).toBeTruthy();
+    expect(card.getByRole("link", { name: "Open the Low findings" }).getAttribute("href")).toBe("#/findings?priority=low");
+    cleanup();
+    // With something to show, the list says the same under it.
+    serve([...safe(501), { priority: "unknown", name: "MYSTERY" }]);
+    render(<App />);
+    expect(await fixNextNames()).toEqual(["MYSTERY"]);
+    card = await fixNextCard();
+    expect(card.getByText(/Only the first 500 Low findings were checked/)).toBeTruthy();
   });
 
   it("opens the Add a host wizard from its link", async () => {
@@ -2383,7 +2883,7 @@ group("enrollment", () => {
     expect(requests.some((r) => r.url.includes("secret-auth-9") || String(r.init?.body ?? "").includes("secret-auth-9"))).toBe(false);
     state = "enrolled";
     await tick(pollMs);
-    expect(screen.getByRole("status").textContent).toMatch(/^Collector cccccccc enrolled and is assigned to this host/);
+    expect(screen.getByRole("status").textContent).toMatch(/^The collector is enrolled and assigned to this host/);
     expect(screen.queryByText("secret-auth-9")).toBeNull();
     expect(screen.queryByLabelText("Install command")).toBeNull();
     expect(onEnrolled).toHaveBeenCalledTimes(1);
@@ -2478,8 +2978,10 @@ group("enrollment", () => {
   it("asks for settings the server does not have", async () => {
     replies["/v1/install"] = json(200, { server: "qr.example", ca: "", release: "" });
     await issue();
+    // Without a command there is nothing to copy, and the page says what is missing.
     expect(screen.queryByLabelText("Install command")).toBeNull();
-    expect((screen.getByRole("button", { name: "Copy command" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+    expect(screen.getByText("Fill in the server address and the collector release to see the command.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Collector release"), { target: { value: "v2.0.0" } });
     const c = screen.getByLabelText("Install command").textContent!;
     expect(c.startsWith("curl ")).toBe(true);
@@ -2618,9 +3120,9 @@ group("live views", () => {
     const { result } = renderHook(() => useLoad(fetcher, "k"));
     await act(async () => pending[0]!("first"));
     act(() => result.current[2]());
-    expect(fetcher).toHaveBeenLastCalledWith(true);
+    expect(fetcher).toHaveBeenLastCalledWith(expect.objectContaining({ background: true }));
     act(() => result.current[1]());
-    expect(fetcher).toHaveBeenLastCalledWith(false);
+    expect(fetcher).toHaveBeenLastCalledWith(expect.objectContaining({ background: false }));
     await act(async () => pending[2]!("retried"));
     await act(async () => pending[1]!("late refresh"));
     expect(result.current[0]).toEqual({ state: "ok", value: "retried" });
@@ -2644,14 +3146,17 @@ group("live views", () => {
     expect(within(table).getByText("Running")).toBeTruthy();
     expect(within(table).getByText("2 minutes ago")).toBeTruthy();
     expect(within(table).getByText("Partial")).toBeTruthy();
-    expect(within(table).getByText("Some files could not be read.").className).toBe("muted");
+    expect(within(table).getByText("Some files could not be read.").closest("tr")!.textContent).toContain("Partial");
     expect(within(table).getByRole("progressbar", { name: "Read 5 of 8" })).toBeTruthy();
     expect(within(table).getByRole("progressbar", { name: "2 batches and 140 items received so far" })).toBeTruthy();
     // A scan with nothing to read is done, not empty.
     const none = within(table).getByRole("progressbar", { name: "Read 0 of 0" }) as HTMLProgressElement;
     expect([none.value, none.max]).toEqual([1, 1]);
-    expect(within(table).getByRole("link", { name: "db-01" }).getAttribute("href")).toBe("#/scan?assetId=22222222-2222-4222-8222-222222222222");
-    expect(within(table).getByRole("link", { name: "Details of the scan of web-01" }).getAttribute("href")).toBe(`#/scan/${scanA}`);
+    fireEvent.click(within(table).getByRole("button", { name: "More for Scan of db-01" }));
+    expect(screen.getByRole("link", { name: "Only scans of db-01" }).getAttribute("href")).toBe(
+      "#/scan?assetId=22222222-2222-4222-8222-222222222222",
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     const first = reads("/v1/scans");
     expect(first).toHaveLength(1);
     expect(background(first[0]!)).toBe(false);
@@ -2672,6 +3177,10 @@ group("live views", () => {
     await tick(refreshMs);
     expect(within(screen.getByRole("table")).getByText("Updating findings")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // Opening a row shows that scan; its host is the row's name.
+    fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "web-01" }));
+    expect(window.location.hash).toBe(`#/scan/${scanA}`);
+    window.location.hash = "#/scan";
     // One that finds the session over says so.
     replies["/v1/scans"] = json(401, { code: "unauthenticated", requestId: "req-10" });
     await tick(refreshMs);
@@ -2687,16 +3196,19 @@ group("live views", () => {
     const q = () => new URLSearchParams(reads("/v1/scans?").at(-1)!.url.split("?")[1]);
     expect(q().get("assetId")).toBe(host);
     expect(q().has("state")).toBe(false);
-    expect(screen.getByText("web-01", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove filter Host: web-01" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "View host findings" }).getAttribute("href")).toBe(`#/findings?assetId=${host}`);
-    expect(screen.getByRole("link", { name: "Show all hosts" }).getAttribute("href")).toBe("#/scan");
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "expired" } });
     expect(window.location.hash).toBe(`#/scan?assetId=${host}&state=expired`);
     // The browser announces the new address on its own schedule.
     await vi.waitFor(() => expect(q().get("state")).toBe("expired"));
     await tick(0);
     expect(screen.queryByRole("link", { name: "View host findings" })).toBeNull();
-    expect(screen.getByText("No scans match. Show all scans to see the rest.")).toBeTruthy();
+    expect(screen.getByText("No scans match")).toBeTruthy();
+    expect(screen.getByText("Show all scans to see the rest.")).toBeTruthy();
+    // Taking the host off shows every host's scans, still in that state.
+    fireEvent.click(screen.getByRole("button", { name: /^Remove filter Host:/ }));
+    expect(window.location.hash).toBe("#/scan?state=expired");
   });
 
   it("shows one scan, refreshing only while it can still change", async () => {
@@ -2850,10 +3362,7 @@ group("live views", () => {
     await tick(0);
     expectLabelledByColumn(screen.getByRole("table"));
     const [first, second] = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-    expect(within(first!).getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
-    expect(within(first!).getByText("in 2 hours")).toBeTruthy();
-    expect(within(first!).getByText("in 2 hours").parentElement!.textContent).toBe(" · assignment ends in 2 hours");
-    expect(within(first!).getByText("and more not shown")).toBeTruthy();
+    expect(within(first!).getByRole("rowheader").textContent).toBe("Collector on Web server 1, db-01 and more");
     expect(within(first!).getByText("Suspended")).toBeTruthy();
     expect(within(first!).getByText("Public keys, future-detector")).toBeTruthy();
     expect(
@@ -2861,14 +3370,22 @@ group("live views", () => {
         .getByRole("link", { name: /Latest scan/ })
         .getAttribute("href"),
     ).toBe(`#/scan/${scanA}`);
-    expect(within(second!).getByText("no host")).toBeTruthy();
+    expect(within(second!).getByText("Collector with no host")).toBeTruthy();
     expect(within(second!).getByText("none")).toBeTruthy();
-    const copy = within(first!).getByRole("button", { name: `Copy the ID ${id}` });
+    // The drawer names every host it scans, and keeps the ID in the technical details.
+    fireEvent.click(within(first!).getByRole("button", { name: /^Collector on/ }));
+    const drawer = within(screen.getByRole("dialog"));
+    expect(drawer.getByRole("link", { name: "Web server 1" }).getAttribute("href")).toBe(`#/scan?assetId=${host}`);
+    expect(drawer.getByText("in 2 hours")).toBeTruthy();
+    expect(drawer.getByText("in 2 hours").parentElement!.textContent!.trim()).toBe("until in 2 hours");
+    expect(drawer.getByText("and more not shown")).toBeTruthy();
+    expect(drawer.getByTitle(id).closest("details")).toBeTruthy();
+    const copy = drawer.getByRole("button", { name: "Copy the collector ID" });
     await act(async () => fireEvent.click(copy));
     expect(clipboard).toEqual([id]);
     expect(copy.textContent).toBe("Copied");
     // Once copied, a screen reader hears that, not the instruction again.
-    expect(within(first!).getByRole("button", { name: "Copied" })).toBe(copy);
+    expect(drawer.getByRole("button", { name: "Copied" })).toBe(copy);
     expect(capabilityLabel("x509-certificate:1")).toBe("Certificates");
   });
 
@@ -3051,12 +3568,13 @@ group("feedback", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    const open = await screen.findByRole("button", { name: /Change status of/ });
+    const open = await screen.findByRole("button", { name: /^More for/ });
     open.focus();
     fireEvent.click(open);
+    fireEvent.click(screen.getByRole("button", { name: "Change status" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(document.activeElement?.textContent).toMatch(/^Change status of cccccccc/);
+    expect(document.activeElement?.textContent).toBe("Change status: Collector with no host");
     expect(document.body.className).toMatch(/locked/);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -3241,14 +3759,14 @@ group("collector health", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    const details = await screen.findByRole("button", { name: /Details of collector/ });
+    const details = await screen.findByRole("button", { name: "Collector on web-1" });
     expect(screen.getByRole("table").querySelector("[data-state]")?.textContent).toBe("Behind");
     expectLabelledByColumn(screen.getByRole("table"));
     details.focus();
     fireEvent.click(details);
     const dialog = screen.getByRole("dialog");
     // Focus lands on the heading, so a screen reader starts there.
-    expect(document.activeElement?.textContent).toMatch(/^Collector dddddddd/);
+    expect(document.activeElement?.textContent).toBe("Collector on web-1");
     expect(within(dialog).getByText("3 scans are waiting to send, the oldest from 2 days ago.")).toBeTruthy();
     expect(within(dialog).getByText("It resends them on every run.")).toBeTruthy();
     expect(within(dialog).getByText("the server could not be reached")).toBeTruthy();
@@ -3275,11 +3793,11 @@ group("collector health", () => {
         <App />
       </ToastProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: `Details of collector ${id}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Collector on web-1" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Refused")).toBeTruthy();
     expect(within(dialog).getByText("This collector is suspended, so the server refuses its scans.")).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: `Reactivate collector ${id}` }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate: Collector on web-1" }));
     // Asking changes nothing yet; focus rests on Cancel.
     expect(requests.some((r) => r.init?.method === "PUT")).toBe(false);
     expect(document.activeElement?.textContent).toBe("Cancel");
@@ -3299,6 +3817,7 @@ group("collector health", () => {
         collector({ state: "refused", lastError: "rejected" }),
         collector({
           id: "dddddddd-0000-4000-8000-000000000002",
+          assets: [{ assetId: "11111111-1111-4111-8111-111111111111", name: "web-2", expiresAt: null }],
           state: "dropping",
           scansDropped: { dropped: 2, expired: 2, damaged: 0, refused: 0 },
         }),
@@ -3307,10 +3826,10 @@ group("collector health", () => {
     });
     window.location.hash = "#/collectors";
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000001" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Collector on web-1" }));
     expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Add a host" }).getAttribute("href")).toBe("#/fleet/add");
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Details of collector dddddddd-0000-4000-8000-000000000002" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collector on web-2" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("2 scans from this host were dropped, so its findings may be out of date.")).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: "Open the host's scans" }).getAttribute("href")).toBe(
@@ -3325,7 +3844,7 @@ group("collector health", () => {
       json(200, { items: url.includes("state=behind") ? [collector({ state: "behind", scansWaiting: 1 })] : [], nextCursor: null });
     window.location.hash = "#/collectors?state=attention";
     render(<App />);
-    expect(await screen.findByText("No collectors that need attention.")).toBeTruthy();
+    expect(await screen.findByText("No collectors that need attention")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Show all collectors" }).getAttribute("href")).toBe("#/collectors");
     expect(requests.some((r) => r.url.startsWith("/v1/collectors?") && r.url.includes("state=attention"))).toBe(true);
     const select = screen.getByLabelText("Show") as HTMLSelectElement;
@@ -3374,10 +3893,44 @@ group("collector health", () => {
     );
   });
 
+  it("shows an operator the collectors by state on Home, and says when a count could not be read", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/coverage"] = json(200, coverage);
+    replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/assets"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors"] = json(200, { items: [], nextCursor: null });
+    replies["/v1/collectors/summary"] = json(200, { byState: { healthy: 3, late: 1 }, attention: 1, total: 4 });
+    render(<App />);
+    const card = await screen.findByRole("region", { name: "Collector health" });
+    const links = within(card).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/collectors", "#/collectors?state=late", "#/collectors?state=healthy"]);
+    expect(screen.getByText("The counts could not be read just now. Reload the page to try again.")).toBeTruthy();
+    cleanup();
+    replies["/v1/collectors/summary"] = json(200, { byState: {}, attention: 0, total: 0 });
+    render(<App />);
+    expect(within(await screen.findByRole("region", { name: "Collector health" })).getByText("No collector is enrolled yet.")).toBeTruthy();
+  });
+
+  it("says in words when a scope is scanned", () => {
+    const every = (scanHours?: number, freshnessHours = 0, dailyUTC?: string) =>
+      scheduleText({ freshnessHours, ...(scanHours ? { scanHours } : {}), ...(dailyUTC ? { dailyUTC } : {}) });
+    expect([every(24, 30, "04:30"), every(1), every(6), every(168), every(0, 24), every(0, 2), every(0, 0)]).toEqual([
+      "Every day at 04:30 UTC",
+      "Every hour",
+      "Every 6 hours",
+      "Every week",
+      "12 hours after its last complete scan",
+      "1 hour after its last complete scan",
+      "Each time the collector checks in",
+    ]);
+    expect(freshnessText(0)).toBe("Results never count as out of date.");
+  });
+
   it("counts current findings by headline rating on Home", async () => {
     replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
     replies["/v1/coverage"] = json(200, coverage);
     replies["/v1/findings"] = json(200, { items: [], nextCursor: null });
+    const counts = { byPriority: [{ key: "high", count: 1 }], hosts: { affected: 1, total: 4 }, rulesVersion: "2026.12" };
     const byHeadline = (pending: number) => [
       { key: "broken", count: 1 },
       { key: "disallowed", count: 4 },
@@ -3386,7 +3939,7 @@ group("collector health", () => {
       { key: "unknown", count: 2 },
       { key: "pending", count: pending },
     ];
-    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(0) });
+    replies["/v1/findings/summary"] = json(200, { ...counts, byHeadline: byHeadline(0) });
     render(<App />);
     let card = await screen.findByRole("region", { name: "Findings by rating" });
     expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
@@ -3396,10 +3949,17 @@ group("collector health", () => {
       "1,200 Acceptable",
       "2 Can't tell",
     ]);
-    expect(within(card).getByRole("link", { name: "Open findings" }).getAttribute("href")).toBe("#/findings");
+    // Each count opens the findings it counts.
+    expect(
+      within(card)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["broken", "disallowed", "deprecated", "acceptable", "unknown"].map((r) => `#/findings?rating=${r}`));
+    expect(screen.getByText("1 of 4 hosts have a current finding that a source rates broken, disallowed or deprecated.")).toBeTruthy();
+    expect(screen.getByText("2026.12")).toBeTruthy();
     cleanup();
     // Pending shows only while the worker catches up.
-    replies["/v1/findings/summary"] = json(200, { byHeadline: byHeadline(3) });
+    replies["/v1/findings/summary"] = json(200, { ...counts, byHeadline: byHeadline(3) });
     render(<App />);
     card = await screen.findByRole("region", { name: "Findings by rating" });
     expect(card.querySelectorAll("li")[5]?.textContent).toBe("3 Not ranked yet");

@@ -939,6 +939,12 @@ paths:
         schema:
           type: string
           enum: [high, medium, low, unknown, pending]
+      - name: rating
+        in: query
+        description: The finding's headline rating, the strictest any source gives it; pending is a finding not rated yet.
+        schema:
+          type: string
+          enum: [broken, disallowed, deprecated, acceptable, unknown, pending]
       - name: q
         in: query
         description: Plain text, without wildcards, found in the host name, algorithm, curve, library, detector, identity or artifact kind, without regard to case.
@@ -1959,7 +1965,7 @@ components:
       type: object
       additionalProperties: false
       description: A registered asset with its active scope revisions and the collectors whose assignment is in force. Each list holds at most 100 entries; the matching flag says whether more were left out.
-      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated, context]
+      required: [id, kind, namespace, externalIdentity, displayHandle, status, createdAt, retiredAt, scopes, scopesTruncated, collectors, collectorsTruncated, context, findingsByPriority]
       properties:
         id:
           type: string
@@ -2004,6 +2010,12 @@ components:
             $ref: '#/components/schemas/AssetAssignment'
         collectorsTruncated:
           type: boolean
+        findingsByPriority:
+          description: All of the asset's current findings by priority, always in the order high, medium, low, unknown, pending.
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: {$ref: '#/components/schemas/SummaryCount'}
         context: {$ref: '#/components/schemas/HostContext'}
     AssetScope:
       type: object
@@ -2486,7 +2498,7 @@ components:
       type: object
       additionalProperties: false
       description: Current findings are new, changed or present. Stale findings are counted apart. The algorithm and host lists hold the eight largest buckets.
-      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, byHeadline, asOf]
+      required: [total, new, changed, stale, weakKeys, legacyAlgorithms, byAlgorithm, byAsset, byPriority, byHeadline, hosts, rulesVersion, asOf]
       properties:
         total: {type: integer, minimum: 0}
         new: {type: integer, minimum: 0}
@@ -2514,6 +2526,18 @@ components:
           minItems: 6
           maxItems: 6
           items: {$ref: '#/components/schemas/SummaryCount'}
+        hosts:
+          description: How many hosts have at least one current finding whose headline rating is deprecated, disallowed or broken, out of all registered hosts. Repositories and retired hosts are in neither number.
+          type: object
+          additionalProperties: false
+          required: [affected, total]
+          properties:
+            affected: {type: integer, minimum: 0}
+            total: {type: integer, minimum: 0}
+        rulesVersion:
+          description: The release of the rules this server rates with, such as 2026.12.0; empty when none are loaded.
+          type: string
+          maxLength: 32
         asOf: *id003
     FindingPage:
       type: object

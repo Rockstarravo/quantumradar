@@ -50,40 +50,6 @@
       // A page's words come from labels.ts.
       "files": ["src/views/**"],
       "rules": { "react/jsx-no-literals": "error" }
-    },
-    // BASELINE: files from before the design system, one by one. It may only
-    // shrink: tools/ui-lint fails when a file no longer needs its entry.
-    {
-      "files": [
-        "src/Field.tsx",
-        "src/views/AddHost.tsx",
-        "src/views/CollectorsView.tsx",
-        "src/views/CoverageView.tsx",
-        "src/views/Enrollment.tsx",
-        "src/views/FindingsView.tsx",
-        "src/views/FleetView.tsx",
-        "src/views/HealthView.tsx",
-        "src/views/HomeView.tsx",
-        "src/views/ScanView.tsx",
-        "src/views/Schedule.tsx"
-      ],
-      "rules": { "react/forbid-elements": "off" }
-    },
-    {
-      "files": [
-        "src/views/AddHost.tsx",
-        "src/views/CollectorsView.tsx",
-        "src/views/CoverageView.tsx",
-        "src/views/Enrollment.tsx",
-        "src/views/FindingsView.tsx",
-        "src/views/FleetView.tsx",
-        "src/views/HealthView.tsx",
-        "src/views/HomeView.tsx",
-        "src/views/Ratings.tsx",
-        "src/views/ScanView.tsx",
-        "src/views/Schedule.tsx"
-      ],
-      "rules": { "react/jsx-no-literals": "off" }
     }
   ]
 }

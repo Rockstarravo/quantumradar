@@ -66,3 +66,19 @@ it("closes without an error when what opened it is gone", () => {
   drawer.unmount();
   expect(document.activeElement).toBe(document.body);
 });
+
+it("ends at a closed disclosure, not at what is hidden in it", () => {
+  render(
+    <Drawer title="web-1" onClose={() => {}}>
+      <details>
+        <summary>More</summary>
+        <button type="button">Hidden</button>
+      </details>
+    </Drawer>,
+  );
+  fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(screen.getByText("More"));
+  screen.getByText("More").closest("details")!.open = true;
+  fireEvent.keyDown(document, { key: "Tab" });
+  expect(document.activeElement).toBe(screen.getByText("More"));
+});

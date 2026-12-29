@@ -1,6 +1,7 @@
+import { createRef } from "react";
 import { afterEach, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { Column, Grid, Inline, Page, PageHeader, Section, Split, Stack, Toolbar } from "./layout";
+import { Centered, Column, Grid, Inline, Page, PageHeader, Section, Split, Stack, Tiles, Toolbar } from "./layout";
 
 afterEach(cleanup);
 
@@ -36,4 +37,28 @@ it("takes its gaps and spans from closed sets of classes", () => {
   for (const part of ["stack", "gap6", "gap2", "wrap", "end", "between", "grid", "gap4", "span4", "split"])
     expect(names).toMatch(new RegExp(`_${part}_`));
   expect(container.querySelector("[style]")).toBeNull();
+});
+
+it("nests sections by heading level, and lets a flow move focus to one", () => {
+  const heading = createRef<HTMLHeadingElement>();
+  render(
+    <Section title="Outer" level={3}>
+      <Section title="Inner" level={4} headingRef={heading}>
+        text
+      </Section>
+    </Section>,
+  );
+  expect(screen.getByRole("heading", { level: 3, name: "Outer" }).hasAttribute("tabindex")).toBe(false);
+  heading.current?.focus();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 4, name: "Inner" }));
+});
+
+it("centres a lone panel and names a row of tiles", () => {
+  const { container } = render(
+    <Centered>
+      <Tiles label="Counts">tiles</Tiles>
+    </Centered>,
+  );
+  expect(container.firstElementChild?.className).toMatch(/_centered_/);
+  expect(screen.getByLabelText("Counts").textContent).toBe("tiles");
 });

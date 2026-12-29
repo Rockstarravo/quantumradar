@@ -6,6 +6,14 @@
 
 import type { Assessment, HostContext, Recommendation } from "./api";
 
+// algorithmLabel is an algorithm's one display name. Tools write a protocol
+// version in many ways (TLSv1, TLSV1, TLSv1.0); the console writes TLS 1.0.
+// Every other name is shown as it was found.
+export function algorithmLabel(name: string): string {
+  const m = /^(TLS|SSL|DTLS)\s?v?(\d)(?:\.(\d))?$/i.exec(name);
+  return m ? `${String(m[1]).toUpperCase()} ${m[2]}.${m[3] ?? "0"}` : name;
+}
+
 export const priorityOrder = ["high", "medium", "low", "unknown"] as const;
 
 // pending is a filter and summary key: findings not ranked yet.
@@ -31,6 +39,13 @@ const versionOnlyHelp = "Low: the version alone shows no quantum risk, but it is
 export function priorityHelpFor(a: Assessment): string {
   if (a.reasonCodes.includes("version_recorded_needs_verification")) return versionOnlyHelp;
   return priorityHelp[a.priority] ?? a.priority;
+}
+
+// quantumSafe says whether a finding needs no fix: it is Low because it is
+// not quantum-vulnerable. A protocol version alone is Low too, but that is
+// no sign of safety; nor is a finding that is unknown or not ranked yet.
+export function quantumSafe(a: Assessment | null): boolean {
+  return a?.priority === "low" && a.reasonCodes.includes("not_quantum_vulnerable");
 }
 
 // The ranking policy's own reasons, one per assessment, listed first.
@@ -80,7 +95,7 @@ export const priorityHelp: Record<string, string> = {
 const exposures: Record<string, string> = {
   vulnerable: "Vulnerable to a quantum computer",
   resistant: "Resistant under current NIST standards",
-  not_applicable: "Quantum exposure does not apply to this observation",
+  not_applicable: "Quantum risk does not apply to this evidence on its own",
   unknown: "Not known",
 };
 
@@ -112,8 +127,8 @@ const purposes: Record<string, string> = {
   encryption: "encryption",
   hashing: "hashing",
   protocol: "a protocol",
-  other: "another use",
-  unknown: "an unknown use",
+  other: "a use that is not known",
+  unknown: "a use that is not known",
 };
 
 export function purposeLabel(p: string): string {
@@ -129,7 +144,7 @@ const reasons: Record<string, string> = {
   quantum_vulnerable_signature: "A quantum computer could forge its signatures.",
   quantum_vulnerable_short_lived_secret: "A quantum computer could break its key exchange; the data must stay secret under 5 years.",
   quantum_vulnerable_other_use: "Vulnerable to a quantum computer, for a use that is not known.",
-  not_quantum_vulnerable: "This observation alone does not establish quantum risk for the service.",
+  not_quantum_vulnerable: "This evidence alone does not establish quantum risk for the service.",
   not_enough_to_rank: "Not enough is known to rank it.",
   version_recorded_needs_verification: "Version recorded. Key exchange and authentication still need verification.",
   key_size_conflict: "The key size given differs from the size the algorithm's name states, so it is not rated.",
@@ -232,8 +247,9 @@ export function relevantRecommendations(a: Assessment): Recommendation[] {
 const kemNote = "ML-KEM sets up a shared key; it does not encrypt data itself, so encrypt the data with a symmetric cipher such as AES-256.";
 
 export function recommendationText(r: Recommendation): string {
-  const algs = r.algorithms.join(" or ") + (r.keyBits ? ` with keys of ${r.keyBits} bits or more` : "");
-  const use = r.purpose ? ` for ${purposeLabel(r.purpose)}` : "";
+  const algs = r.algorithms.map(algorithmLabel).join(" or ") + (r.keyBits ? ` with keys of ${r.keyBits} bits or more` : "");
+  const known = r.purpose && r.purpose !== "other" && r.purpose !== "unknown";
+  const use = known ? ` for ${purposeLabel(String(r.purpose))}` : "";
   switch (r.code) {
     case "replace_with":
       if (r.algorithms.includes("ML-KEM") && (r.purpose === "encryption" || r.purpose === "key_transport")) {
@@ -266,14 +282,65 @@ export function reachLabel(v: string): string {
   return reaches[v] ?? v;
 }
 
-// contextSummary says in one line what an operator has said about a host.
+// What ranking uses for a host nobody has described (internal/assessment's
+// default context).
+const assumedReach = "faces the internet";
+const assumedYears = "data secret 2 years";
+
+// contextSummary says in one line what an operator has said about a host,
+// and marks as assumed what ranking fills in for the rest.
 export function contextSummary(c: HostContext): string {
-  if (c.revision === 0) return "Not described";
-  const parts = [
+  const said = [
     c.exposure !== "unknown" ? reachLabel(c.exposure) : null,
     c.criticality !== "unknown" ? `criticality ${scaleLabel(c.criticality).toLowerCase()}` : null,
     c.sensitivity !== "unknown" ? `sensitivity ${scaleLabel(c.sensitivity).toLowerCase()}` : null,
-    c.confidentialityYears !== null ? `secret ${c.confidentialityYears} ${c.confidentialityYears === 1 ? "year" : "years"}` : null,
+    c.confidentialityYears !== null ? `secret ${yearsText(c.confidentialityYears)}` : null,
   ].filter((p) => p !== null);
-  return parts.length ? parts.join(" · ") : "Described as not known";
+  const assumed = [c.exposure === "unknown" ? assumedReach : null, c.confidentialityYears === null ? assumedYears : null].filter((p) => p !== null);
+  if (assumed.length > 0) said.push(`Assumed: ${assumed.join(", ")}`);
+  const line = said.join(" · ");
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
+}
+
+function yearsText(years: number): string {
+  return `${years} ${years === 1 ? "year" : "years"}`;
+}
+
+// exposureFacts says what the ranking took a host to be. An assessment holds
+// the host's details with the defaults filled in and names a default only
+// where the priority rests on it, so a value that equals the default and is
+// not named could be either: it says so.
+export function exposureFacts(a: Assessment): { reach: string; secrecy: string } {
+  const say = (value: string, fact: string, isDefault: boolean) => {
+    if (a.contextRevision === 0 || a.assumedFacts.includes(fact)) return `Assumed: ${value}`;
+    return isDefault ? `${value} (set by an operator, or assumed if nobody has)` : value;
+  };
+  const { exposure, confidentialityYears: years } = a.context;
+  return {
+    reach: say(reachLabel(exposure), "exposure", exposure === "internet"),
+    secrecy: say(years === null ? "Not known" : yearsText(years), "confidentialityYears", years === 2),
+  };
+}
+
+// riskText opens a finding: what is wrong with it, in plain words.
+export function riskText(a: Assessment, authority: string): string[] {
+  const code = a.reasonCodes.find((r) => policyReasons.has(r));
+  const verb = weakVerbs[a.classical];
+  if (code === "weak_today" && verb) {
+    const now = `${authority || "A source"} already ${verb}, with or without a quantum computer.`;
+    return a.exposure === "vulnerable" ? [now, "A quantum computer could break it too."] : [now];
+  }
+  if (a.exposure === "resistant") return [`${priorityHelp.low} This is as of rules ${a.rulesetVersion}.`];
+  return [code ? reasonText(code) : (priorityHelp[a.priority] ?? a.priority)];
+}
+
+// adviceTexts is what to do about a finding, once each. Where the rules hold
+// no advice, it says so rather than leave the reader guessing.
+export function adviceTexts(a: Assessment): string[] {
+  const advice = [...new Set(relevantRecommendations(a).map(recommendationText))];
+  if (advice.length > 0) return advice;
+  if (a.missingFacts.length > 0) return [`Find out ${[...new Set(a.missingFacts.map(factLabel))].join(", ")}. Then it can be judged.`];
+  if (a.exposure === "vulnerable" || a.classical in weakVerbs)
+    return ["The rules name no replacement for it. Check the algorithm and what it is used for."];
+  return ["The rules ask for no change."];
 }

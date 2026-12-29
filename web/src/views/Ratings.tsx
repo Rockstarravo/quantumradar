@@ -1,7 +1,7 @@
 import { authorities, type Assessment, type Authority, type Finding, type QuoteText, type Rating } from "../api";
-import { ratingLabel } from "../labels";
+import { ratingLabel, ratingText } from "../labels";
 import { factLabel, longDate } from "../priority";
-import { RatingBadge } from "../ui";
+import { Inline, List, Quote, RatingBadge, Stack, Text } from "../ui";
 
 // The rules quote four publishers; the console names them as people know them.
 const authorityNames: Record<Authority, string> = { NIST: "NIST", IETF: "IETF", BSI: "BSI", NCSC: "UK NCSC" };
@@ -24,49 +24,35 @@ export function RatingCell({ assessment: a }: { assessment: Assessment }) {
   }
   if (ratings.length === 0) {
     return (
-      <RatingBadge rating="none" help="No source used by the rules rates it.">
-        Not rated
+      <RatingBadge rating="none" help={ratingText.notRatedHelp}>
+        {ratingText.notRated}
       </RatingBadge>
     );
   }
   const missing = needs(ratings.flatMap((r) => r.missingFacts ?? []));
-  return (
-    <RatingBadge
-      rating="unknown"
-      help={missing ? `A source covers it but needs ${missing}.` : "A source covers it but cannot rate it from what is known."}
-    />
-  );
+  return <RatingBadge rating="unknown" help={missing ? ratingText.needsFact(missing) : ratingText.cannotRate} />;
 }
 
 function badgeText(name: string, r: Rating | undefined, headline: boolean): string {
-  if (!r) return `${name}: Not covered`;
-  if (r.classical === "unknown") {
-    const missing = needs(r.missingFacts);
-    return missing ? `${name}: Can't tell: needs ${missing}` : `${name}: Can't tell`;
-  }
-  return `${name}: ${ratingLabel(r.classical)}${headline ? " · sets the headline" : ""}`;
+  if (!r) return ratingText.notCovered(name);
+  if (r.classical === "unknown") return ratingText.cannotTell(name, needs(r.missingFacts));
+  return ratingText.says(name, ratingLabel(r.classical), headline);
 }
 
-// Quote shows a source's own words and where they come from.
-function Quote({ q }: { q: QuoteText }) {
+// SourceQuote shows a source's own words and where they come from.
+function SourceQuote({ q }: { q: QuoteText }) {
   return (
-    <div className="quote">
-      <blockquote>{q.quote}</blockquote>
-      <p className="muted">
-        {`${q.title} (${q.category}${q.status === "final" ? "" : `, ${q.status}`}), ${q.section}`}
-        {/* The loader keeps each URL on its authority's own hosts; the link is
-            still drawn only for https, so no other scheme can reach a reader. */}
-        {q.url.startsWith("https://") && (
-          <>
-            {" "}
-            <a href={q.url} target="_blank" rel="noopener noreferrer">
-              Read the source
-            </a>
-          </>
-        )}
-      </p>
-      {q.note && <p className="muted">{q.note}</p>}
-    </div>
+    <Quote words={q.quote}>
+      <Text tone="muted">{`${q.title} (${q.category}${q.status === "final" ? "" : `, ${q.status}`}), ${q.section}`}</Text>
+      {/* The loader keeps each URL on its authority's own hosts; the link is
+          still drawn only for https, so no other scheme can reach a reader. */}
+      {q.url.startsWith("https://") && (
+        <a href={q.url} target="_blank" rel="noopener noreferrer">
+          {ratingText.readSource}
+        </a>
+      )}
+      {q.note && <Text tone="muted">{q.note}</Text>}
+    </Quote>
   );
 }
 
@@ -80,24 +66,24 @@ function Why({ rating: r, quotes }: { rating: Rating; quotes: Record<string, Quo
   const until = r.until ? quotes[r.until.quote] : undefined;
   return (
     <>
-      {basis && <Quote q={basis} />}
+      {basis && <SourceQuote q={basis} />}
       {support.length > 0 && (
         <>
-          <p>Supported by</p>
+          <Text>{ratingText.supportedBy}</Text>
           {support.map(({ id, q }) => (
-            <Quote key={id} q={q} />
+            <SourceQuote key={id} q={q} />
           ))}
         </>
       )}
       {r.until && (
         <>
-          <p>{`Date set by the source: ${longDate(r.until.date)}`}</p>
-          {until && <Quote q={until} />}
-          <p className="muted">Shown for planning. It does not change the rating.</p>
+          <Text>{ratingText.until(longDate(r.until.date))}</Text>
+          {until && <SourceQuote q={until} />}
+          <Text tone="muted">{ratingText.untilHelp}</Text>
         </>
       )}
-      {r.note && <p>{r.note}</p>}
-      {ids.some((id) => !quotes[id]) && <p className="muted">The quoted text returns once this finding is ranked again.</p>}
+      {r.note && <Text>{r.note}</Text>}
+      {ids.some((id) => !quotes[id]) && <Text tone="muted">{ratingText.quoteLater}</Text>}
     </>
   );
 }
@@ -109,23 +95,29 @@ export function RatingDetails({ finding: f, assessment: a }: { finding: Finding;
   const quotes = f.quotes ?? {};
   return (
     <>
-      <p>
-        Headline: <RatingCell assessment={a} />
-      </p>
-      {!a.headlineAuthority && ratings.length > 0 && <p>No source gives a known rating, so the headline is not known.</p>}
-      <ul className="source-badges" aria-label="Rating by source">
-        {authorities.map((auth) => {
+      <Inline>
+        <span>{ratingText.headline}</span>
+        <RatingCell assessment={a} />
+      </Inline>
+      {!a.headlineAuthority && ratings.length > 0 && <Text>{ratingText.noHeadline}</Text>}
+      <List
+        label={ratingText.bySource}
+        items={authorities.map((auth) => {
           const r = ratings.find((x) => x.authority === auth);
-          const headline = r !== undefined && a.headlineAuthority === auth;
           const name = authorityName(auth);
-          return (
-            <li key={auth}>
-              <RatingBadge rating={r ? r.classical : "none"}>{badgeText(name, r, headline)}</RatingBadge>
-              {r ? <Why rating={r} quotes={quotes} /> : <p className="muted">{`${name} does not rate it.`}</p>}
-            </li>
-          );
+          return {
+            key: auth,
+            body: (
+              <Stack gap="2">
+                <div>
+                  <RatingBadge rating={r ? r.classical : "none"}>{badgeText(name, r, a.headlineAuthority === auth)}</RatingBadge>
+                </div>
+                {r ? <Why rating={r} quotes={quotes} /> : <Text tone="muted">{ratingText.doesNotRate(name)}</Text>}
+              </Stack>
+            ),
+          };
         })}
-      </ul>
+      />
     </>
   );
 }

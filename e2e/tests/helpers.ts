@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { stateDir } from "../state";
 
 export const passwordFile = () => `${stateDir}/admin-password`;
@@ -53,6 +53,17 @@ export async function expectAccessible(page: Page, include?: string) {
   const { violations } = await axe.analyze();
   const summary = violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
   expect(summary).toEqual([]);
+}
+
+// opener is the button that names a table's row and opens it.
+export const opener = (row: Page | Locator) => row.getByRole("rowheader").getByRole("button");
+
+// technical opens a drawer's technical details, which are closed at first.
+export async function technical(drawer: Locator): Promise<Locator> {
+  const details = drawer.locator("details", { hasText: "Technical details" });
+  await expect(details).not.toHaveAttribute("open");
+  await details.locator("summary").click();
+  return details;
 }
 
 // api calls the console's API from the signed-in page, as the console

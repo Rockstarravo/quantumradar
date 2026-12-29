@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, describe, type EnrollmentStatus } from "../api";
-import { Field } from "../Field";
+import { enrollText as text } from "../labels";
 import { caFile, installCommand, releasePattern, remaining, serverPattern, usableCA, type InstallSettings } from "../install";
 import { OutcomeLine, useAction } from "../useAction";
 import { usePoll } from "../usePoll";
 import { SignInLink } from "../signin";
-import { CopyButton, Confirm } from "../ui";
+import { Banner, Button, CodeBlock, Confirm, Field, Inline, Muted, Stack, Text } from "../ui";
+import { FirstScan } from "./FirstScan";
 
 // How long the authorization stays on the page, and how often the page
 // asks whether the collector has enrolled.
@@ -21,18 +22,7 @@ type Shown = "secret" | "copied" | "cleared";
 // The authorization lives only in this component's state: it never goes
 // into the URL, storage, a log or the command. It leaves the page once it
 // is copied, after 60 seconds, or when the panel closes.
-export function Enrollment({
-  assetId,
-  selectors = "",
-  onEnrolled,
-  heading = true,
-}: {
-  assetId: string;
-  selectors?: string;
-  onEnrolled?: () => void;
-  // False where the page already says what this is.
-  heading?: boolean;
-}) {
+export function Enrollment({ assetId, selectors = "", onEnrolled }: { assetId: string; selectors?: string; onEnrolled?: () => void }) {
   const [settings, setSettings] = useState<InstallSettings>({ server: "", ca: "", release: "" });
   const [server, setServer] = useState("");
   const [release, setRelease] = useState("");
@@ -46,24 +36,26 @@ export function Enrollment({
   const waiting = status?.state === "waiting";
   // The enrollment being waited for; replies about any other are dropped.
   const awaited = useRef<string | null>(null);
+  // Aborted when this is left, so a refused read is not tried again.
+  const wanted = useRef<AbortSignal>(undefined);
 
   useEffect(() => {
-    let live = true;
+    const left = new AbortController();
+    const { signal } = left;
+    wanted.current = signal;
     api
-      .installSettings()
+      .installSettings({ signal })
       .then((s) => {
-        if (!live) return;
+        if (signal.aborted) return;
         setSettings(s);
         setServer((v) => v || s.server);
         setRelease((v) => v || s.release);
       })
       .catch(() => {
         // Without settings the user fills in the fields.
-        if (live) setServer((v) => v || window.location.hostname);
+        if (!signal.aborted) setServer((v) => v || window.location.hostname);
       });
-    return () => {
-      live = false;
-    };
+    return () => left.abort();
   }, []);
 
   useEffect(() => {
@@ -84,7 +76,7 @@ export function Enrollment({
   const check = () => {
     if (!status) return;
     const id = status.enrollmentId;
-    api.enrollment(assetId, id).then(
+    api.enrollment(assetId, id, wanted.current).then(
       (s) => {
         if (awaited.current !== id) return;
         setCheckError(null);
@@ -135,117 +127,88 @@ export function Enrollment({
   const command = installCommand(server, release, settings.ca, selectors);
   const left = status ? remaining(status.expiresAt, now) : "";
 
+  const again = !status || status.state === "expired" || status.state === "revoked";
+
   return (
-    <div className="enrollment">
-      {heading && <h3>Install and enroll</h3>}
+    <Stack>
       {status?.state !== "enrolled" && (
         <>
-          <form className="grid" onSubmit={(e) => e.preventDefault()} aria-label="Install settings">
-            <Field
-              label="Server address"
-              value={server}
-              onChange={setServer}
-              invalid={!serverPattern.test(server)}
-              hint="The host name or address the host uses to reach this server, without a port."
-            />
-            <Field
-              label="Collector release"
-              value={release}
-              onChange={setRelease}
-              invalid={!releasePattern.test(release)}
-              hint="The release to install, such as v1.2.3."
-            />
+          <form onSubmit={(e) => e.preventDefault()} aria-label={text.settings}>
+            <Stack>
+              <Field label={text.server} value={server} onChange={setServer} invalid={!serverPattern.test(server)} hint={text.serverHint} />
+              <Field label={text.release} value={release} onChange={setRelease} invalid={!releasePattern.test(release)} hint={text.releaseHint} />
+            </Stack>
           </form>
-          <div className="code-head">
-            <span>Run on the host</span>
-            <CopyButton text={command} label="Copy command" disabled={!command} />
-          </div>
-          {/* The command is focusable, so a keyboard can scroll a line wider than the screen. */}
           {command ? (
-            <pre className="code" role="region" aria-label="Install command" tabIndex={0}>
-              {command}
-            </pre>
+            <CodeBlock title={text.run} label={text.command} text={command} copyLabel={text.copyCommand} />
           ) : (
-            <p className="muted">Fill in the server address and the collector release to see the command.</p>
+            <Text tone="muted">{text.fillIn}</Text>
           )}
-          <p className="muted">
-            {usableCA(settings.ca)
-              ? `The command saves the server's CA certificate as ${caFile}, downloads the installer, checks it against the release's checksums and runs it.`
-              : "First copy the server's CA certificate to the host as ca.pem (public/ca.pem in a quickstart). The command downloads the installer, checks it against the release's checksums and runs it."}{" "}
-            The installer asks for the authorization without showing it.
-          </p>
+          <Text tone="muted">
+            {usableCA(settings.ca) ? text.withCA(caFile) : text.withoutCA} {text.asks}
+          </Text>
         </>
       )}
 
-      {!status || status.state === "expired" || status.state === "revoked" ? (
+      {again && (
         <>
-          {status?.state === "expired" && <p role="alert">This enrollment expired before a collector used it. Issue a new one.</p>}
-          {status?.state === "revoked" && <p role="status">The enrollment is revoked.</p>}
-          <button type="button" className="primary" disabled={outcome.busy} onClick={issue}>
-            {status ? "Issue a new enrollment" : "Issue an enrollment"}
-          </button>
+          {status?.state === "expired" && <Banner tone="error">{text.expired}</Banner>}
+          {status?.state === "revoked" && <Banner>{text.revoked}</Banner>}
+          <div>
+            <Button variant="primary" disabled={outcome.busy} onClick={issue}>
+              {status ? text.issueNew : text.issue}
+            </Button>
+          </div>
         </>
-      ) : status.state === "waiting" ? (
-        <div role="region" aria-label="Enrollment">
-          {secret !== null ? (
-            <>
-              <p>When the installer asks, paste this authorization. It works once, and leaves this page when you copy it or after 60 seconds.</p>
-              <div className="code-head">
-                <code className="secret">{secret}</code>
-                <button type="button" onClick={copySecret}>
-                  Copy authorization
-                </button>
-              </div>
-            </>
-          ) : (
-            <p className="muted">
-              {shown === "copied"
-                ? "The authorization is copied and cleared from this page. Paste it when the installer asks."
-                : "The authorization was cleared from this page after 60 seconds. If you did not keep it, revoke this enrollment and issue a new one."}
-            </p>
-          )}
-          <p className="waiting">
-            <span className="spinner" aria-hidden="true" />
-            <span role="status">Waiting for the collector to enroll…</span>{" "}
-            <span className="muted">{left ? `Expires in ${left}.` : "Expiring now."}</span>
-          </p>
-          {checkError !== null && (
-            <p className="muted">
-              Could not check just now: {describe(checkError)}
-              {checkError instanceof ApiError && checkError.status === 401 && (
-                <>
-                  {" "}
-                  <SignInLink />
-                </>
-              )}
-            </p>
-          )}
-          <Confirm
-            label="Revoke it"
-            question="Revoke this enrollment? The install command stops working, and you will need a new enrollment to add this host."
-            action="Revoke enrollment"
-            disabled={outcome.busy}
-            onConfirm={() => void revoke(status.enrollmentId)}
-          />
-        </div>
-      ) : (
-        <div className="done-note" role="status">
-          <p>
-            <strong>Collector {status.collectorId?.slice(0, 8)} enrolled</strong> and is assigned to this host. It scans when its timer next runs.
-          </p>
-          <p>Check the first scan before treating this host as covered. Review any partial or failed scan before checking priorities.</p>
-          <a className="button" href={`#/scan?assetId=${assetId}`}>
-            Check this host’s scans
-          </a>
-          <a className="button" href={`#/findings?assetId=${assetId}`}>
-            Review this host’s findings
-          </a>
-          <a className="button" href="#/collectors">
-            See collectors
-          </a>
+      )}
+      {status?.state === "waiting" && (
+        <div role="region" aria-label={text.region}>
+          <Stack>
+            {secret !== null ? (
+              <>
+                <Text>{text.paste}</Text>
+                <Inline between>
+                  <code data-secret>{secret}</code>
+                  <Button onClick={copySecret}>{text.copyAuthorization}</Button>
+                </Inline>
+              </>
+            ) : (
+              <Text tone="muted">{shown === "copied" ? text.copied : text.cleared}</Text>
+            )}
+            <Inline>
+              <Text live>{text.waiting}</Text>
+              <Muted>{text.expiresIn(left)}</Muted>
+            </Inline>
+            {checkError !== null && (
+              <Text tone="muted">
+                {text.checkFailed} {describe(checkError)}
+                {checkError instanceof ApiError && checkError.status === 401 && (
+                  <>
+                    {" "}
+                    <SignInLink />
+                  </>
+                )}
+              </Text>
+            )}
+            <div>
+              <Confirm
+                label={text.revoke}
+                question={text.revokeAsk}
+                action={text.revokeAction}
+                disabled={outcome.busy}
+                onConfirm={() => void revoke(status.enrollmentId)}
+              />
+            </div>
+          </Stack>
         </div>
       )}
+      {status?.state === "enrolled" && (
+        <>
+          <Banner tone="success">{text.enrolled}</Banner>
+          <FirstScan assetId={assetId} />
+        </>
+      )}
       <OutcomeLine outcome={outcome} />
-    </div>
+    </Stack>
   );
 }

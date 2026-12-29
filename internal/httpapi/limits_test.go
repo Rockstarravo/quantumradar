@@ -244,26 +244,41 @@ func TestConsoleFilesSpendNoRequestBudget(t *testing.T) {
 	files("with the budget spent")
 }
 
-// People behind one address, such as an office, share its budget. It must
-// hold several of them at their own full budget, so that one busy person
-// does not lock out the others.
+// Each signed-in person has a budget of their own: 200 requests at once,
+// then 20 a second. One who spends it is refused, and does not lock out
+// someone else behind the same address.
 func TestSignedInUsersOnOneAddressKeepTheirOwnBudgets(t *testing.T) {
-	c := &frozenClock{t: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)}
+	c := &frozenClock{t: time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)}
 	v := fakeVerifier{}
-	people := []string{"p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}
+	people := []string{"p0", "p1"}
 	for _, p := range people {
 		v[p] = oidc.Principal{Subject: p, Role: oidc.RoleViewer}
 	}
-	srv := httptest.NewServer(httpapi.OperatorHandler(&fakeOperatorService{}, v, slog.New(slog.DiscardHandler), httpapi.DefaultLimits(c.now), nil))
+	svc := &fakeOperatorService{}
+	srv := httptest.NewServer(httpapi.OperatorHandler(svc, v, slog.New(slog.DiscardHandler), httpapi.DefaultLimits(c.now), nil))
 	t.Cleanup(srv.Close)
+	const budget = 200
 	for _, p := range people {
-		for i := range 50 {
+		for i := range budget {
 			if r := call(t, srv, http.MethodGet, "/v1/coverage", "Bearer "+p); r.status != http.StatusOK {
 				t.Fatalf("%s, request %d: %d %v", p, i+1, r.status, r.body)
 			}
 		}
-		// Their own budget still ends at 50.
-		expectError(t, call(t, srv, http.MethodGet, "/v1/coverage", "Bearer "+p), http.StatusTooManyRequests, "rate_limited")
+		r := call(t, srv, http.MethodGet, "/v1/coverage", "Bearer "+p)
+		expectError(t, r, http.StatusTooManyRequests, "rate_limited")
+		if r.header.Get("Retry-After") != "1" {
+			t.Fatalf("Retry-After: %q", r.header.Get("Retry-After"))
+		}
+	}
+	if svc.calls != budget*len(people) {
+		t.Fatalf("service called %d times, want %d: a refused request got through", svc.calls, budget*len(people))
+	}
+	// It refills at 20 a second.
+	c.advance(50 * time.Millisecond)
+	for _, want := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		if r := call(t, srv, http.MethodGet, "/v1/coverage", "Bearer p0"); r.status != want {
+			t.Fatalf("after 50 ms: %d, want %d", r.status, want)
+		}
 	}
 }
 
