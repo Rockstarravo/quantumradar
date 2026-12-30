@@ -250,3 +250,25 @@ func TestNoteSaysHowFarEachFolderGot(t *testing.T) {
 		t.Fatalf("nothing there: %+v", wire)
 	}
 }
+
+// The same file of two certificates under two folders is four things to
+// find, each with a locator of its own, the same in every scan.
+func TestCertificatesKeepTheirOwnLocatorsAcrossFolders(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	bundle := string(selfSignedPEM(t)) + string(selfSignedPEM(t))
+	put(t, a, "chain.pem", bundle)
+	put(t, b, "chain.pem", bundle)
+	locators := func() []string {
+		wire, _ := noted(t, context.Background(), standardLimits, nil, chosen("a", a), chosen("b", b))
+		var out []string
+		for _, o := range wire.Observations {
+			out = append(out, o.Locator)
+		}
+		slices.Sort(out)
+		return out
+	}
+	first := locators()
+	if len(slices.Compact(slices.Clone(first))) != 4 || !slices.Equal(first, locators()) {
+		t.Fatalf("locators %v, then %v", first, locators())
+	}
+}
