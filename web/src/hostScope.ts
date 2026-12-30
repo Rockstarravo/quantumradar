@@ -104,9 +104,12 @@ export function overlapping(folders: Folder[]): [Folder, Folder] | null {
 // install script writes it: from --selector flags, or from its own list
 // when the folders are the usual ones. Those a host may lack.
 export function policyJSON(folders: Folder[], usual = false): string {
-  const selectors: Record<string, { root: string; exclude: string[]; default?: true }> = {};
-  for (const f of folders) selectors[f.handle] = usual ? { root: f.root, exclude: [], default: true } : { root: f.root, exclude: [] };
-  return JSON.stringify({ selectors }, null, 2);
+  // One line for each folder, so that the usual ones fit on a screen.
+  const lines = folders.map((f) => {
+    const selector = usual ? { root: f.root, exclude: [], default: true } : { root: f.root, exclude: [] };
+    return `    ${JSON.stringify(f.handle)}: ${JSON.stringify(selector)}`;
+  });
+  return `{\n  "selectors": {\n${lines.join(",\n")}\n  }\n}`;
 }
 
 export function selectorFlags(folders: Folder[]): string {

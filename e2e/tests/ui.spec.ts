@@ -131,11 +131,13 @@ test("the drawers and the wizard are captured for review, and meet WCAG 2.2 AA",
 
   await page.keyboard.press("Escape");
   await open(page, "#/scan", "Scans");
-  await opener(page).first().click();
+  // A host's scan: it has a note of what it covered and skipped.
+  const scan = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "preflight-test-host" }) });
+  await opener(scan.first()).click();
   await expect(page.getByRole("heading", { level: 1, name: "Scan", exact: true })).toBeVisible();
   await expect(page.locator("[data-skeleton]")).toHaveCount(0);
   await expectAccessible(page);
-  await capture(page, info, "scan-detail");
+  await capture(page, info, "scan-detail", true);
 
   await open(page, "#/fleet/add", "Fleet");
   await expect(page.getByRole("region", { name: "Add a host" })).toBeVisible();
