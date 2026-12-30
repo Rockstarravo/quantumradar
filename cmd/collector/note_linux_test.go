@@ -156,12 +156,14 @@ func TestNoteGivesEveryReasonForSkipping(t *testing.T) {
 		})
 	}
 	t.Run(contracts.SkipMounts, func(t *testing.T) {
-		// /dev holds other file systems, such as /dev/pts.
+		// /dev holds other file systems, such as /dev/pts. It is read with
+		// the standard limits: a runner's /dev has more than the small
+		// limits' 100 entries, and the walk could stop before /dev/pts.
 		var dev, pts unix.Stat_t
 		if unix.Stat("/dev", &dev) != nil || unix.Stat("/dev/pts", &pts) != nil || dev.Dev == pts.Dev {
 			t.Skip("/dev/pts is not a mount here")
 		}
-		_, note := noted(t, context.Background(), small, nil, chosen("dev", "/dev"))
+		_, note := noted(t, context.Background(), standardLimits, nil, chosen("dev", "/dev"))
 		if !slices.ContainsFunc(note.Skipped, func(s contracts.NoteSkip) bool { return s.Reason == contracts.SkipMounts && s.Count > 0 }) {
 			t.Fatalf("skipped %+v", note.Skipped)
 		}
