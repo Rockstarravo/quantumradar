@@ -14,7 +14,7 @@ The brief names the terms and gives the replacement for "Not described". The oth
 
 | Internal term | Where it was | Instead |
 | --- | --- | --- |
-| legacy schedule | Fleet, a host's scopes | Say when it scans, such as "Every day at 04:30 UTC" or "12 hours after its last complete scan" |
+| legacy schedule | Fleet, a host's scopes | Say when it scans, such as "Every day at 04:30 UTC" or "12 hours after its last complete or partial scan" |
 | with no end | Fleet, a host's collectors | Leave it out; say only when an assignment does end |
 | Not described | Fleet, for ranking | "Assumed: faces the internet, data secret 2 years" |
 | another use, other (as a purpose) | Findings, the drawer | Say that the use is not known |

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe as group, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -6,7 +8,7 @@ import { App } from "./App";
 import { filtersFrom, queryOf } from "./views/findingFilters";
 import { searchDelayMs, summarize } from "./views/FindingsView";
 import { steps, type Progress } from "./views/HomeView";
-import { folderProblem, overlapping, policyJSON, selectorFlags } from "./hostScope";
+import { folderProblem, overlapping, policyJSON, selectorFlags, usualFolders } from "./hostScope";
 import { ApiError, api, csrfToken, describe, getJSON, isDisplayName, isToken, logout as signOut, sentences, tidyName } from "./api";
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
@@ -21,7 +23,8 @@ import { collectorAdvice, collectorStateLabel, collectorStateTone, droppedReason
 import { Status, relativeTime } from "./Status";
 import { Drawer, ToastProvider, toastMs, useToast } from "./ui";
 import { rememberPlace, safePlace, takePlace } from "./signin";
-import type { ScanStatus } from "./api";
+import { noteReason } from "./views/ScanNote";
+import type { ScanNote, ScanStatus } from "./api";
 
 type Reply = { status: number; body: unknown };
 
@@ -1543,7 +1546,7 @@ group("fleet", () => {
     expect([...scanned.querySelectorAll("dd")].map((d) => d.textContent)).toEqual([
       "etc",
       "x509",
-      "12 hours after its last complete scan. Results count as out of date after 24 hours.",
+      "12 hours after its last complete or partial scan. Results count as out of date after 24 hours.",
     ]);
     expect(drawer.getByText("Revision 3").closest("details")).toBeTruthy();
     expect(drawer.getByText("and more not shown")).toBeTruthy();
@@ -1883,6 +1886,49 @@ group("fleet", () => {
     });
   });
 
+  it("starts a new host with the usual places, with /etc alone one choice away", async () => {
+    replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
+    replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
+    replies["/v1/assets"] = json(200, { items: [asset], nextCursor: null });
+    window.location.hash = "#/fleet";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a host" }));
+    fireEvent.change(screen.getByLabelText("Host name"), { target: { value: "web-2" } });
+    const next = () => fireEvent.click(within(screen.getByRole("region", { name: "Add a host" })).getByRole("button", { name: "Next" }));
+    next();
+    next();
+    const policy = () => JSON.parse(screen.getByLabelText("policy.json").textContent ?? "") as { selectors: object };
+    const where = screen.getByLabelText<HTMLSelectElement>("Folders to read");
+    expect(where.value).toBe("usual");
+    expect(policy()).toEqual(JSON.parse(policyJSON(usualFolders, true)));
+    expect(screen.getByText(/Folders this host does not have are left out/)).toBeTruthy();
+    // The usual places hold what every detector needs.
+    expect(screen.queryByRole("button", { name: /^Add \// })).toBeNull();
+    fireEvent.change(where, { target: { value: "etc" } });
+    expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] } } });
+    expect(screen.getByRole("button", { name: "Add /var/lib/dpkg" })).toBeTruthy();
+    // Own folders are typed, and / is refused.
+    fireEvent.change(where, { target: { value: "own" } });
+    fireEvent.change(screen.getByLabelText("Folder on the host"), { target: { value: "/" } });
+    next();
+    expect(screen.getByRole("alert").textContent).toBe("A folder is an absolute path such as /etc.");
+    fireEvent.change(where, { target: { value: "usual" } });
+    next();
+    expect(screen.getByText(/^The usual places \(12 folders\): etc \(\/etc\), local-etc /)).toBeTruthy();
+    for (let i = 1; i <= 9; i++) {
+      replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}`] = ack("x");
+      for (let j = 1; j <= 9; j++)
+        replies[`/v1/assets/dddddddd-0000-4000-8000-00000000000${i}/scopes/dddddddd-0000-4000-8000-00000000000${j}`] = ack("x");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Add the host" }));
+    // The installer reads the same places by itself, so it is given none.
+    expect((await screen.findByLabelText("Install command")).textContent).toMatch(/--version v1\.2\.3$/);
+    expect(writes().at(-1)?.body).toMatchObject({
+      selectorHandles: usualFolders.map((f) => f.handle),
+      detectors: ["x509-certificate", "public-key", "crypto-config", "dpkg-installed", "elf-needed"],
+    });
+  });
+
   it("adds a host step by step, with replay-safe IDs", async () => {
     replies["/auth/session"] = json(200, { subject: "op-1", role: "operator" });
     replies["/v1/install"] = json(200, { server: "qr.example", ca: testCA, release: "v1.2.3" });
@@ -1911,7 +1957,7 @@ group("fleet", () => {
         .getAllByRole("checkbox")
         .filter((b) => (b as HTMLInputElement).checked)
         .map((b) => b.closest("label")?.querySelector("strong")?.textContent);
-    expect(ticked()).toEqual(["Certificates", "Public keys", "Crypto settings"]);
+    expect(ticked()).toEqual(["Certificates", "Public keys", "Crypto settings", "Installed crypto packages", "Programs using crypto libraries"]);
     for (const box of screen.getAllByRole("checkbox")) if ((box as HTMLInputElement).checked) fireEvent.click(box);
     fireEvent.click(wiz().getByRole("button", { name: "Next" }));
     expect(screen.getByRole("alert").textContent).toMatch(/at least one/);
@@ -1927,6 +1973,8 @@ group("fleet", () => {
     // 3. Folders: the package database is suggested because it was ticked,
     // and the policy the host needs is shown as it changes.
     const policy = () => JSON.parse(screen.getByLabelText("policy.json").textContent ?? "") as unknown;
+    fireEvent.change(screen.getByLabelText("Folders to read"), { target: { value: "etc" } });
+    expect(screen.queryByLabelText("Folder on the host")).toBeNull();
     expect(policy()).toEqual({ selectors: { etc: { root: "/etc", exclude: [] } } });
     expect(screen.getByRole("region", { name: "policy.json" }).tabIndex).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Add /var/lib/dpkg" }));
@@ -2388,6 +2436,7 @@ group("fleet", () => {
         eligible: 5,
         coverage: [],
         omissions: [],
+        note: null,
       },
     ];
     replies["/v1/findings"] = json(200, { items: [finding(1)], nextCursor: null });
@@ -2764,6 +2813,17 @@ group("host scope", () => {
     ).toBeNull();
   });
 
+  it("starts a new host with the list the install script uses by itself", () => {
+    const script = readFileSync(join(process.cwd(), "../deploy/collector/install.sh"), "utf8");
+    const list = /^usual_folders='([^']*)'$/m.exec(script)?.[1]?.trim().split(/\s+/);
+    expect(list).toEqual(usualFolders.map((f) => `${f.handle}=${f.root}`));
+    // Every one is a folder the console and the installer accept, none holds
+    // another, and the root folder is not among them.
+    for (const f of usualFolders) expect(folderProblem(f)).toBe("");
+    expect(overlapping(usualFolders)).toBeNull();
+    expect(JSON.parse(policyJSON(usualFolders, true)).selectors.dpkg).toEqual({ root: "/var/lib/dpkg", exclude: [], default: true });
+  });
+
   it("writes the policy exactly as the install script does", () => {
     const folders = [
       { handle: "etc", root: "/etc" },
@@ -2823,9 +2883,10 @@ group("install command", () => {
       expect(c.startsWith("curl ")).toBe(true);
       expect(c).toContain("--ca ca.pem --ask-authorization");
     }
-    // Folders not in hostScope's form are left out too.
+    // Without folders the installer reads the usual places, so folders not
+    // in hostScope's form give no command rather than a wider one.
     for (const bad of ["--selector etc=/etc; id", "--selector etc=relative", "--selector e tc=/etc", "-selector etc=/etc", `${sel} `]) {
-      expect(installCommand("qr.example", "v1.2.3", "", bad).endsWith("--version v1.2.3")).toBe(true);
+      expect(installCommand("qr.example", "v1.2.3", "", bad)).toBe("");
     }
   });
   it("counts down to expiry", () => {
@@ -3019,6 +3080,7 @@ group("live views", () => {
     eligible: null,
     coverage: [],
     omissions: [],
+    note: null,
     ...over,
   });
   const sealed = (over: Partial<ScanStatus> = {}) =>
@@ -3249,7 +3311,7 @@ group("live views", () => {
     const view = render(<App />);
     await tick(0);
     const next = screen.getByRole("region", { name: "What happens next" });
-    expect(next.textContent).toMatch(/collector reported that this scan failed\. It tries again on its next scheduled run/);
+    expect(next.textContent).toMatch(/collector reported that this scan failed\. It tries again at the collector's next check-in/);
     expect(next.textContent).toMatch(/findings could not be updated from it/);
     // A failed findings update does not poll: nothing changes on its own.
     await tick(refreshMs * 2);
@@ -3312,6 +3374,125 @@ group("live views", () => {
       expect(screen.getByRole("heading", { name: "Scan" })).toBeTruthy();
       expect(screen.queryByRole("region", { name: "What happens next" })).toBeNull();
       ok.unmount();
+    }
+  });
+
+  const note = (over: Partial<ScanNote> = {}): ScanNote => ({
+    folders: [{ name: "etc", state: "read", sameAs: null }],
+    detectors: [{ detector: "x509-certificate", reads: [".crt", ".pem"], files: 1200 }],
+    notLookedFor: ["crypto-config", "proc-maps"],
+    skipped: [],
+    passedOver: 0,
+    ...over,
+  });
+
+  it("gives a scan's reasons in words, from its note", () => {
+    expect(noteReason(note())).toBe("");
+    expect(
+      noteReason(
+        note({
+          skipped: [
+            { reason: "links", count: 2 },
+            { reason: "brand_new", count: 1 },
+          ],
+        }),
+      ),
+    ).toBe("Symbolic links are never followed; brand_new.");
+    const absent = { name: "opt", state: "absent", sameAs: null };
+    expect(noteReason(note({ folders: [absent] }))).toBe("None of the folders to read are on this host.");
+    const partial = sealed({ omissions: ["unsupported"], note: note({ skipped: [{ reason: "too_large", count: 1 }] }) });
+    expect(partialReason(partial)).toBe("Some files are too large for their type.");
+    // A note without a reason leaves the collector's own codes.
+    expect(partialReason({ ...partial, note: note() })).toBe("Some items are never read, such as symbolic links and special files.");
+  });
+
+  it("shows what a scan covered and skipped", async () => {
+    let current = sealed({
+      id: scanA,
+      note: note({
+        folders: [
+          { name: "etc", state: "read", sameAs: null },
+          { name: "opt", state: "absent", sameAs: null },
+          { name: "programs", state: "partial", sameAs: null },
+          { name: "srv", state: "not_reached", sameAs: null },
+          { name: "system-programs", state: "same", sameAs: "programs" },
+          { name: "tomorrow", state: "brand_new", sameAs: null },
+        ],
+        detectors: [
+          { detector: "x509-certificate", reads: [".crt", ".pem"], files: 1200 },
+          { detector: "dpkg-installed", reads: ["the dpkg database"], files: 0 },
+          { detector: "public-key", reads: [".pub"], files: 0 },
+        ],
+        skipped: [
+          { reason: "links", count: 1263 },
+          { reason: "brand_new", count: 1 },
+        ],
+        passedOver: 4100,
+      }),
+    });
+    replies["/auth/session"] = json(200, { subject: "viewer-1", role: "viewer" });
+    replies[`/v1/scans/${scanA}`] = () => json(200, current);
+    window.location.hash = `#/scan/${scanA}`;
+    const show = async () => {
+      const view = render(<App />);
+      await tick(0);
+      return view;
+    };
+    const covered = () => screen.getByRole("region", { name: "What this scan covered" });
+    const rows = (name: string) =>
+      within(within(covered()).getByRole("table", { name }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => [...r.children].map((c) => c.textContent));
+    let view = await show();
+    for (const t of within(covered()).getAllByRole("table")) expectLabelledByColumn(t);
+    expect(rows("Folders")).toEqual([
+      ["etc", "Read in full"],
+      ["opt", "Not on this host"],
+      ["programs", "Partly read"],
+      ["srv", "Not reached"],
+      ["system-programs", "Same as programs, read there"],
+      ["tomorrow", "brand_new"],
+    ]);
+    expect(rows("What it looked for")).toEqual([
+      ["Certificates", ".crt.pem", "1,200"],
+      ["Installed crypto packages", "the dpkg database", "None found, so packages were not checked"],
+      ["Public keys", ".pub", "None found"],
+    ]);
+    expect(rows("What it skipped")).toEqual([
+      ["Symbolic links, never followed", "1,263"],
+      ["brand_new", "1"],
+    ]);
+    expect(covered().textContent).toContain("4,100 files were left alone, because their types are not among those above.");
+    expect(covered().textContent).toContain("Not looked for: Crypto settings, Running programs.");
+    view.unmount();
+
+    // A complete scan says that nothing was skipped.
+    current = sealed({ id: scanA, outcome: "complete", note: note({ passedOver: 1 }) });
+    view = await show();
+    expect(covered().textContent).toContain("It skipped nothing it was asked to read.");
+    expect(covered().textContent).toContain("1 file was left alone, because its type is not among those above.");
+    view.unmount();
+
+    // A failed one names the folder it could not open.
+    current = sealed({ id: scanA, outcome: "failed", note: note({ folders: [{ name: "opt", state: "failed", sameAs: null }] }) });
+    view = await show();
+    expect(rows("Folders")).toEqual([["opt", "Could not be opened"]]);
+    expect(screen.getByText("The folder opt could not be opened.")).toBeTruthy();
+    expect(covered().textContent).toContain("Every file it met was of a type it reads.");
+    view.unmount();
+
+    // A scan from before notes says so; a repository's, or one still
+    // running, has nothing to say yet.
+    current = sealed({ id: scanA });
+    view = await show();
+    expect(covered().textContent).toContain("This scan did not record what it covered and skipped.");
+    view.unmount();
+    for (const none of [sealed({ id: scanA, source: "git" }), scan({ id: scanA })]) {
+      current = none;
+      view = await show();
+      expect(screen.queryByRole("region", { name: "What this scan covered" })).toBeNull();
+      view.unmount();
     }
   });
 
@@ -3921,8 +4102,8 @@ group("collector health", () => {
       "Every hour",
       "Every 6 hours",
       "Every week",
-      "12 hours after its last complete scan",
-      "1 hour after its last complete scan",
+      "12 hours after its last complete or partial scan",
+      "1 hour after its last complete or partial scan",
       "Each time the collector checks in",
     ]);
     expect(freshnessText(0)).toBe("Results never count as out of date.");

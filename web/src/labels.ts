@@ -666,6 +666,76 @@ export const scansText = {
   notKnown: "not known",
 };
 
+// What a scan covered and what it skipped, from its collector's note. An
+// unknown code from a newer collector shows as it is.
+export const noteText = {
+  title: "What this scan covered",
+  none: "This scan did not record what it covered and skipped. It is from before collectors did, or from an older collector.",
+  folders: "Folders",
+  folder: "Folder",
+  result: "Result",
+  states: {
+    read: "Read in full",
+    partial: "Partly read",
+    absent: "Not on this host",
+    failed: "Could not be opened",
+    not_reached: "Not reached",
+  } as Record<string, string>,
+  same: (folder: string) => `Same as ${folder}, read there`,
+  types: "What it looked for",
+  lookedFor: "Looked for",
+  reads: "Files it reads",
+  files: "Files found",
+  noFiles: "None found",
+  noPackages: "None found, so packages were not checked",
+  skipped: "What it skipped",
+  reason: "Why",
+  howMany: "How many",
+  nothingSkipped: "It skipped nothing it was asked to read.",
+  reasons: {
+    links: "Symbolic links, never followed",
+    mounts: "Other mounted file systems, never entered",
+    special: "Devices, pipes and sockets, never read",
+    no_access: "No access",
+    excluded: "Left out by this host's policy",
+    too_large: "Files too large for their type",
+    unreadable: "Files not readable as their type",
+    partly_read: "Settings files read only in part",
+    not_reported: "Results that could not be sent",
+    entries: "Folders stopped at the limit on files",
+    depth: "Folders too many levels down",
+    bytes: "Stopped at the limit on the amount read",
+    results: "Stopped at the limit on results",
+    time: "Folders stopped at the time limit",
+    stopped: "Folders left when the scan was stopped",
+  } as Record<string, string>,
+  // The same reasons inside a sentence.
+  because: {
+    links: "symbolic links are never followed",
+    mounts: "other mounted file systems are never entered",
+    special: "devices, pipes and sockets are never read",
+    no_access: "some files or folders could not be read",
+    excluded: "this host's policy leaves some paths out",
+    too_large: "some files are too large for their type",
+    unreadable: "some files could not be read as their type",
+    partly_read: "some settings files were read only in part",
+    not_reported: "some results could not be sent",
+    entries: "a folder holds more files than one scan reads",
+    depth: "some folders are too many levels down",
+    bytes: "the limit on the amount read was reached",
+    results: "the limit on results was reached",
+    time: "the time limit was reached",
+    stopped: "the scan was stopped",
+  } as Record<string, string>,
+  notOpened: (folder: string) => `the folder ${folder} could not be opened`,
+  nothingHere: "none of the folders to read are on this host",
+  passedOver: (n: number) =>
+    n === 0
+      ? "Every file it met was of a type it reads."
+      : `${plenty(n, "file was", "files were")} left alone, because ${n === 1 ? "its type is" : "their types are"} not among those above. This does not make a scan partial.`,
+  notLookedFor: (what: string[]) => `Not looked for: ${what.join(", ")}.`,
+};
+
 const hoursText = (h: number) => plenty(h, "hour", "hours");
 
 // scheduleText says when a scope is scanned. A scope from before scan times
@@ -674,7 +744,7 @@ export function scheduleText(s: { scanHours?: number; dailyUTC?: string; freshne
   if (s.dailyUTC) return `Every day at ${s.dailyUTC} UTC`;
   if (s.scanHours === 168) return "Every week";
   if (s.scanHours) return s.scanHours === 1 ? "Every hour" : `Every ${s.scanHours} hours`;
-  if (s.freshnessHours) return `${hoursText(s.freshnessHours / 2)} after its last complete scan`;
+  if (s.freshnessHours) return `${hoursText(s.freshnessHours / 2)} after its last complete or partial scan`;
   return "Each time the collector checks in";
 }
 
@@ -820,6 +890,17 @@ export const wizardText = {
   badGroup: "The group uses letters, digits and _ . : - only.",
   sameName: "Give each folder its own name.",
   overlap: (a: string, b: string) => `${a} and ${b} overlap; files would be counted twice. Keep one.`,
+  where: "Folders to read",
+  places: {
+    usual: "The usual places for crypto",
+    etc: "Only /etc",
+    own: "Folders I choose",
+  },
+  usualHint:
+    "Settings, certificates, programs, libraries and the package database. Folders this host does not have are left out, and each scan says so.",
+  etcHint: "Certificates, keys and settings in /etc, and nothing else.",
+  ownHint: "The installer stops if this host does not have one of them.",
+  usualFolders: (n: number) => `The usual places (${n} folders)`,
   policy: "The collector reads only the folders the host itself allows, in its policy.json. QuantumRadar sees each folder's name, never its path.",
   policyPath: "/etc/quantumradar/policy.json on the host",
   policyLabel: "policy.json",
