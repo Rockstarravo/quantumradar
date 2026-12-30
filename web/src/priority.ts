@@ -334,10 +334,15 @@ export function riskText(a: Assessment, authority: string): string[] {
   return [code ? reasonText(code) : (priorityHelp[a.priority] ?? a.priority)];
 }
 
+// beforeRemoving follows advice to move to something else.
+export const beforeRemoving = "Before you remove this, check which clients still use it.";
+
 // adviceTexts is what to do about a finding, once each. Where the rules hold
 // no advice, it says so rather than leave the reader guessing.
 export function adviceTexts(a: Assessment): string[] {
-  const advice = [...new Set(relevantRecommendations(a).map(recommendationText))];
+  const relevant = relevantRecommendations(a);
+  const advice = [...new Set(relevant.map(recommendationText))];
+  if (relevant.some((r) => r.code === "replace_with")) advice.push(beforeRemoving);
   if (advice.length > 0) return advice;
   if (a.missingFacts.length > 0) return [`Find out ${[...new Set(a.missingFacts.map(factLabel))].join(", ")}. Then it can be judged.`];
   if (a.exposure === "vulnerable" || a.classical in weakVerbs)

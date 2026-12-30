@@ -888,6 +888,8 @@ group("console", () => {
     expect(d.getByText("Move for signatures to ML-DSA or SLH-DSA.")).toBeTruthy();
     expect(d.getByText(/^Move key transport to key establishment with ML-KEM\. ML-KEM sets up a shared key/)).toBeTruthy();
     expect(d.queryByText(/^Move encryption to/)).toBeNull();
+    // Two pieces of advice, one reminder.
+    expect(d.getAllByText("Before you remove this, check which clients still use it.")).toHaveLength(1);
     expect(d.getByText("NIST deprecates it after 31 December 2030.")).toBeTruthy();
     expect(d.getByText("NIST disallows it after 31 December 2035.")).toBeTruthy();
     expect(d.getByText("Designated US federal systems must move key exchange by 31 December 2030.")).toBeTruthy();
