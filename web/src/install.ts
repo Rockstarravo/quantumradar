@@ -34,12 +34,15 @@ export function usableCA(ca: string): string {
 // or release is not in an accepted form.
 export function installCommand(server: string, release: string, ca: string, selectors: string): string {
   if (!serverPattern.test(server) || !releasePattern.test(release)) return "";
+  // Without folders the installer reads its own list, so folders it would
+  // refuse must not be left out silently.
+  if (selectors && !selectorsPattern.test(selectors)) return "";
   const base = `${repo}/releases/download/${release}`;
   const lines: string[] = [];
   const pem = usableCA(ca);
   if (pem) lines.push(`cat > ${caFile} <<'${caEnd}'`, ...pem.trimEnd().split("\n"), caEnd);
   const flags = [`--server ${server}`, `--ca ${pem ? caFile : "ca.pem"}`, "--ask-authorization", `--version ${release}`];
-  if (selectorsPattern.test(selectors)) flags.push(selectors);
+  if (selectors) flags.push(selectors);
   lines.push(
     `curl -fsSLO ${base}/collector-install.sh &&`,
     `curl -fsSLO ${base}/SHA256SUMS &&`,

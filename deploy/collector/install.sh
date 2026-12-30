@@ -31,8 +31,10 @@
 # --binary/--sha256     a collector binary you downloaded, and its checksum
 # --version       vX.Y.Z or vX.Y.Z-rc.N. Download its collector for this machine and
 #                 check it against the release's SHA256SUMS
-# --selector      handle=absolute-root, repeatable: what scopes may scan here
-#                 (default etc=/etc). The server only ever sees the handle.
+# --selector      handle=absolute-root, repeatable: what scopes may scan here.
+#                 Without one, the usual places for crypto (usual_folders
+#                 below); those this host does not have are left out. A folder
+#                 named here must exist. The server only ever sees the handle.
 # --read-all      let the collector read files only root can read, with
 #                 CAP_DAC_READ_SEARCH; without it such files are skipped and
 #                 the scan is reported as partial
@@ -45,6 +47,24 @@ user=quantumradar-collector
 state=/var/lib/quantumradar
 conf=/etc/quantumradar
 bin=/usr/local/bin/quantumradar-collector
+
+# The usual places for crypto, as handle=root. The console offers a new host
+# the same list (usualFolders in web/src/hostScope.ts), and a test fails when
+# the two differ: change both.
+usual_folders='
+etc=/etc
+local-etc=/usr/local/etc
+local-nginx=/usr/local/nginx/conf
+local-certificates=/usr/local/share/ca-certificates
+opt=/opt
+srv=/srv
+dpkg=/var/lib/dpkg
+programs=/usr/bin
+system-programs=/usr/sbin
+local-programs=/usr/local/bin
+libraries-amd64=/usr/lib/x86_64-linux-gnu
+libraries-arm64=/usr/lib/aarch64-linux-gnu
+'
 
 die() { echo "install.sh: $*" >&2; exit 2; }
 
@@ -168,7 +188,8 @@ else
   for u in "$enroll_url" "$collector_url"; do
     printf '%s' "$u" | grep -Eq '^https://[][A-Za-z0-9.:-]+$' || die "server URLs must be https://host[:port]"
   done
-  [ -n "$selectors" ] || selectors=etc=/etc
+  usual=
+  if [ -z "$selectors" ]; then selectors=$usual_folders usual=1; fi
 
   # The policy: handles are tokens, roots are plain absolute paths, so the
   # JSON needs no escaping.
@@ -178,8 +199,16 @@ else
     handle=${s%%=*} root=${s#*=}
     printf '%s' "$handle" | grep -Eq '^[A-Za-z0-9_.:-]{1,96}$' || die "selector handle $handle is not a token"
     printf '%s' "$root" | grep -Eq '^/[A-Za-z0-9_./-]*$' || die "selector root $root must be an absolute path"
-    [ -d "$root" ] || die "selector root $root is not a directory"
-    policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]}"
+    [ "$root" != / ] || die "selector root / is the whole host; name the folders to scan"
+    # A usual folder may be missing: the collector is told which ones are
+    # usual, leaves out those it does not find, and every scan says so.
+    default=
+    if [ -n "$usual" ]; then
+      default=',"default":true'
+    else
+      [ -d "$root" ] || die "selector root $root is not a directory"
+    fi
+    policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]$default}"
     sep=,
   done
   policy="$policy}}"

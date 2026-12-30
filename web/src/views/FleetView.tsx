@@ -544,7 +544,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   const [baseRevision, setBaseRevision] = useState(0);
   const [newID, setNewID] = useState(() => crypto.randomUUID());
   const [handles, setHandles] = useState("");
-  const [chosen, setChosen] = useState<string[]>(() => (host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []));
+  const [chosen, setChosen] = useState<string[]>(() => (host ? hostDetectors.map((d) => d.id) : []));
   const [typed, setTyped] = useState("");
   const [schedule, setSchedule] = useState(defaultSchedule);
   const [freshness, setFreshness] = useState(24);
@@ -560,7 +560,7 @@ function ScopeForm({ asset, onChanged }: { asset: Asset; onChanged: () => void }
     const s = asset.scopes.find((x) => x.scopeId === scopeId);
     setBaseRevision(s?.revision ?? 0);
     setHandles(s ? s.selectorHandles.join(", ") : "");
-    setChosen(s ? s.detectors : host ? hostDetectors.filter((d) => d.byDefault).map((d) => d.id) : []);
+    setChosen(s ? s.detectors : host ? hostDetectors.map((d) => d.id) : []);
     setTyped(s ? s.detectors.join(", ") : "");
     setSchedule(s ? { scanHours: s.scanHours ?? 0, dailyUTC: s.dailyUTC ?? "", freshnessHours: s.freshnessHours } : defaultSchedule);
     setFreshness(s ? s.freshnessHours : 24);

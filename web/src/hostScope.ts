@@ -7,8 +7,6 @@ export interface DetectorInfo {
   id: string;
   label: string;
   description: string;
-  // Ticked for a new host.
-  byDefault: boolean;
   // A folder this detector needs that /etc does not hold.
   needs?: { handle: string; root: string; why: string };
 }
@@ -19,32 +17,27 @@ export const hostDetectors: DetectorInfo[] = [
     id: "x509-certificate",
     label: "Certificates",
     description: "X.509 certificates in PEM or DER files: their signature algorithm and key size.",
-    byDefault: true,
   },
   {
     id: "public-key",
     label: "Public keys",
     description: "OpenSSH and PEM public key files: their algorithm and key size. Private keys are never read.",
-    byDefault: true,
   },
   {
     id: "crypto-config",
     label: "Crypto settings",
     description: "Protocol and cipher choices in OpenSSL, OpenSSH and nginx configuration.",
-    byDefault: true,
   },
   {
     id: "dpkg-installed",
     label: "Installed crypto packages",
     description: "Crypto libraries installed with dpkg, such as OpenSSL and libgcrypt.",
-    byDefault: false,
     needs: { handle: "dpkg", root: "/var/lib/dpkg", why: "the package database" },
   },
   {
     id: "elf-needed",
     label: "Programs using crypto libraries",
     description: "Programs and libraries that link to a known crypto library.",
-    byDefault: false,
     needs: { handle: "programs", root: "/usr/bin", why: "installed programs" },
   },
 ];
@@ -57,6 +50,27 @@ export interface Folder {
   handle: string;
   root: string;
 }
+
+// The usual places for crypto on a Linux host: what a new host starts with.
+// deploy/collector/install.sh holds the same list for an install without
+// --selector, and a test fails when the two differ.
+export const usualFolders: Folder[] = [
+  // Settings and certificates
+  { handle: "etc", root: "/etc" },
+  { handle: "local-etc", root: "/usr/local/etc" },
+  { handle: "local-nginx", root: "/usr/local/nginx/conf" },
+  { handle: "local-certificates", root: "/usr/local/share/ca-certificates" },
+  // Applications that bring their own
+  { handle: "opt", root: "/opt" },
+  { handle: "srv", root: "/srv" },
+  // Installed packages, programs and libraries
+  { handle: "dpkg", root: "/var/lib/dpkg" },
+  { handle: "programs", root: "/usr/bin" },
+  { handle: "system-programs", root: "/usr/sbin" },
+  { handle: "local-programs", root: "/usr/local/bin" },
+  { handle: "libraries-amd64", root: "/usr/lib/x86_64-linux-gnu" },
+  { handle: "libraries-arm64", root: "/usr/lib/aarch64-linux-gnu" },
+];
 
 const handlePattern = /^[A-Za-z0-9_.:-]{1,96}$/;
 // The install script accepts only these characters in a root.
@@ -87,10 +101,11 @@ export function overlapping(folders: Folder[]): [Folder, Folder] | null {
 }
 
 // policyJSON is the host's policy.json for these folders, exactly as the
-// install script writes it from --selector flags.
-export function policyJSON(folders: Folder[]): string {
-  const selectors: Record<string, { root: string; exclude: string[] }> = {};
-  for (const f of folders) selectors[f.handle] = { root: f.root, exclude: [] };
+// install script writes it: from --selector flags, or from its own list
+// when the folders are the usual ones. Those a host may lack.
+export function policyJSON(folders: Folder[], usual = false): string {
+  const selectors: Record<string, { root: string; exclude: string[]; default?: true }> = {};
+  for (const f of folders) selectors[f.handle] = usual ? { root: f.root, exclude: [], default: true } : { root: f.root, exclude: [] };
   return JSON.stringify({ selectors }, null, 2);
 }
 
