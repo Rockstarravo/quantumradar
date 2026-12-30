@@ -10,7 +10,7 @@ RUN rm -rf /usr/local/bin/pip* /usr/local/lib/python3.13/ensurepip \
 
 FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS java
 
-FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS web
+FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 AS web
 WORKDIR /web
 # Install from the lockfile only, without package scripts, then typecheck
 # and build the console.
@@ -37,7 +37,7 @@ RUN --mount=type=bind,target=/src \
 # Debian's published security updates are applied at build time, so a
 # fix does not wait for the pinned base to be rebuilt; the Trivy gate in
 # CI checks the result.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS scanner
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS scanner
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends git \
@@ -45,6 +45,7 @@ RUN apt-get update \
 COPY --from=python /usr/local /usr/local
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 COPY --from=build --chmod=0555 /out/scanner /usr/local/bin/scanner
+COPY LICENSE THIRD_PARTY_NOTICES.txt /usr/share/doc/quantumradar/
 COPY --chmod=0555 deploy/compose/scanner-entrypoint.sh /usr/local/bin/scanner-entrypoint
 ENV HOME=/tmp JAVA_HOME=/opt/java/openjdk
 ENV PATH="/opt/java/openjdk/bin:${PATH}"
@@ -54,7 +55,7 @@ ENTRYPOINT ["/bin/sh", "/usr/local/bin/scanner-entrypoint"]
 # Server, worker, collector and the quantumradar admin tool in one image,
 # with the built console and the quickstart scripts. compose.yaml and
 # deploy/production/compose.yaml run every QuantumRadar service from it.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS server
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates \
