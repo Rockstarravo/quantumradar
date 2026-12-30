@@ -26,6 +26,10 @@ fails on a Content-Security-Policy violation or an error in the page.
   as axe can check, Tab reaches every section, and every control on every page, with a focus that can be seen, and every page, the drawers and the gallery are saved as screenshots for
   review. A page that shows an enrollment authorization or an install command is never captured.
 
+- **After a stop** (`tests/after-stop.check.ts`), a run of its own with `QR_E2E_AFTER_STOP=1`: once the quickstart was stopped without `-v`
+  and started again, the password from the first sign-in still works and the generated one is refused. It needs the same `QR_E2E_STATE` and
+  `QR_E2E_ADMIN_PASSWORD_FILE` as the run before the stop.
+
 ## Run them
 
 Start a fresh quickstart with its preflight check from the repository root, then point the tests at its CA and the admin's first password:
@@ -49,6 +53,7 @@ QR_E2E_CA=/tmp/qr-ca.pem QR_E2E_ADMIN_PASSWORD_FILE=/tmp/qr-admin QR_E2E_COLLECT
 | `QR_E2E_STATE`               | A private folder for the new password, the signed-in state and results. Default `test-results/.state`.   |
 | `QR_E2E_COLLECTOR`           | The collector binary for the collector-health and golden tests, from the server image. Required (Linux). |
 | `QR_E2E_SCANNER_IMAGE`       | The offline scanner image for the collector-health and golden tests. Required.                           |
+| `QR_E2E_AFTER_STOP`          | Set to 1 to run only the check after a stop and a new start.                                             |
 | `QR_E2E_SHOTS`               | Where that test saves a screenshot of each state. Default `QR_E2E_STATE/shots`.                          |
 | `QR_E2E_GALLERY`             | The built component gallery. Default `../web/dist-gallery`.                                              |
 | `QR_E2E_SCREENS`             | Where the screenshots of every page go. Default `QR_E2E_STATE/screens`.                                  |

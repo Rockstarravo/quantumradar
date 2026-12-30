@@ -29,6 +29,8 @@ function verifiedKey(host: string, port: number): Promise<string> {
   });
 }
 
+const afterStop = "after a stop";
+
 export default defineConfig({
   testDir: "tests",
   // The tests share one quickstart and change it, so they run in order.
@@ -67,5 +69,7 @@ export default defineConfig({
       testIgnore: /(collector-health|golden)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], colorScheme: "dark", reducedMotion: "reduce", storageState: `${stateDir}/admin.json` },
     },
-  ],
+    // A run of its own, once the quickstart was stopped and started again.
+    { name: afterStop, testMatch: /after-stop\.check\.ts/, use: { ...devices["Desktop Chrome"] } },
+  ].filter((p) => (p.name === afterStop) === !!process.env.QR_E2E_AFTER_STOP),
 });
