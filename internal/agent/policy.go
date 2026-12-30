@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,9 @@ var handlePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,96}$`)
 type Selector struct {
 	Root    string   `json:"root"`
 	Exclude []string `json:"exclude"`
+	// Default marks a folder of the installer's default list, not one that
+	// someone chose. A host without it is scanned without it.
+	Default bool `json:"default,omitempty"`
 }
 
 // Policy is the host's local authority: the server can only ask for
@@ -115,10 +119,27 @@ const (
 type Root struct {
 	Handle string
 	Selector
+	// Absent marks a default folder this host does not have.
+	Absent bool
+	// SameAs is the handle of the root that holds this one, for a default
+	// folder that is a link into it. It is read there, once.
+	SameAs string
+}
+
+// Roots lists every selector of the policy, ordered by handle, with the
+// default folders this host lacks, or has as links, marked.
+func (p *Policy) Roots() []Root {
+	roots := make([]Root, 0, len(p.Selectors))
+	for _, h := range slices.Sorted(maps.Keys(p.Selectors)) {
+		roots = append(roots, Root{Handle: h, Selector: p.Selectors[h]})
+	}
+	placeDefaults(roots)
+	return roots
 }
 
 // Resolve intersects a plan with the policy: the plan must be due, every
-// selector it names must be permitted, their roots must not overlap, and
+// selector it names must be permitted, their roots must not overlap (but a
+// default folder may be a link into another root, see Root.SameAs), and
 // it may ask only for detectors in supported. It returns the roots to
 // scan, ordered by handle, or why the plan is skipped. A scope is scanned
 // whole or not at all: a scan of some of its roots could not show that the
@@ -140,9 +161,10 @@ func (p *Policy) Resolve(plan contracts.Plan, supported []string, now time.Time)
 		}
 		roots = append(roots, Root{Handle: h, Selector: sel})
 	}
+	placeDefaults(roots)
 	for i := range roots {
 		for j := i + 1; j < len(roots); j++ {
-			if overlaps(roots[i].Root, roots[j].Root) {
+			if roots[i].read() && roots[j].read() && overlaps(roots[i].Root, roots[j].Root) {
 				return nil, SkipOverlappingSelectors
 			}
 		}
@@ -155,10 +177,41 @@ func (p *Policy) Resolve(plan contracts.Plan, supported []string, now time.Time)
 	return roots, ""
 }
 
+// read reports whether the root is read on its own.
+func (r Root) read() bool { return !r.Absent && r.SameAs == "" }
+
+// placeDefaults finds the default folders that are not on this host, and
+// those that are links into another root.
+func placeDefaults(roots []Root) {
+	resolved := make([]string, len(roots))
+	for i, r := range roots {
+		path, err := filepath.EvalSymlinks(r.Root)
+		if err != nil {
+			roots[i].Absent = r.Default && errors.Is(err, fs.ErrNotExist)
+			continue
+		}
+		resolved[i] = path
+	}
+	for i, r := range roots {
+		if !r.Default || resolved[i] == "" || resolved[i] == r.Root {
+			continue
+		}
+		for j, other := range roots {
+			// The other root is a real folder, so it is read itself.
+			if i != j && resolved[j] == other.Root && within(resolved[j], resolved[i]) {
+				roots[i].SameAs = other.Handle
+				break
+			}
+		}
+	}
+}
+
+// within reports whether path y is x or lies inside it.
+func within(x, y string) bool { return x == y || strings.HasPrefix(y, x+"/") }
+
 // overlaps reports whether one root is the other or lies inside it, by
 // their paths as written and, where they resolve, through symbolic links.
 func overlaps(a, b string) bool {
-	within := func(x, y string) bool { return x == y || strings.HasPrefix(y, x+"/") }
 	if within(a, b) || within(b, a) {
 		return true
 	}

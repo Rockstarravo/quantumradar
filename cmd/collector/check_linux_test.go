@@ -5,16 +5,21 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Rockstarravo/quantumradar/internal/agent"
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
 	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
+	"github.com/Rockstarravo/quantumradar/internal/inventory"
 )
 
 // enrolled returns a state directory enrolled with e and its collector ID.
@@ -244,10 +249,44 @@ func TestCheckFailsWhenTheScannersOpenIsRefused(t *testing.T) {
 		t.Cleanup(func() { openFolder = host.CheckRoot })
 		out := &strings.Builder{}
 		r := &report{out: out}
-		checkFolder(r, "closed", dir)
+		checkFolder(r, chosen("closed", dir))
 		if r.warnings != 0 || r.failures != 1 || !strings.Contains(out.String(), "FAIL  folder closed: the scanner cannot open it") {
 			t.Fatalf("%s: %q", name, out.String())
 		}
+	}
+}
+
+func chosen(handle, root string) agent.Root {
+	return agent.Root{Handle: handle, Selector: agent.Selector{Root: root}}
+}
+
+// Default folders that are missing, or are links into another folder, are
+// no problem to fix.
+func TestCheckAcceptsMissingAndLinkedDefaultFolders(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, sbin := filepath.Join(dir, "bin"), filepath.Join(dir, "sbin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("bin", sbin); err != nil {
+		t.Fatal(err)
+	}
+	policy := filepath.Join(dir, "policy.json")
+	body := fmt.Sprintf(`{"selectors":{"gone":{"root":%q,"exclude":[],"default":true},"programs":{"root":%q,"exclude":[],"default":true},"sbin":{"root":%q,"exclude":[],"default":true}}}`,
+		filepath.Join(dir, "gone"), bin, sbin)
+	if err := os.WriteFile(policy, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkPolicy(r, policy)
+	want := []string{"ok    policy: 3 folders allowed (gone, programs, sbin)", "ok    folder gone: not on this host, so scans leave it out",
+		"ok    folder programs: readable", "ok    folder sbin: a link into folder programs, so scans read it there", ""}
+	if got := strings.Split(out.String(), "\n"); r.failures != 0 || r.warnings != 0 || !slices.Equal(got, want) {
+		t.Fatalf("defaults: %q", got)
 	}
 }
 
@@ -259,7 +298,7 @@ func TestCheckFailsForALinkedFolder(t *testing.T) {
 	}
 	out := &strings.Builder{}
 	r := &report{out: out}
-	checkFolder(r, "linked", link)
+	checkFolder(r, chosen("linked", link))
 	if r.failures != 1 || !strings.Contains(out.String(), "FAIL  folder linked: the scanner cannot open it") || strings.Contains(out.String(), "synthetic") {
 		t.Fatalf("linked folder: %q", out.String())
 	}
@@ -282,5 +321,26 @@ func TestVersionPrintsTheBuildVersion(t *testing.T) {
 	}
 	if code, out, diag := runCmd("version", "extra"); code != exitUsage || out != "" || diag != "Usage: collector version\n" {
 		t.Fatalf("usage: %d %q %q", code, out, diag)
+	}
+}
+
+// A scan that could not open a folder says which, by its name, where the
+// service's log and the scan's page show it.
+func TestAFailedScanNamesTheFolderItCouldNotOpen(t *testing.T) {
+	e := newManagedEnv(t)
+	state, _ := e.enrolled(t)
+	link := filepath.Join(t.TempDir(), "synthetic-link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	policy := writePolicy(t, map[string]string{"root": link})
+	code, out, diag := runCmd("managed-run", "-state", state, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy)
+	if code != exitPartial || !strings.Contains(out, `"outcome":"failed"`) ||
+		!strings.Contains(diag, "managed-run: the folder root could not be opened, so the scan failed") || strings.Contains(out+diag, "synthetic") {
+		t.Fatalf("failed scan: %d %q %q", code, out, diag)
+	}
+	page, err := e.store.ListScans(context.Background(), inventory.ScanQuery{Limit: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Note == nil || page.Items[0].Note.Folders[0] != (contracts.NoteFolder{Name: "root", State: contracts.FolderFailed}) {
+		t.Fatalf("the server's note: %+v %v", page.Items, err)
 	}
 }

@@ -153,6 +153,54 @@ func TestResolveRefusesOverlappingRoots(t *testing.T) {
 	}
 }
 
+// A default folder may be missing, or be a link into another folder, as
+// /usr/sbin is on some systems. One that someone chose may not.
+func TestResolvePlacesDefaultFolders(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, sbin, inside := filepath.Join(dir, "bin"), filepath.Join(dir, "sbin"), filepath.Join(dir, "inside")
+	if err := os.MkdirAll(filepath.Join(bin, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{sbin: "bin", inside: "bin/sub"} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := filepath.Join(dir, "gone")
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	plan := contracts.Plan{SelectorHandles: []string{"a", "b"}, Detectors: []string{"x509-certificate"}, NotBefore: "2026-12-30T00:00:00Z"}
+	for name, c := range map[string]struct {
+		a, b   Selector
+		skip   string
+		absent bool
+		sameAs string
+	}{
+		"missing default": {a: Selector{Root: gone, Default: true}, b: Selector{Root: bin}, absent: true},
+		"missing chosen":  {a: Selector{Root: gone}, b: Selector{Root: bin}},
+		"linked default":  {a: Selector{Root: sbin, Default: true}, b: Selector{Root: bin, Default: true}, sameAs: "b"},
+		"linked inside":   {a: Selector{Root: inside, Default: true}, b: Selector{Root: bin}, sameAs: "b"},
+		"linked chosen":   {a: Selector{Root: sbin}, b: Selector{Root: bin, Default: true}, skip: SkipOverlappingSelectors},
+		"nested default":  {a: Selector{Root: filepath.Join(bin, "sub"), Default: true}, b: Selector{Root: bin, Default: true}, skip: SkipOverlappingSelectors},
+		"two links":       {a: Selector{Root: sbin, Default: true}, b: Selector{Root: inside, Default: true}, skip: SkipOverlappingSelectors},
+	} {
+		p := &Policy{Selectors: map[string]Selector{"a": c.a, "b": c.b}}
+		roots, skip := p.Resolve(plan, []string{"x509-certificate"}, now)
+		if skip != c.skip {
+			t.Errorf("%s: skip %q, want %q", name, skip, c.skip)
+			continue
+		}
+		if skip == "" && (roots[0].Absent != c.absent || roots[0].SameAs != c.sameAs || roots[1].Absent || roots[1].SameAs != "") {
+			t.Errorf("%s: %+v", name, roots)
+		}
+	}
+	if p, err := ParsePolicy([]byte(`{"selectors":{"etc":{"root":"/etc","exclude":[],"default":true}}}`)); err != nil || !p.Selectors["etc"].Default {
+		t.Fatalf("a default folder in the policy file: %+v %v", p, err)
+	}
+}
+
 func slicesClone(s []string) []string { return append([]string(nil), s...) }
 
 func TestClientRefusesMalformedPlans(t *testing.T) {

@@ -18,6 +18,11 @@ DETECTORS = {
     "x509-certificate@1", "public-key@1", "crypto-config@1",
     "dpkg-installed@1", "elf-needed@1", "proc-maps@1",
 }
+# The collector stops at this many entries in one folder. A second, larger
+# scan fills that limit exactly. Both are synthetic checks: they say nothing
+# certain about a real host's disk or files.
+ENTRY_LIMIT = 200_000
+FILES_PER_FOLDER = 1_000
 MARKER = b"synthetic-forbidden-value"
 
 
@@ -53,7 +58,33 @@ def prepare_fixture(workspace):
     return root
 
 
-def run(binary, root, cpu):
+def prepare_wide_fixture(workspace, small):
+    """Fills the entry limit exactly: the first fixture's certificates and
+    other files the scan reads, then small files of other types in folders.
+    One in ten of those is executable, so the scan opens it to see whether
+    it is a program. A folder counts as an entry. Returns the root and its
+    number of files."""
+    root = workspace / "wide" / "dpkg"
+    root.mkdir(parents=True)
+    read = [path for path in small.iterdir() if path.suffix != ".bin"]
+    for path in read:
+        shutil.copyfile(path, root / path.name)
+    left, files, folder = ENTRY_LIMIT - len(read), len(read), 0
+    while left:
+        directory = root / f"folder-{folder}"
+        directory.mkdir()
+        count = min(FILES_PER_FOLDER, left - 1)
+        for index in range(count):
+            path = directory / f"{index}.sh"
+            path.write_bytes(b"#!/bin/sh\n")
+            path.chmod(0o644 if index % 10 else 0o755)
+        left -= count + 1
+        files += count
+        folder += 1
+    return root, files
+
+
+def run(binary, root, cpu, files):
     command = [binary, "-root", root, "-pid", str(os.getpid())]
     if cpu is not None:
         command = ["taskset", "-c", str(cpu), *command]
@@ -73,6 +104,7 @@ def run(binary, root, cpu):
         "seconds": round(elapsed, 3),
         "average_cpu_cores": round(cpu_time / elapsed, 3),
         "rss_upper_bound_kib": rss_bound_kib,
+        "cpu_seconds": round(cpu_time, 3),
         "visited": report["traversal"]["visited"],
         "detectors": sorted(detectors),
         "outcome": report["outcome"],
@@ -80,7 +112,7 @@ def run(binary, root, cpu):
     print(json.dumps(stats), flush=True)
     return (
         result.returncode == 0 and report["outcome"] == "complete"
-        and report["traversal"]["visited"] == FILE_COUNT
+        and report["traversal"]["visited"] == files
         and report["processes"]["inspected"] == 1 and detectors == DETECTORS
         and MARKER not in result.stdout and MARKER not in result.stderr
         and elapsed <= 300 and rss_bound_kib <= 256 * 1024 and cpu_time <= elapsed
@@ -98,7 +130,10 @@ def main():
     ctypes.CDLL("libcrypto.so.3")
     with tempfile.TemporaryDirectory(prefix="qr-resource-benchmark-") as directory:
         root = prepare_fixture(Path(directory))
-        results = [run(options.collector.resolve(), root, options.cpu) for _ in range(options.runs)]
+        collector = options.collector.resolve()
+        results = [run(collector, root, options.cpu, FILE_COUNT) for _ in range(options.runs)]
+        wide, files = prepare_wide_fixture(Path(directory), root)
+        results += [run(collector, wide, options.cpu, files) for _ in range(options.runs)]
     return 0 if all(results) else 1
 
 

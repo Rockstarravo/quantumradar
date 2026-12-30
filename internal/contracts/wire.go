@@ -193,6 +193,9 @@ type Finalize struct {
 	FinishedAt string         `json:"finishedAt"`
 	Coverage   []CoverageUnit `json:"coverage"`
 	Omissions  []string       `json:"omissions"`
+	// Note says what a host scan covered and skipped; older collectors and
+	// repository scans send none.
+	Note *ScanNote `json:"note,omitempty"`
 }
 
 // Ack acknowledges a committed or replayed collector operation.
@@ -374,6 +377,14 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 		v.Coverage == nil || len(v.Coverage) > 100 || len(units) != len(v.Coverage) || v.Omissions == nil || len(v.Omissions) > 30 {
 		return v, d, invalid("finalization fields out of bounds")
 	}
+	if v.Note != nil {
+		if err := requireNoteKeys(d.tree.(map[string]any)["note"]); err != nil {
+			return v, d, err
+		}
+		if err := validNote(v.Note); err != nil {
+			return v, d, err
+		}
+	}
 	seen := map[string]bool{}
 	for i, unit := range v.Coverage {
 		if err := requireKeys(units[i], coverageKeys...); err != nil {
@@ -398,6 +409,9 @@ func DecodeFinalize(data []byte) (Finalize, Decoded, error) {
 		}
 	}
 	if v.Outcome == "complete" {
+		if v.Note != nil && !v.Note.Complete() {
+			return v, d, invalid("complete outcome contradicts the scan note")
+		}
 		for _, unit := range v.Coverage {
 			if unit.Eligible == nil || unit.Inaccessible != 0 || unit.BudgetExceeded != 0 {
 				return v, d, invalid("complete outcome contradicts coverage")

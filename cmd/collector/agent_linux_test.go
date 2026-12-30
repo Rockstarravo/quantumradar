@@ -535,20 +535,24 @@ func TestRootsShareTheObservationBudget(t *testing.T) {
 	}
 	tgt := target{roots: roots, detectors: []string{"x509-certificate"}}
 	var key [32]byte
-	full := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, maxScanObservations)
+	full, _ := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, standardLimits)
 	if full.Outcome != "complete" || len(full.Observations) != 2 {
 		t.Fatalf("enough budget: %+v", full)
 	}
-	short := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, 1)
+	short, folders := scanRoots(context.Background(), tgt, key, host.CryptoParsers{}, scanLimits{results: 1, entries: 100, depth: 4, bytes: 1 << 20})
 	if short.Outcome != "partial" || len(short.Observations) != 1 || !slices.Contains(short.Omissions, "budget") ||
 		len(short.Coverage) != 1 || short.Coverage[0].Eligible != nil {
 		t.Fatalf("budget for one root only: %+v", short)
+	}
+	if folders[0].State != contracts.FolderRead || folders[1].State != contracts.FolderNotReached ||
+		!slices.Equal(short.Skips, []contracts.NoteSkip{{Reason: contracts.SkipResults, Count: 1}}) {
+		t.Fatalf("budget for one root only: folders %+v, skips %+v", folders, short.Skips)
 	}
 }
 
 // A root left without observation budget makes the whole scan partial.
 func TestExhaustedRootIsUnknown(t *testing.T) {
-	part := exhaustedPart()
+	part := exhaustedPart(nil)
 	if part.Outcome != "partial" || !slices.Contains(part.Omissions, "budget") {
 		t.Fatalf("exhausted part %+v", part)
 	}

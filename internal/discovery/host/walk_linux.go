@@ -25,16 +25,38 @@ type Limits struct {
 	MaxDepth   int
 	// Exclude receives root-relative paths before an entry is opened.
 	Exclude func(string) bool
+	// Want, when set, receives a regular file's root-relative path and mode
+	// and says whether the visitor may read it. Other files are passed over
+	// without being opened.
+	Want func(string, os.FileMode) bool
+	// Detectors names the file detectors a scan runs, without versions; nil
+	// runs them all. Walk itself ignores it.
+	Detectors []string
 }
 
 // Stats counts terminal file outcomes and marks incomplete enumeration.
 type Stats struct {
-	Visited         int  `json:"visited"`
-	Skipped         int  `json:"skipped"`
-	Excluded        int  `json:"excluded"`
-	Inaccessible    int  `json:"inaccessible"`
+	Visited int `json:"visited"`
+	// PassedOver counts the visited files whose type the scan does not read.
+	PassedOver int `json:"passedOver"`
+	// Skipped is the sum of the links, mounts and special files below.
+	Skipped      int `json:"skipped"`
+	Links        int `json:"links"`
+	Mounts       int `json:"mounts"`
+	Special      int `json:"special"`
+	Excluded     int `json:"excluded"`
+	Inaccessible int `json:"inaccessible"`
+	// BudgetExhausted is set when either limit below stopped the walk.
 	BudgetExhausted bool `json:"budgetExhausted"`
+	// EntryLimit is set when the walk met more entries than it may list.
+	EntryLimit bool `json:"entryLimit"`
+	// TooDeep counts folders below the deepest level the walk enters.
+	TooDeep int `json:"tooDeep"`
 }
+
+// errPassedOver is a visitor's answer for a file whose type it does not
+// read: neither a failure nor something skipped.
+var errPassedOver = errors.New("file type is not read")
 
 // Walk visits regular files reachable beneath root without following symlinks
 // or crossing mounts. Paths passed to visit are local inputs and must be
@@ -53,7 +75,7 @@ func Walk(ctx context.Context, root string, limits Limits, visit func(string, *o
 	defer dir.Close()
 	defer unix.Close(fdDirectory)
 
-	walker := traversal{root: int(dir.Fd()), descriptors: fdDirectory, remaining: limits.MaxEntries, maxDepth: limits.MaxDepth, visit: visit, exclude: limits.Exclude}
+	walker := traversal{root: int(dir.Fd()), descriptors: fdDirectory, remaining: limits.MaxEntries, maxDepth: limits.MaxDepth, visit: visit, exclude: limits.Exclude, want: limits.Want}
 	err = walker.directory(ctx, dir, "", 0)
 	return walker.stats, err
 }
@@ -63,6 +85,7 @@ type traversal struct {
 	visit                                  func(string, *os.File) error
 	stats                                  Stats
 	exclude                                func(string) bool
+	want                                   func(string, os.FileMode) bool
 }
 
 func (w *traversal) directory(ctx context.Context, dir *os.File, parent string, depth int) error {
@@ -79,7 +102,7 @@ func (w *traversal) directory(ctx context.Context, dir *os.File, parent string, 
 			return nil //nolint:nilerr // an unreadable directory is counted, and the walk goes on.
 		}
 		if w.remaining == 0 {
-			w.stats.BudgetExhausted = true
+			w.stats.BudgetExhausted, w.stats.EntryLimit = true, true
 			return nil
 		}
 		w.remaining--
@@ -99,9 +122,14 @@ func (w *traversal) entry(ctx context.Context, path string, depth int) error {
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS | unix.RESOLVE_NO_XDEV,
 	})
 	if err != nil {
-		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EXDEV) {
+		switch {
+		case errors.Is(err, unix.ELOOP):
 			w.stats.Skipped++
-		} else {
+			w.stats.Links++
+		case errors.Is(err, unix.EXDEV):
+			w.stats.Skipped++
+			w.stats.Mounts++
+		default:
 			w.stats.Inaccessible++
 		}
 		return nil
@@ -116,11 +144,18 @@ func (w *traversal) entry(ctx context.Context, path string, depth int) error {
 	kind := info.Mode & unix.S_IFMT
 	if kind != unix.S_IFREG && kind != unix.S_IFDIR {
 		w.stats.Skipped++
+		w.stats.Special++
 		return nil
 	}
 	if kind == unix.S_IFDIR && depth >= w.maxDepth {
 		w.stats.BudgetExhausted = true
+		w.stats.TooDeep++
 		return nil
+	}
+	if kind == unix.S_IFREG && w.want != nil && !w.want(path, os.FileMode(info.Mode&0o777)) {
+		w.stats.Visited++
+		w.stats.PassedOver++
+		return ctx.Err()
 	}
 	// Open the pinned inode through procfs only after checking its type.
 	// Reopening the original path could open a replacement device or FIFO.
@@ -134,10 +169,15 @@ func (w *traversal) entry(ctx context.Context, path string, depth int) error {
 	if kind == unix.S_IFDIR {
 		return w.directory(ctx, file, path, depth+1)
 	}
-	if err := w.visit(path, file); err != nil {
-		w.stats.Inaccessible++
-	} else {
+	switch err := w.visit(path, file); {
+	case err == nil:
 		w.stats.Visited++
+	case errors.Is(err, errPassedOver):
+		w.stats.Visited++
+		w.stats.PassedOver++
+	case ctx.Err() == nil:
+		// A read cut short by the scan's end is not a file without access.
+		w.stats.Inaccessible++
 	}
 	return ctx.Err()
 }

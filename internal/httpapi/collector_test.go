@@ -160,6 +160,9 @@ func (e *env) enrollOverHTTP(t *testing.T) (*http.Client, string) {
 
 const observation = `{"detector":"x509","detectorVersion":"1","artifactKind":"certificate","source":"host","locator":"loc-1","line":null,"observedAt":"2026-12-07T00:00:00Z","evidenceType":"public_metadata","confidence":"high","algorithm":"ECDSA","purpose":null,"keyBits":256,"curve":"P-256","library":null,"libraryVersion":null}`
 
+// scanNote is the note of a complete scan of the test scope.
+const scanNote = `{"folders":[{"name":"root","state":"read","sameAs":null}],"detectors":[{"detector":"x509","reads":[".crt"],"files":1}],"notLookedFor":["proc-maps"],"skipped":[],"passedOver":7}`
+
 func TestEndToEndEnrollAndIngestOverMutualTLS(t *testing.T) {
 	e := newEnv(t)
 	client, collectorID := e.enrollOverHTTP(t)
@@ -176,7 +179,7 @@ func TestEndToEndEnrollAndIngestOverMutualTLS(t *testing.T) {
 		{"PUT", "/scans/" + scanID, start, 200, true},
 		{"PUT", "/scans/" + scanID + "/batches/0", `{"observations":[` + observation + `]}`, 200, false},
 		{"PUT", "/scans/" + scanID + "/batches/0", `{"observations":[` + observation + `]}`, 200, true},
-		{"PUT", "/scans/" + scanID + "/finalization", `{"batchCount":1,"outcome":"complete","finishedAt":"2026-12-07T00:01:00Z","coverage":[{"detector":"x509","detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}],"omissions":[]}`, 200, false},
+		{"PUT", "/scans/" + scanID + "/finalization", `{"batchCount":1,"outcome":"complete","finishedAt":"2026-12-07T00:01:00Z","coverage":[{"detector":"x509","detectorVersion":"1","eligible":1,"visited":1,"skipped":0,"inaccessible":0,"unsupported":0,"budgetExceeded":0}],"omissions":[],"note":` + scanNote + `}`, 200, false},
 	}
 	for _, s := range steps {
 		r := do(t, client, s.method, base+s.path, s.body)
@@ -190,6 +193,14 @@ func TestEndToEndEnrollAndIngestOverMutualTLS(t *testing.T) {
 		if s.path == "/heartbeat" && ack.ResourceID != collectorID {
 			t.Fatalf("heartbeat resource %s", ack.ResourceID)
 		}
+	}
+	// Operators read the note as the collector sent it.
+	st, err := e.store.GetScan(context.Background(), scanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(st.Note); string(got) != scanNote {
+		t.Fatalf("note %s", got)
 	}
 	conflict := do(t, client, "PUT", base+"/scans/"+scanID+"/batches/0", `{"observations":[]}`)
 	if conflict.status != http.StatusConflict || errorCode(t, conflict) != "operation_identity_reused" {

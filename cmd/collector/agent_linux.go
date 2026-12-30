@@ -212,7 +212,9 @@ type managedResult struct {
 	Outcome      string `json:"outcome"`
 	Observations int    `json:"observations"`
 	Dropped      int    `json:"dropped"`
-	Renewed      bool   `json:"renewed"`
+	// NotOpened names the selected folders the scan could not open.
+	NotOpened []string `json:"-"`
+	Renewed   bool     `json:"renewed"`
 	// Pending is set when the scan is safely spooled but not yet delivered.
 	Pending bool `json:"pending"`
 }
@@ -460,22 +462,6 @@ func heartbeat(ctx context.Context, client *agent.Client, state *agent.State, sp
 	}
 }
 
-// restrict keeps only the observations and coverage of the asked-for
-// detectors: the scope says what may be collected.
-func restrict(wire host.WireScan, detectors []string) host.WireScan {
-	if detectors == nil {
-		return wire
-	}
-	out := wire
-	out.Observations = slices.DeleteFunc(slices.Clone(wire.Observations), func(o contracts.Observation) bool {
-		return !slices.Contains(detectors, o.Detector)
-	})
-	out.Coverage = slices.DeleteFunc(slices.Clone(wire.Coverage), func(u contracts.CoverageUnit) bool {
-		return !slices.Contains(detectors, u.Detector)
-	})
-	return out
-}
-
 // scanToSpool scans a target and stores the result durably for delivery.
 func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t target, parsers host.CryptoParsers) (managedResult, error) {
 	key, err := state.LocatorKey(t.asset, t.scope)
@@ -487,7 +473,8 @@ func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t tar
 		return managedResult{}, err
 	}
 	startedAt := time.Now().UTC()
-	wire := scanRoots(ctx, t, key, parsers, maxScanObservations)
+	wire, folders := scanRoots(ctx, t, key, parsers, standardLimits)
+	note := scanNote(t, folders, wire)
 	finishedAt := time.Now().UTC()
 	scan := agent.Scan{
 		ID: scanID,
@@ -495,58 +482,94 @@ func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t tar
 			Mode: "full", Source: "host", StartedAt: startedAt.Format(time.RFC3339)},
 		Observations: wire.Observations,
 		Finalize: contracts.Finalize{Outcome: wire.Outcome, FinishedAt: finishedAt.Format(time.RFC3339),
-			Coverage: wire.Coverage, Omissions: wire.Omissions},
+			Coverage: wire.Coverage, Omissions: wire.Omissions, Note: note},
 	}
 	if err := sp.Put(scan); err != nil {
 		return managedResult{}, err
 	}
-	return managedResult{ScanID: scanID, Outcome: wire.Outcome, Observations: len(wire.Observations), Dropped: wire.Dropped}, nil
+	return managedResult{ScanID: scanID, Outcome: wire.Outcome, Observations: len(wire.Observations), Dropped: wire.Dropped, NotOpened: notOpened(note)}, nil
 }
 
-// Per-scan budgets, shared by all of a target's roots.
+// Limits of one scan. The results are shared by all of a target's folders;
+// the entries, the levels and the amount read are for each folder.
 const (
-	maxScanObservations = 10000
-	maxScanEntries      = 10000
+	maxScanObservations = 10_000
+	maxFolderEntries    = 200_000
+	maxFolderDepth      = 32
+	maxFolderBytes      = 1 << 30
 )
 
-// scanRoots scans each of the target's roots and merges the results into
-// one scan of the scope. The roots share the scan's deadline and its
-// observation budget. A root left without budget is reported as an
-// unknown, budget-limited part, so the scope as a whole cannot read as
-// complete.
+type scanLimits struct {
+	results, entries, depth int
+	bytes                   int64
+}
+
+var standardLimits = scanLimits{results: maxScanObservations, entries: maxFolderEntries, depth: maxFolderDepth, bytes: maxFolderBytes}
+
+// scanRoots scans each of the target's roots, merges the results into one
+// scan of the scope and says how far it got in each folder. The roots share
+// the scan's deadline and its observation budget. A root left without
+// either is reported as an unknown, limited part, so the scope as a whole
+// cannot read as complete. A default folder this host does not have, or
+// that is a link into another root, is reported and not read.
 //
 // With one root, locators are keyed exactly as before, so the findings of
 // existing single-selector scopes keep their identity. With several,
 // each root's locators are keyed by its handle as well: the same relative
 // path under two roots is two different files.
-func scanRoots(ctx context.Context, t target, key [32]byte, parsers host.CryptoParsers, budget int) host.WireScan {
+func scanRoots(ctx context.Context, t target, key [32]byte, parsers host.CryptoParsers, limit scanLimits) (host.WireScan, []contracts.NoteFolder) {
 	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
 	parts := make([]host.WireScan, 0, len(t.roots))
-	remaining := budget
+	folders := make([]contracts.NoteFolder, 0, len(t.roots))
+	remaining := limit.results
 	for _, root := range t.roots {
-		if remaining <= 0 {
-			parts = append(parts, restrict(exhaustedPart(), t.detectors))
-			continue
+		folder := contracts.NoteFolder{Name: root.Handle}
+		switch {
+		case root.Absent:
+			folder.State = contracts.FolderAbsent
+		case root.SameAs != "":
+			folder.State, folder.SameAs = contracts.FolderSame, &root.SameAs
+		case remaining <= 0:
+			folder.State = contracts.FolderNotReached
+			parts = append(parts, exhaustedPart(t.detectors))
+		default:
+			ended := scanCtx.Err() != nil
+			rootKey := key
+			if len(t.roots) > 1 {
+				rootKey = selectorKey(key, root.Handle)
+			}
+			limits := host.Limits{MaxEntries: limit.entries, MaxDepth: limit.depth, Detectors: t.detectors, Exclude: func(path string) bool {
+				return slices.Contains(root.Exclude, path)
+			}}
+			report, err := host.ScanWithKey(scanCtx, root.Root, limits, limit.bytes, remaining, parsers, rootKey)
+			remaining -= len(report.Observations)
+			part := report.Wire(time.Now().UTC())
+			parts = append(parts, part)
+			switch {
+			case ended:
+				folder.State = contracts.FolderNotReached
+			case errors.Is(err, host.ErrRoot):
+				folder.State = contracts.FolderFailed
+			case len(part.Skips) == 0:
+				folder.State = contracts.FolderRead
+			default:
+				folder.State = contracts.FolderPartial
+			}
 		}
-		rootKey := key
-		if len(t.roots) > 1 {
-			rootKey = selectorKey(key, root.Handle)
-		}
-		limits := host.Limits{MaxEntries: maxScanEntries, MaxDepth: 32, Exclude: func(path string) bool {
-			return slices.Contains(root.Exclude, path)
-		}}
-		report, _ := host.ScanWithKey(scanCtx, root.Root, limits, 1<<30, remaining, parsers, rootKey)
-		remaining -= len(report.Observations)
-		parts = append(parts, restrict(report.Wire(time.Now().UTC()), t.detectors))
+		folders = append(folders, folder)
 	}
-	return host.MergeWire(parts...)
+	if len(parts) == 0 {
+		// Every folder is a default one this host does not have.
+		parts = append(parts, host.ScanReport{Outcome: "partial", Asked: t.detectors}.Wire(time.Now().UTC()))
+	}
+	return host.MergeWire(parts...), folders
 }
 
 // exhaustedPart stands for a root that was not scanned because the scan's
 // observation budget ran out: every file detector's coverage is unknown.
-func exhaustedPart() host.WireScan {
-	report := host.ScanReport{Outcome: "partial", OverBudget: 1, Detectors: map[string]*host.DetectorCoverage{}}
+func exhaustedPart(detectors []string) host.WireScan {
+	report := host.ScanReport{Outcome: "partial", OverBudget: 1, OutOfResults: 1, Detectors: map[string]*host.DetectorCoverage{}, Asked: detectors}
 	report.Traversal.BudgetExhausted = true
 	return report.Wire(time.Now().UTC())
 }
@@ -664,6 +687,9 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 				sum.failed(failureCode(err))
 				code, result.Failed = exitPartial, true
 			} else {
+				for _, folder := range r.NotOpened {
+					fmt.Fprintf(diagnostics, "managed-run: the folder %s could not be opened, so the scan failed; run install.sh --check on this host\n", folder)
+				}
 				result.ScanID, result.Outcome, result.Observations, result.Dropped = r.ScanID, r.Outcome, r.Observations, r.Dropped
 				c := drain(ctx, client, sp, sum, diagnostics)
 				result.Pending = !slices.Contains(sum.Spool.Delivered, r.ScanID)

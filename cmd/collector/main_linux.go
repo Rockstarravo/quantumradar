@@ -72,11 +72,11 @@ func runWithParsers(ctx context.Context, args []string, output, diagnostics io.W
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	limits := host.Limits{MaxEntries: 10000, MaxDepth: 32, Exclude: func(path string) bool {
+	limits := host.Limits{MaxEntries: maxFolderEntries, MaxDepth: maxFolderDepth, Exclude: func(path string) bool {
 		_, skip := excluded[path]
 		return skip
 	}}
-	report, err := host.ScanWithCryptoParsers(ctx, *root, limits, 1<<30, 10000, parsers, processIDs...)
+	report, err := host.ScanWithCryptoParsers(ctx, *root, limits, maxFolderBytes, maxScanObservations, parsers, processIDs...)
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		fmt.Fprintln(diagnostics, "Could not write scan report")
 		return 1

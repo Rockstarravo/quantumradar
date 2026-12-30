@@ -156,8 +156,8 @@ func checkPolicy(r *report, path string) *agent.Policy {
 	}
 	handles := allowed(policy)
 	r.ok("policy: %s allowed (%s)", count(len(policy.Selectors), "folder", "folders"), strings.Join(handles, ", "))
-	for _, h := range handles {
-		checkFolder(r, h, policy.Selectors[h].Root)
+	for _, root := range policy.Roots() {
+		checkFolder(r, root)
 	}
 	return policy
 }
@@ -165,9 +165,16 @@ func checkPolicy(r *report, path string) *agent.Policy {
 // checkFolder opens the folder the way the scanner does. The installer runs
 // this check under the service's own restrictions, so a folder that fails
 // here would fail the scan.
-func checkFolder(r *report, handle, root string) {
-	info, err := os.Stat(root)
+func checkFolder(r *report, root agent.Root) {
+	handle := root.Handle
+	info, err := os.Stat(root.Root)
 	switch {
+	case root.Absent:
+		r.ok("folder %s: not on this host, so scans leave it out", handle)
+		return
+	case root.SameAs != "":
+		r.ok("folder %s: a link into folder %s, so scans read it there", handle, root.SameAs)
+		return
 	case err != nil && errors.Is(err, os.ErrNotExist):
 		r.fail("folder %s: does not exist on this host; fix policy.json", handle)
 		return
@@ -175,7 +182,7 @@ func checkFolder(r *report, handle, root string) {
 		r.fail("folder %s: is not a folder this user can reach; fix policy.json", handle)
 		return
 	}
-	if err := openFolder(root); err != nil {
+	if err := openFolder(root.Root); err != nil {
 		r.fail("folder %s: the scanner cannot open it, so its scan would fail; it may be a link, need --read-all, or be blocked by an older service file (run the installer again)", handle)
 		return
 	}
