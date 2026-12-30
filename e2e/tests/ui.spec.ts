@@ -141,6 +141,13 @@ test("the drawers and the wizard are captured for review, and meet WCAG 2.2 AA",
   await expect(page.getByRole("region", { name: "Add a host" })).toBeVisible();
   await expectAccessible(page);
   await capture(page, info, "add-host");
+  await page.getByLabel("Host name").fill("web-1");
+  for (const step of ["What to look for", "Where to look"]) {
+    await page.getByRole("region", { name: "Add a host" }).getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("heading", { level: 3, name: step })).toBeVisible();
+  }
+  await expectAccessible(page);
+  await capture(page, info, "add-host-folders");
 });
 
 test("the user menu opens, meets WCAG 2.2 AA, and Escape gives focus back", async ({ page }, info) => {
