@@ -188,3 +188,22 @@ func TestWalkRejectsMountBoundary(t *testing.T) {
 		t.Fatalf("unexpected cross-mount outcome: %+v, %v", walker.stats, err)
 	}
 }
+
+func TestCheckRootOpensAFolderAsTheScanDoes(t *testing.T) {
+	empty, full := t.TempDir(), t.TempDir()
+	writeFixture(t, filepath.Join(full, "a"), "")
+	link := filepath.Join(full, "synthetic-link")
+	if err := os.Symlink(empty, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{empty, full} {
+		if err := CheckRoot(root); err != nil {
+			t.Fatalf("%s: %v", root, err)
+		}
+	}
+	for _, root := range []string{link, filepath.Join(full, "a"), filepath.Join(empty, "gone")} {
+		if err := CheckRoot(root); !errors.Is(err, ErrRoot) || err.Error() != ErrRoot.Error() {
+			t.Fatalf("%s: got %v", root, err)
+		}
+	}
+}

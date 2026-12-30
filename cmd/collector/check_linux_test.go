@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
 )
 
 // enrolled returns a state directory enrolled with e and its collector ID.
@@ -226,40 +230,40 @@ func TestCheckFlagsExpiredAndRenewingCertificates(t *testing.T) {
 	}
 }
 
-func TestCheckWarnsAboutAFolderThisUserCannotList(t *testing.T) {
+// What a service restriction such as RestrictSUIDSGID=yes answers to every
+// open the scanner makes: the scan would fail, so the check must too.
+func TestCheckFailsWhenTheScannersOpenIsRefused(t *testing.T) {
 	dir := t.TempDir()
-	listFolder = func(root string) error {
-		if root != dir {
-			t.Errorf("listed %q", root)
+	for name, refusal := range map[string]error{"not implemented": unix.ENOSYS, "not permitted": fs.ErrPermission} {
+		openFolder = func(root string) error {
+			if root != dir {
+				t.Errorf("opened %q", root)
+			}
+			return refusal
 		}
-		return fs.ErrPermission
-	}
-	t.Cleanup(func() { listFolder = realListFolder })
-	out := &strings.Builder{}
-	r := &report{out: out}
-	checkFolder(r, "closed", dir)
-	if r.warnings != 1 || r.failures != 0 || !strings.Contains(out.String(), "warn  folder closed: this user cannot list it") {
-		t.Fatalf("closed folder: %q", out.String())
+		t.Cleanup(func() { openFolder = host.CheckRoot })
+		out := &strings.Builder{}
+		r := &report{out: out}
+		checkFolder(r, "closed", dir)
+		if r.warnings != 0 || r.failures != 1 || !strings.Contains(out.String(), "FAIL  folder closed: the scanner cannot open it") {
+			t.Fatalf("%s: %q", name, out.String())
+		}
 	}
 }
 
-func TestListFolderReadsOneEntry(t *testing.T) {
-	empty, full := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(full, "a"), nil, 0o600); err != nil {
+// The scanner never follows a link, so a linked folder fails its scan.
+func TestCheckFailsForALinkedFolder(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "synthetic-link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
 		t.Fatal(err)
 	}
-	if err := realListFolder(empty); err != nil {
-		t.Fatalf("empty: %v", err)
-	}
-	if err := realListFolder(full); err != nil {
-		t.Fatalf("full: %v", err)
-	}
-	if err := realListFolder(filepath.Join(empty, "gone")); err == nil {
-		t.Fatal("a missing folder was listed")
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkFolder(r, "linked", link)
+	if r.failures != 1 || !strings.Contains(out.String(), "FAIL  folder linked: the scanner cannot open it") || strings.Contains(out.String(), "synthetic") {
+		t.Fatalf("linked folder: %q", out.String())
 	}
 }
-
-var realListFolder = listFolder
 
 func TestCheckRefusesBadArguments(t *testing.T) {
 	if code, out, diag := runCmd("check", "-state", "x"); code != exitUsage || out != "" || !strings.HasPrefix(diag, "Usage: collector check") {

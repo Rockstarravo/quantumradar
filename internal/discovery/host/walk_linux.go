@@ -46,26 +46,14 @@ func Walk(ctx context.Context, root string, limits Limits, visit func(string, *o
 	if err := ctx.Err(); err != nil {
 		return Stats{}, err
 	}
-	rootFD, err := unix.Openat2(unix.AT_FDCWD, root, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
-	})
+	dir, fdDirectory, err := openRoot(root)
 	if err != nil {
-		return Stats{}, ErrRoot
+		return Stats{}, err
 	}
-	dir := os.NewFile(uintptr(rootFD), "scan-root")
 	defer dir.Close()
-	fdDirectory, err := unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return Stats{}, ErrRoot
-	}
 	defer unix.Close(fdDirectory)
-	var fs unix.Statfs_t
-	if err := unix.Fstatfs(fdDirectory, &fs); err != nil || fs.Type != unix.PROC_SUPER_MAGIC {
-		return Stats{}, ErrRoot
-	}
 
-	walker := traversal{root: rootFD, descriptors: fdDirectory, remaining: limits.MaxEntries, maxDepth: limits.MaxDepth, visit: visit, exclude: limits.Exclude}
+	walker := traversal{root: int(dir.Fd()), descriptors: fdDirectory, remaining: limits.MaxEntries, maxDepth: limits.MaxDepth, visit: visit, exclude: limits.Exclude}
 	err = walker.directory(ctx, dir, "", 0)
 	return walker.stats, err
 }
@@ -152,4 +140,45 @@ func (w *traversal) entry(ctx context.Context, path string, depth int) error {
 		w.stats.Visited++
 	}
 	return ctx.Err()
+}
+
+// openRoot opens a scan root without following links, and the descriptor
+// folder the walk reopens entries through. Every failure is ErrRoot, which
+// names no path.
+func openRoot(root string) (dir *os.File, descriptors int, err error) {
+	rootFD, err := unix.Openat2(unix.AT_FDCWD, root, &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
+	})
+	if err != nil {
+		return nil, -1, ErrRoot
+	}
+	dir = os.NewFile(uintptr(rootFD), "scan-root")
+	descriptors, err = unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		dir.Close()
+		return nil, -1, ErrRoot
+	}
+	var fs unix.Statfs_t
+	if err := unix.Fstatfs(descriptors, &fs); err != nil || fs.Type != unix.PROC_SUPER_MAGIC {
+		dir.Close()
+		unix.Close(descriptors)
+		return nil, -1, ErrRoot
+	}
+	return dir, descriptors, nil
+}
+
+// CheckRoot reports whether Walk could start at root: it opens it the same
+// way, with the same rights, and reads one name.
+func CheckRoot(root string) error {
+	dir, descriptors, err := openRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	defer unix.Close(descriptors)
+	if _, err := dir.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return ErrRoot
+	}
+	return nil
 }

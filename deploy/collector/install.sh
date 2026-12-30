@@ -86,12 +86,35 @@ timer=/etc/systemd/system/quantumradar-collector.timer
 [ "$purge" = 0 ] || [ "$mode" = uninstall ] || die "--purge goes with --uninstall"
 
 # check runs the installed collector's own check as its account, with the
-# server address the service uses. Its exit status is the check's.
+# server address the service uses and under the service's own restrictions:
+# every setting of its [Service] section, read from the installed file, so
+# the check opens folders exactly as a scan does. Its exit status is the
+# check's.
 check() {
   url=$(sed -n 's/^ExecStart=.* -server \(https:[^ ]*\) .*/\1/p' "$unit")
   [ -n "$url" ] || die "the service file names no server; install again"
   echo "Checking the collector:"
-  runuser -u "$user" -- "$bin" check -state "$state" -server "$url" -ca "$conf/ca.pem" -policy "$conf/policy.json"
+  set -- "$bin" check -state "$state" -server "$url" -ca "$conf/ca.pem" -policy "$conf/policy.json"
+  if [ -d /run/systemd/system ]; then
+    # Settings go in front of the command, one -p each.
+    set -- -- "$@"
+    while IFS= read -r setting; do
+      [ -z "$setting" ] || set -- -p "$setting" "$@"
+    done <<SETTINGS
+$(sed -n '/^\[Service\]$/,/^\[/p' "$unit" | grep -E '^[A-Za-z]+=' | grep -Ev '^(Type|ExecStart|SuccessExitStatus)=')
+SETTINGS
+    checked_with=0
+    systemd-run --quiet --wait --pipe --collect "$@" </dev/null || checked_with=$?
+  else
+    echo "warn  systemd is not running, so this check runs without the service's restrictions"
+    checked_with=0
+    runuser -u "$user" -- "$@" || checked_with=$?
+  fi
+  if grep -q '^RestrictSUIDSGID=yes' "$unit"; then
+    echo "This service file is from an older installer and stops every scan from opening its folders." >&2
+    echo "Run the installer again on this host, as for a new collector. The enrollment is kept." >&2
+  fi
+  return "$checked_with"
 }
 
 installed() { [ -x "$bin" ] && [ -f "$unit" ]; }
@@ -272,7 +295,6 @@ ProtectClock=yes
 ProtectHostname=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
-RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
