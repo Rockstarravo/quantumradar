@@ -2211,3 +2211,29 @@ The browser test "the keyboard reaches the skip button, every section and the us
 - **Refused reads**: the console waits as long as `Retry-After` says, at most 5 seconds, then reads again, at most twice. Without a wait it can read, it waits 1 second. The page shows that it is loading meanwhile; after the last try it shows the error and "Try again", as before.
 - **Never repeated**: a write, any other refusal, and a read whose page has been left.
 - **Checked**: the full browser suite passed ten times out of ten (71 of 71 each, light and dark), as five runs in a row on each of two fresh quickstarts side by side.
+
+## Tester fixes, wider default scan and an honest scan note (2026-12-30)
+
+**Owner decisions**: the eight lines dated 2026-12-30 in [Decisions](DECISIONS.md).
+
+- **Installed collector**: every scan by the installed service failed. Cause, reproduced on systemd 255: `RestrictSUIDSGID=yes` makes systemd refuse `openat2`, which the scanner opens every folder with, because a filter cannot see the mode behind its pointer. With the line the first scan failed with 0 observations; without it the same scan was partial with 113.
+  - **Given up**: systemd no longer stops the service from creating set-user-ID or set-group-ID files.
+  - **Still in place**: `NoNewPrivileges`, an account without privileges, no capabilities unless `--read-all`, and only the state folder writable, so such a file could only belong to that account and sit in its private folder.
+  - The installer's check now opens folders as the scanner does, under the unit's own settings, and says `FAIL` where it only warned. A failed scan names the folder in the journal and on its page.
+- **Certificates**: a file with several certificates gave one finding, because all shared the file's locator. The first keeps it, so existing findings keep their identity; later ones add their position. Reordering a bundle therefore shows as changes. On an Ubuntu 24.04 host the system root bundle holds 112 certificates, so it now gives 112 findings where it gave one.
+- **Quickstart sign-in**: Keycloak's data is on the volume `qr-keycloak`.
+- **Scan note**: recorded by the collector, stored in `scan.note` (migration 0014), returned by the scans API and shown on the scan's page. It holds folder names, file types, reasons and counts, never a path. The server refuses a complete scan whose note says something was skipped, or leaves out a folder or detector of the scope. A collector from before the note still works; a server from before it refuses the note, so upgrade the server first.
+- **File picking** moved to one list, `internal/discovery/host/filetypes.go`, which the note shows. A file no chosen detector reads is no longer opened. A name such as `ld.so.conf` no longer counts as an unreadable program: only a file that starts as an ELF file does.
+- **Default folders**: twelve, with those missing on a host left out. A default folder that is a link into another selected one is read there. One that links elsewhere cannot be opened, so the check fails and names it.
+- **Schedule**: a partial full scan now counts. Tests cover a fixed interval, a daily time, an older scope and Scan now, each seen failing first.
+- **Images**: the scanner image holds `LICENSE` and `THIRD_PARTY_NOTICES.txt`; `node:22-trixie-slim` and `debian:trixie-slim` are at the digests of #107.
+
+**Measured** on arm64 containers on a developer's machine, not on a customer's host:
+
+| What | Result |
+| --- | --- |
+| Synthetic benchmark, 10,000 files, pinned to one CPU, 2 CPU and 4 GiB cgroup, 3 runs | 0.07 s, at most 0.06 CPU seconds, memory bound 51,264 KiB |
+| Synthetic benchmark, 200,000 entries, same limits, 3 runs | 0.37 to 0.45 s, 0.36 to 0.44 CPU seconds, memory bound 51,576 KiB |
+| First default scan of the installed service, Ubuntu 24.04 with few packages | 1.4 s for the whole service run, Partial: 114 certificates, 42 programs or libraries, 5 packages |
+
+These files were in the page cache or empty, so a real disk will be slower. **Before the release**, a scan still has to be tried on a real host with 2 vCPUs and 4 GiB.
