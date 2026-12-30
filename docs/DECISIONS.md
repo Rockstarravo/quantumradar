@@ -24,7 +24,7 @@ An open line is not a go-ahead to build it. What goes into v0.1.0 is in the [rel
 - [x] **A new host starts with the usual crypto places and all five detectors, with /etc alone as a choice** (2026-12-30). `usualFolders` in `web/src/hostScope.ts`, `usual_folders` in `deploy/collector/install.sh`. The list itself is a proposal for the owner's review. The quickstart's test host stays on `/etc`.
 - [x] **One scan reads up to 200,000 entries in each folder; the 5-minute stop stays** (2026-12-30). Replaces 10,000. `maxFolderEntries` in `cmd/collector/agent_linux.go`.
 - [x] **Every host scan says what it covered and what it skipped** (2026-12-30). `internal/contracts/note.go`, migration 0014, `web/src/views/ScanNote.tsx`.
-- [x] **Only the standard file types are read; other names are counted, not opened up** (2026-12-30). `internal/discovery/host/filetypes.go`.
+- [x] **Only the standard file types are read; other names are counted, not opened up** (2026-12-30). `internal/discovery/host/filetypes_linux.go`.
 - [x] **Advice to move to something else ends with "Before you remove this, check which clients still use it."** (2026-12-30). `web/src/priority.ts`.
 - [x] **A partial scan waits for its normal schedule, as a complete one does** (2026-12-30). Replaces "partial and failed scans do not postpone a due scan". It still never confirms a removal. `internal/inventory/plans.go`.
 - [x] **The installed collector's service runs without `RestrictSUIDSGID`; every other protection stays** (2026-12-30). `deploy/collector/install.sh`; what that gives up is in [Status](STATUS.md).
