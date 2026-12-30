@@ -9,7 +9,8 @@ cat <<MSG
 
   Console:   https://localhost:10443
   Sign in:   admin / $(cat /config/server/admin-initial-password)
-             (you choose a new password at the first sign-in)
+             (this password works only until the first sign-in; you choose
+             your own there, and it stays after a stop and a new start)
 
   The browser warns about the development certificate. To trust it, save it
   with:  docker compose cp server:/config/public/ca.pem quantumradar-ca.pem

@@ -88,6 +88,8 @@ services:
       - 127.0.0.1:8843:8843
     volumes:
       - qr-config:/config:ro
+      # Users, passwords and the realm, so a stop keeps them.
+      - qr-keycloak:/opt/keycloak/data
     depends_on:
       init:
         condition: service_completed_successfully
@@ -196,5 +198,6 @@ services:
 volumes:
   qr-config:
   qr-database:
+  qr-keycloak:
   qr-enroll:
   qr-test-host:
