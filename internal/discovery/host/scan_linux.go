@@ -263,12 +263,15 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 		} else {
 			detector.Visited++
 		}
-		locator := scanLocator(key[:], "file:"+path)
-		for _, observation := range observations {
+		for i, observation := range observations {
 			if observation.Evidence == "" {
 				observation.Evidence = "public_metadata"
 			}
-			observation.Locator = locator
+			identity := "file:" + path
+			if observation.Certificate != nil {
+				identity = certificateIdentity(path, i)
+			}
+			observation.Locator = scanLocator(key[:], identity)
 			report.Observations = append(report.Observations, observation)
 		}
 		return nil
@@ -301,6 +304,17 @@ func configurationDialect(name string) string {
 	default:
 		return ""
 	}
+}
+
+// certificateIdentity tells the certificates of one file apart by their
+// position in it, counted from 0. The first keeps the file's own identity,
+// so a file with one certificate is known as before. A path never holds a
+// NUL byte, so no other file's path reads like a later position.
+func certificateIdentity(path string, position int) string {
+	if position == 0 {
+		return "file:" + path
+	}
+	return "file:" + path + "\x00certificate:" + strconv.Itoa(position+1)
 }
 
 func scanLocator(key []byte, identity string) string {
