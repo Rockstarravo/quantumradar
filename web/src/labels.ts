@@ -929,7 +929,7 @@ export const enrollText = {
   server: "Server address",
   serverHint: "The host name or address the host uses to reach this server, without a port.",
   release: "Collector release",
-  releaseHint: "The release to install, such as v1.2.3.",
+  releaseHint: "The release to install, such as v1.2.3, or v1.2.3-rc.1 for a trial release.",
   run: "Run on the host",
   command: "Install command",
   copyCommand: "Copy command",

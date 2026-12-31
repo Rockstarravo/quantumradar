@@ -118,7 +118,7 @@ The web console in `web/` is a view over the operator API. It opens on a Home pa
   -public-origin https://localhost:10443 -web-root "$PWD/web/dist"
 ```
 
-To fill in the console's install command, give the server `-collector-ca FILE` (the CA certificate collectors trust for the server's TLS; `public/ca.pem` in a quickstart) and `-collector-release vX.Y.Z`. `-collector-host` names the server as hosts reach it; it defaults to the host name in `-public-origin`. Operators read these from `GET /v1/install`; the console asks for anything not set. The server accepts only certificates in the CA file and re-encodes them, so nothing else in it can reach a browser.
+To fill in the console's install command, give the server `-collector-ca FILE` (the CA certificate collectors trust for the server's TLS; `public/ca.pem` in a quickstart) and `-collector-release vX.Y.Z` (or `vX.Y.Z-rc.N` for a trial release). `-collector-host` names the server as hosts reach it; it defaults to the host name in `-public-origin`. Operators read these from `GET /v1/install`; the console asks for anything not set. The server accepts only certificates in the CA file and re-encodes them, so nothing else in it can reach a browser.
 
 `-web-root` needs browser login. The server then serves `/`, which is `index.html`, and the files directly under `/assets/` to anyone, because they hold no data. Every read the console makes is authenticated with the session cookie, and every other path still needs credentials. The page runs under its own Content-Security-Policy:
 - only scripts, styles and connections from the same origin;
@@ -197,7 +197,7 @@ for component in server scanner; do
 done
 ```
 
-Use `quantumradar setup -release "$tag"` with the usual setup arguments and `deploy/collector/install.sh --version "$tag"` with the usual enrollment arguments. The console install command accepts stable releases only. Candidate setup leaves `QR_COLLECTOR_RELEASE=` empty to keep that suggestion off. Remove the override when switching to a stable `QR_VERSION`.
+Use `quantumradar setup -release "$tag"` with the usual setup arguments and `deploy/collector/install.sh --version "$tag"` with the usual enrollment arguments. The console's install command accepts a release candidate as well, and setup passes it on as it does a stable release, so the console offers the candidate's install command.
 
 After the rehearsal, record the run and digests. From the download directory, return to the checkout and confirm the candidate name before deleting the GitHub pre-release and its remote and local tags.
 

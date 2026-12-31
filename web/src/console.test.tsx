@@ -12,7 +12,7 @@ import { folderProblem, overlapping, policyJSON, selectorFlags, usualFolders } f
 import { ApiError, api, csrfToken, describe, getJSON, isDisplayName, isToken, logout as signOut, sentences, tidyName } from "./api";
 import { usePoll } from "./usePoll";
 import { useLoad } from "./useLoad";
-import { installCommand, remaining, usableCA } from "./install";
+import { installCommand, releasePattern, remaining, usableCA } from "./install";
 import { FirstScan } from "./views/FirstScan";
 import { Enrollment, pollMs, secretMs } from "./views/Enrollment";
 import { OutcomeLine, useAction, words } from "./useAction";
@@ -2858,6 +2858,35 @@ group("install command", () => {
     expect(installCommand("[fd00::1]", "v10.0.1", testCA + testCA, "")).toContain(
       `${tail} --server [fd00::1] --ca quantumradar-ca.pem --ask-authorization --version v10.0.1`,
     );
+  });
+  it("fills in a trial release with its whole version", () => {
+    expect(installCommand("qr.example", "v0.1.0-rc.1", testCA, "")).toBe(
+      [
+        "cat > quantumradar-ca.pem <<'QUANTUMRADAR_CA_END'",
+        "-----BEGIN CERTIFICATE-----",
+        "MIIBszCCAVmgAwIBAgIUQ0E=",
+        "-----END CERTIFICATE-----",
+        "QUANTUMRADAR_CA_END",
+        "curl -fsSLO https://github.com/Rockstarravo/quantumradar/releases/download/v0.1.0-rc.1/collector-install.sh &&",
+        "curl -fsSLO https://github.com/Rockstarravo/quantumradar/releases/download/v0.1.0-rc.1/SHA256SUMS &&",
+        "sha256sum --ignore-missing -c SHA256SUMS &&",
+        "sudo sh collector-install.sh --server qr.example --ca quantumradar-ca.pem --ask-authorization --version v0.1.0-rc.1",
+      ].join("\n"),
+    );
+    expect(releasePattern.test("v1234.0.0-rc.1234")).toBe(true);
+    // The same forms install.sh refuses, and the same number limits as the release itself.
+    for (const release of [
+      "v1.2.3-rc.",
+      "v1.2.3-rc",
+      "v1.2.3-beta.1",
+      "v1.2.3-RC.1",
+      "v1.2.3-rc.1.2",
+      "v1.2.3-rc.12345",
+      "v1.2.3-rc.1 && id",
+      "v1.2.3-rc.1\n",
+      " v1.2.3-rc.1",
+    ])
+      expect(installCommand("qr.example", release, testCA, "")).toBe("");
   });
   it("never carries anything that is not in an accepted form", () => {
     for (const server of ["", "qr.example; rm -rf /", "$(id)", "qr example", "qr.example:8443", "a\nb"])

@@ -303,7 +303,7 @@ func newBrowserLogin(issuer, clientID, secretFile, origin, tokenURL string, clie
 // Install-setting checks: the same forms deploy/collector/install.sh accepts.
 var (
 	installHost    = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}$|^\[[0-9A-Fa-f:]{2,39}\]$`)
-	installRelease = regexp.MustCompile(`^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
+	installRelease = regexp.MustCompile(`^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-rc\.[0-9]{1,4})?$`)
 )
 
 // maxCollectorCABytes bounds -collector-ca, which the console shows.
@@ -328,7 +328,7 @@ func installSettings(origin, host, caFile, release string) (httpapi.InstallSetti
 	}
 	out.Server = host
 	if release != "" && !installRelease.MatchString(release) {
-		return out, usageError("-collector-release must look like v1.2.3")
+		return out, usageError("-collector-release must look like v1.2.3 or v1.2.3-rc.1")
 	}
 	out.Release = release
 	if caFile == "" {

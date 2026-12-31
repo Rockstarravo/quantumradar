@@ -11,9 +11,10 @@ export interface InstallSettings {
 
 const repo = "https://github.com/Rockstarravo/quantumradar";
 
-// The same forms as install.sh's --server and --version checks.
+// The same forms as install.sh's --server and --version checks: a release
+// is vX.Y.Z, or vX.Y.Z-rc.N for a trial release, each number at most 4 digits.
 export const serverPattern = /^[A-Za-z0-9.-]{1,253}$|^\[[0-9A-Fa-f:]{2,39}\]$/;
-export const releasePattern = /^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/;
+export const releasePattern = /^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-rc\.[0-9]{1,4})?$/;
 // One or more PEM certificates, as the server re-encodes them: base64 in
 // whole 4-character groups, at most 64 to a line.
 const caPattern = /^(-----BEGIN CERTIFICATE-----\n(?:(?:[A-Za-z0-9+/=]{4}){1,16}\n)+-----END CERTIFICATE-----\n)+$/;

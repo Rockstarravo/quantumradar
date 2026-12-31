@@ -1814,7 +1814,7 @@ components:
           description: PEM certificates collectors trust for the server's TLS, or empty.
         release:
           type: string
-          pattern: ^(v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})?$
+          pattern: ^(v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-rc\.[0-9]{1,4})?)?$
     Collector:
       type: object
       additionalProperties: false
