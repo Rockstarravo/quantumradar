@@ -620,11 +620,6 @@ func writeConfig(dir string, in setupInputs) error {
 	}
 	var b strings.Builder
 	b.WriteString("# Written by quantumradar setup. To upgrade, change QR_VERSION, then\n# docker compose pull && docker compose up -d\n")
-	// The console can only suggest stable collector downloads. Keep the
-	// candidate image, but leave the optional install suggestion unset.
-	if strings.Contains(in.release, "-rc.") {
-		b.WriteString("# Remove this override when switching to a stable release.\nQR_COLLECTOR_RELEASE=\n")
-	}
 	for _, kv := range env {
 		if !envValue.MatchString(kv[1]) {
 			return fmt.Errorf("refusing to write %s: unexpected characters", kv[0])

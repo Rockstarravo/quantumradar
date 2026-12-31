@@ -31,8 +31,10 @@
 # --binary/--sha256     a collector binary you downloaded, and its checksum
 # --version       vX.Y.Z or vX.Y.Z-rc.N. Download its collector for this machine and
 #                 check it against the release's SHA256SUMS
-# --selector      handle=absolute-root, repeatable: what scopes may scan here
-#                 (default etc=/etc). The server only ever sees the handle.
+# --selector      handle=absolute-root, repeatable: what scopes may scan here.
+#                 Without one, the usual places for crypto (usual_folders
+#                 below); those this host does not have are left out. A folder
+#                 named here must exist. The server only ever sees the handle.
 # --read-all      let the collector read files only root can read, with
 #                 CAP_DAC_READ_SEARCH; without it such files are skipped and
 #                 the scan is reported as partial
@@ -45,6 +47,24 @@ user=quantumradar-collector
 state=/var/lib/quantumradar
 conf=/etc/quantumradar
 bin=/usr/local/bin/quantumradar-collector
+
+# The usual places for crypto, as handle=root. The console offers a new host
+# the same list (usualFolders in web/src/hostScope.ts), and a test fails when
+# the two differ: change both.
+usual_folders='
+etc=/etc
+local-etc=/usr/local/etc
+local-nginx=/usr/local/nginx/conf
+local-certificates=/usr/local/share/ca-certificates
+opt=/opt
+srv=/srv
+dpkg=/var/lib/dpkg
+programs=/usr/bin
+system-programs=/usr/sbin
+local-programs=/usr/local/bin
+libraries-amd64=/usr/lib/x86_64-linux-gnu
+libraries-arm64=/usr/lib/aarch64-linux-gnu
+'
 
 die() { echo "install.sh: $*" >&2; exit 2; }
 
@@ -86,12 +106,35 @@ timer=/etc/systemd/system/quantumradar-collector.timer
 [ "$purge" = 0 ] || [ "$mode" = uninstall ] || die "--purge goes with --uninstall"
 
 # check runs the installed collector's own check as its account, with the
-# server address the service uses. Its exit status is the check's.
+# server address the service uses and under the service's own restrictions:
+# every setting of its [Service] section, read from the installed file, so
+# the check opens folders exactly as a scan does. Its exit status is the
+# check's.
 check() {
   url=$(sed -n 's/^ExecStart=.* -server \(https:[^ ]*\) .*/\1/p' "$unit")
   [ -n "$url" ] || die "the service file names no server; install again"
   echo "Checking the collector:"
-  runuser -u "$user" -- "$bin" check -state "$state" -server "$url" -ca "$conf/ca.pem" -policy "$conf/policy.json"
+  set -- "$bin" check -state "$state" -server "$url" -ca "$conf/ca.pem" -policy "$conf/policy.json"
+  if [ -d /run/systemd/system ]; then
+    # Settings go in front of the command, one -p each.
+    set -- -- "$@"
+    while IFS= read -r setting; do
+      [ -z "$setting" ] || set -- -p "$setting" "$@"
+    done <<SETTINGS
+$(sed -n '/^\[Service\]$/,/^\[/p' "$unit" | grep -E '^[A-Za-z]+=' | grep -Ev '^(Type|ExecStart|SuccessExitStatus)=')
+SETTINGS
+    checked_with=0
+    systemd-run --quiet --wait --pipe --collect "$@" </dev/null || checked_with=$?
+  else
+    echo "warn  systemd is not running, so this check runs without the service's restrictions"
+    checked_with=0
+    runuser -u "$user" -- "$@" || checked_with=$?
+  fi
+  if grep -q '^RestrictSUIDSGID=yes' "$unit"; then
+    echo "This service file is from an older installer and stops every scan from opening its folders." >&2
+    echo "Run the installer again on this host, as for a new collector. The enrollment is kept." >&2
+  fi
+  return "$checked_with"
 }
 
 installed() { [ -x "$bin" ] && [ -f "$unit" ]; }
@@ -145,7 +188,8 @@ else
   for u in "$enroll_url" "$collector_url"; do
     printf '%s' "$u" | grep -Eq '^https://[][A-Za-z0-9.:-]+$' || die "server URLs must be https://host[:port]"
   done
-  [ -n "$selectors" ] || selectors=etc=/etc
+  usual=
+  if [ -z "$selectors" ]; then selectors=$usual_folders usual=1; fi
 
   # The policy: handles are tokens, roots are plain absolute paths, so the
   # JSON needs no escaping.
@@ -155,8 +199,16 @@ else
     handle=${s%%=*} root=${s#*=}
     printf '%s' "$handle" | grep -Eq '^[A-Za-z0-9_.:-]{1,96}$' || die "selector handle $handle is not a token"
     printf '%s' "$root" | grep -Eq '^/[A-Za-z0-9_./-]*$' || die "selector root $root must be an absolute path"
-    [ -d "$root" ] || die "selector root $root is not a directory"
-    policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]}"
+    [ "$root" != / ] || die "selector root / is the whole host; name the folders to scan"
+    # A usual folder may be missing: the collector is told which ones are
+    # usual, leaves out those it does not find, and every scan says so.
+    default=
+    if [ -n "$usual" ]; then
+      default=',"default":true'
+    else
+      [ -d "$root" ] || die "selector root $root is not a directory"
+    fi
+    policy="$policy$sep\"$handle\":{\"root\":\"$root\",\"exclude\":[]$default}"
     sep=,
   done
   policy="$policy}}"
@@ -272,7 +324,6 @@ ProtectClock=yes
 ProtectHostname=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
-RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native

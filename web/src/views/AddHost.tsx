@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api, isDisplayName, isToken, tidyName } from "../api";
 import { detectorLabel, fleetText, freshnessText, scheduleText, scopeText, wizardText as text } from "../labels";
 import { contextSummary } from "../priority";
-import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, type Folder } from "../hostScope";
+import { folderProblem, hostDetectors, overlapping, policyJSON, selectorFlags, usualFolders, type Folder } from "../hostScope";
 import { OutcomeLine, useAction } from "../useAction";
 import { Enrollment } from "./Enrollment";
 import { defaultSchedule, Schedule, scheduleFields } from "./Schedule";
@@ -19,6 +19,7 @@ import {
   List,
   Muted,
   Section,
+  SelectField,
   Stack,
   Steps,
   Text,
@@ -27,6 +28,10 @@ import {
 const review = 3;
 const install = 4;
 const firstScan = 5;
+// Which folders a new host starts with: the usual places, /etc alone, or
+// those someone types.
+type Place = keyof typeof text.places;
+const onlyEtc: Folder[] = [{ handle: "etc", root: "/etc" }];
 // What ranking uses until someone sets the host's details.
 const undescribed = { sensitivity: "unknown", confidentialityYears: null, exposure: "unknown", criticality: "unknown", revision: 0 };
 
@@ -41,9 +46,11 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [group, setGroup] = useState("default");
-  const [detectors, setDetectors] = useState(() => new Set(hostDetectors.filter((d) => d.byDefault).map((d) => d.id)));
+  const [detectors, setDetectors] = useState(() => new Set(hostDetectors.map((d) => d.id)));
   const [schedule, setSchedule] = useState(defaultSchedule);
-  const [folders, setFolders] = useState<Folder[]>([{ handle: "etc", root: "/etc" }]);
+  const [place, setPlace] = useState<Place>("usual");
+  const [own, setOwn] = useState<Folder[]>(onlyEtc);
+  const folders = place === "usual" ? usualFolders : place === "etc" ? onlyEtc : own;
   const [tried, setTried] = useState(false);
   // Once the host is registered, its name and group are fixed: the same
   // ID with another name would be refused.
@@ -175,9 +182,23 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
             form(
               <>
                 <Text>{text.policy}</Text>
-                <FolderRows folders={folders} onChange={setFolders} tried={tried} />
-                <Suggestions folders={folders} detectors={detectors} onAdd={(f) => setFolders((cur) => [...cur, f])} />
-                <CodeBlock title={text.policyPath} label={text.policyLabel} text={policyJSON(folders)} />
+                <SelectField
+                  label={text.where}
+                  value={place}
+                  options={Object.entries(text.places).map(([value, label]) => ({ value, label }))}
+                  onChange={(v) => setPlace(v as Place)}
+                  hint={place === "usual" ? text.usualHint : place === "etc" ? text.etcHint : text.ownHint}
+                />
+                {place === "own" && <FolderRows folders={own} onChange={setOwn} tried={tried} />}
+                <Suggestions
+                  folders={folders}
+                  detectors={detectors}
+                  onAdd={(f) => {
+                    setOwn([...folders, f]);
+                    setPlace("own");
+                  }}
+                />
+                <CodeBlock title={text.policyPath} label={text.policyLabel} text={policyJSON(folders, place === "usual")} />
               </>,
             )}
           {step === review && (
@@ -200,7 +221,10 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
                       .join(", "),
                   },
                   { label: text.scanned, value: `${scheduleText(schedule)}. ${freshnessText(schedule.freshnessHours)}` },
-                  { label: text.folders, value: folders.map((f) => `${f.handle} (${f.root})`).join(", ") },
+                  {
+                    label: text.folders,
+                    value: `${place === "usual" ? `${text.usualFolders(folders.length)}: ` : ""}${folders.map((f) => `${f.handle} (${f.root})`).join(", ")}`,
+                  },
                   {
                     label: text.details,
                     value: (
@@ -227,7 +251,7 @@ export function AddHost({ onChanged, onClose }: { onChanged: () => void; onClose
               {step === install && <Banner tone="success">{text.added(displayName)}</Banner>}
               <Enrollment
                 assetId={ids.asset}
-                selectors={selectorFlags(folders)}
+                selectors={place === "usual" ? "" : selectorFlags(folders)}
                 onEnrolled={() => {
                   onChanged();
                   setStep(firstScan);

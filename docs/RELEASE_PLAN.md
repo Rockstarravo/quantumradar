@@ -1,6 +1,6 @@
 # Release plan
 
-What v0.1.0 holds, and what waits. Checked against `main` at 2cac9b3 (2026-12-28), plus the pull request that added this page.
+What v0.1.0 holds, and what waits. Checked against `main` at 2cac9b3 (2026-12-28), plus the pull request that added this page. The lines on rehearsing a release, scanning the pinned tools and the notices file were checked again at 542ff1b (2026-12-30).
 
 **Status: the owner set the date, the features and the order they ship in on 2026-12-25, and moved file paths to v0.2 on 2026-12-27.** No work starts from this page alone.
 
@@ -60,12 +60,12 @@ Found while checking `main`. The owner has not said whether these belong in v0.1
 
 - The scanner reading `gss-*` SSH key exchange names. The rules already rate them.
 - The 30-minute load gate with priorities on. It passed on 2026-12-11, before ranking existed, and no later full run is recorded.
-- Scanning the pinned tools on pull requests that change them. Only the daily watch does.
-- The third-party notices file in the released collector archive. Only the server image carries it.
+- Done: scanning the pinned tools on pull requests that change them. Stage 3 runs `scripts/ci/osv.sh --tools-if-changed` (#112).
+- Done: the third-party notices file among the released collector files. `scripts/ci/release-files.sh` adds it (#112).
 
 ## Before the first tag
 
-- [ ] Decide how to rehearse. The workflow accepts only `vX.Y.Z` tags, so a release candidate cannot be tried today.
+- [ ] Rehearse a release. The workflow accepts release candidates such as `v0.1.0-rc.1` (#112), so a rehearsal uses one; see [Releases](DEVELOPMENT.md#releases). None has run yet.
 - [ ] Decide the license of the built-in rules. They ship under the repository's MIT license until then.
 - [ ] Repository settings only the owner can change or check: the `release` environment needs the owner's approval, `main` requires "✅ All required checks", CodeQL and one review, and private vulnerability reporting is on.
 - [ ] After the first push, make the two GHCR images public.

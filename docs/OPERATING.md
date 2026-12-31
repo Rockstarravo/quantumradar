@@ -10,7 +10,7 @@ With Docker and Compose v2, one command starts QuantumRadar itself: PostgreSQL, 
 docker compose up -d && docker compose logs -f welcome
 ```
 
-The `welcome` step prints the console's address, `https://localhost:10443`, and the first password of the `admin` user. Keycloak asks for a new password at the first sign-in. No host is registered yet: add one in the console (Fleet, Add a host) and install its collector, as in production. `docker compose down -v` removes everything, data included.
+The `welcome` step prints the console's address, `https://localhost:10443`, and the first password of the `admin` user. Keycloak asks for a new password at the first sign-in. No host is registered yet: add one in the console (Fleet, Add a host) and install its collector, as in production. `docker compose down` stops it and keeps everything: hosts, findings, and the administrator's own password. `docker compose down -v` removes everything, data and sign-in included. A quickstart started before Keycloak had a volume of its own (2026-12-30) loses its sign-in one last time, when it is next stopped or updated: afterwards the first password, printed by `welcome`, works again until the next first sign-in.
 
 ### Preflight check
 
@@ -20,7 +20,7 @@ To check the whole path on this machine before adding real hosts, start the quic
 docker compose --profile preflight-check up -d
 ```
 
-It adds one host, `preflight-test-host`, in a container of its own, by the same steps an operator follows: the host and its scope are registered, an enrollment is issued, and the host's collector enrolls with it, receives its own client certificate and connects to the server with it. It then scans that container's `/etc` every 15 minutes, as an installed collector's timer does, and its findings appear in the console within a minute or two. A scan of `/etc` usually ends Partial, and the console says why: symbolic links are never followed and some files, such as `/etc/shadow`, cannot be read by the collector's user.
+It adds one host, `preflight-test-host`, in a container of its own, by the same steps an operator follows: the host and its scope are registered, an enrollment is issued, and the host's collector enrolls with it, receives its own client certificate and connects to the server with it. It checks in every 15 minutes, as an installed collector's timer does, and scans that container's `/etc` about every 12 hours. Its findings appear in the console within a minute or two. A scan of `/etc` usually ends Partial, and the console says why: `/etc` holds symbolic links, which are never followed.
 
 The first start runs `server init`. It generates the following into a Docker volume:
 - a development TLS root, `public/ca.pem`, and certificates for the server and Keycloak;
@@ -33,11 +33,31 @@ To skip the build, use a published image: `QR_IMAGE=ghcr.io/rockstarravo/quantum
 
 ### Scan schedules
 
-In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12, 24 and 168 hours (weekly) give freshness limits of 2, 8, 15, 30 and 210 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. Partial and failed scans do not postpone a due scan.
+In Fleet, select **Add a host** or **Manage** and choose the scan frequency for each host scope. New scopes in the console default to 24 hours. The choices of 1, 6, 12, 24 and 168 hours (weekly) give freshness limits of 2, 8, 15, 30 and 210 hours respectively. The grace period is 25% rounded up to whole hours. A scope revision starts with an immediate scan, then follows fixed intervals anchored at its creation or an optional daily time in UTC. A late collector catches up once. A complete or partial scan counts for the schedule, so the next one waits for its normal time. A failed scan does not count: the host is scanned again at the collector's next check-in.
 
-**Scan now** queues a request for an assigned collector. The collector checks for due work on its existing timer (15 minutes by default). Offline hosts wait until they reconnect. Requests coalesce until a complete full scan is sealed. An extra scan preserves fixed slots. Existing legacy scopes retain their rolling schedule until you select a frequency. Keep the check-in interval shorter than the scan interval.
+**Scan now** queues a request for an assigned collector. The collector checks for due work on its existing timer (15 minutes by default). Offline hosts wait until they reconnect. Requests coalesce until a complete or partial full scan is sealed. An extra scan preserves fixed slots. Existing legacy scopes retain their rolling schedule until you select a frequency. Keep the check-in interval shorter than the scan interval.
 
 Operators can include `scanHours` and optional `dailyUTC` (HH:MM for 24 hours) with the corresponding `freshnessHours` in a scope revision. Omitting the interval uses legacy timing. To queue an existing plan, send an empty POST to `/v1/assets/{assetId}/scopes/{scopeId}/scan`. HTTP 202 acknowledges queuing only. The usual collector assignments and local policy still apply.
+
+### What a scan covers
+
+A new host starts with the usual places for crypto and all five detectors:
+
+| Folder name | Folder |
+| --- | --- |
+| `etc`, `local-etc`, `local-nginx`, `local-certificates` | `/etc`, `/usr/local/etc`, `/usr/local/nginx/conf`, `/usr/local/share/ca-certificates` |
+| `opt`, `srv` | `/opt`, `/srv` |
+| `dpkg` | `/var/lib/dpkg` |
+| `programs`, `system-programs`, `local-programs` | `/usr/bin`, `/usr/sbin`, `/usr/local/bin` |
+| `libraries-amd64`, `libraries-arm64` | `/usr/lib/x86_64-linux-gnu`, `/usr/lib/aarch64-linux-gnu` |
+
+"Only /etc" is the other ready choice in the console, and you can type folders of your own. One of the usual places that a host does not have is left out, and one that is a link into another selected folder is read there, once. A folder you type yourself has to exist. A usual place that links to somewhere outside the selected folders cannot be opened, so the check says `FAIL`: install with your own list instead. Hosts added earlier keep their folders. To widen one, run the installer again without `--selector`, then change its folder names in Fleet.
+
+Files are read by their type only: `.crt`, `.cer`, `.pem` and `.der` for certificates; `.pub`, and PEM files that start with a `PUBLIC KEY` header, for public keys; `nginx.conf`, `ssh_config`, `sshd_config` and `openssl.cnf` for settings; the dpkg database; and ELF files for programs and libraries. A certificate under another name is not found.
+
+Each scan's page says what it covered and skipped: how far it got in each folder, the file types it read, what it skipped and why, how many files it left alone because of their type, and what it did not look for. A scan is **Complete** only when nothing it was asked to read was skipped. Most default scans end **Partial**, because system folders hold symbolic links, which are never followed. A partial scan's findings count; it never marks a finding as removed.
+
+One scan reads at most 200,000 entries, 32 levels and 1 GiB in each folder, runs for at most 5 minutes and reports at most 10,000 results. The page names the limit that stopped it. A scan cut off because the service was stopped or the host restarted is not kept, so it never makes a scope wait for its next slot: the next run scans again. A scan from before 2026-12-30, or from an older collector, has no such note, and its page says so.
 
 ### Add a host
 
@@ -47,15 +67,17 @@ Without the console, register the host and its scope with `server admin` and iss
 
 ```sh
 sudo sh deploy/collector/install.sh --server SERVER-HOST --ca quantumradar-ca.pem --authorization-file authorization.txt \
-  --version vX.Y.Z --selector etc=/etc
+  --version vX.Y.Z
 ```
+
+This allows the usual places above; the scope has to name the same folders. For others, add `--selector NAME=FOLDER` for each, such as `--selector etc=/etc`.
 
 `--ask-authorization` instead of `--authorization-file` asks for it at the terminal. Either way it is only needed the first time: a host that is already enrolled is not asked again.
 
 `deploy/collector/install.sh` does the following:
 - downloads that release's collector and checks it against the release's `SHA256SUMS`, or installs a binary you give with `--binary FILE --sha256 HEX`;
 - creates the `quantumradar-collector` system user and its private state directory;
-- writes `/etc/quantumradar/policy.json` from the `--selector handle=root` options;
+- writes `/etc/quantumradar/policy.json` from the `--selector handle=root` options, or from its own list of the usual places without them;
 - enrolls once, reading the authorization from its file or the terminal, never from the command line;
 - installs a hardened systemd service with a timer that runs `managed-run` every 15 minutes (`--interval`);
 - checks the result before starting the timer, and exits non-zero if the check finds a problem.
@@ -80,6 +102,10 @@ To check a server, run `quantumradar doctor` with the flags `server serve` is gi
 - Keycloak's key set.
 
 Each line starts with `ok`, `warn` or `FAIL`, and the command exits 1 if any check failed.
+
+The installer's check opens each folder the way a scan does, under the service's own systemd restrictions, so a folder a scan could not open reads `FAIL`. Where systemd is not running it says that it checked without them. A scan that could not open a folder fails and names that folder, never its path, in the journal and on the scan's page.
+
+`--upgrade` replaces the binary only and keeps the old service file. A collector installed before 2026-12-30 has a service file that stops every scan from opening its folders: run the installer again on that host, as for a new one. Its enrollment is kept.
 
 By default the collector cannot read files that only root can read; it skips them and reports the scan as partial. `--read-all` gives it `CAP_DAC_READ_SEARCH` instead. For a quickstart reached from another machine, set `QR_EXTRA_HOSTS="name-or-address ..."` on the first `docker compose up` to add those names to the server's certificate, and publish the ports beyond 127.0.0.1.
 
@@ -117,7 +143,7 @@ docker compose exec server quantumradar doctor
 
 In Keycloak, add `https://NAME:10443/auth/callback` to the `quantumradar-web` client's redirect URIs. Then sign in at `https://NAME:10443/`. A database or Keycloak on the same machine is reachable from the containers as `host.docker.internal`.
 
-The server runs as the user who ran setup, read-only, with no Linux capabilities. The Compose project is `quantumradar-production`, so it never mixes with the quickstart. To upgrade:
+The server runs as the user who ran setup, read-only, with no Linux capabilities. The Compose project is `quantumradar-production`, so it never mixes with the quickstart. Upgrade the server before its collectors: an older server refuses the scan note a newer collector sends. To upgrade:
 1. Set `QR_VERSION` in `.env`.
 2. Run `docker compose pull && docker compose up -d`.
 

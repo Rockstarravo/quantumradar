@@ -25,6 +25,7 @@ import {
   type State,
   type TableColumn,
 } from "../ui";
+import { noteReason, ScanNote } from "./ScanNote";
 import { NextStep, PagedTable } from "./shared";
 
 // refreshMs is how often the scans pages read again while open.
@@ -69,7 +70,10 @@ export function scanChips(s: ScanStatus): { text: string; tone: State }[] {
 // partialReason says why a partial scan missed part of its scope, as one
 // sentence, or nothing when the scan is not partial or gave no reason.
 export function partialReason(s: ScanStatus): string {
-  if (s.outcome !== "partial" || s.omissions.length === 0) return "";
+  if (s.outcome !== "partial") return "";
+  const noted = s.note && noteReason(s.note);
+  if (noted) return noted;
+  if (s.omissions.length === 0) return "";
   const why = s.omissions.map(omissionText).join("; ");
   return `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
 }
@@ -216,10 +220,10 @@ function NextSteps({ scan, role, onRetried }: { scan: ScanStatus; role: Role; on
   const [outcome, run] = useAction();
   const lines: string[] = [];
   if (scan.state === "expired")
-    lines.push("The collector stopped sending before this scan finished, so it was set aside. Its next scheduled run starts a new scan.");
+    lines.push("The collector stopped sending before this scan finished, so it was set aside. A new scan starts at the collector's next check-in.");
   else if (scan.outcome === "failed")
     lines.push(
-      "The collector reported that this scan failed. It tries again on its next scheduled run. If this keeps happening, look at the collector's log on the host.",
+      `The collector reported that this scan failed. It tries again at the collector's next check-in. If this keeps happening, look at the collector's log on the host.`,
     );
   else if (scan.outcome === "partial") {
     const reason = partialReason(scan);
@@ -299,6 +303,7 @@ function ScanDetail({ id, role }: { id: string; role: Role }) {
         ]}
       />
       <NextSteps scan={s} role={role} onRetried={refresh} />
+      <ScanNote scan={s} />
       <Table
         caption={text.detectors}
         columns={coverageColumns}

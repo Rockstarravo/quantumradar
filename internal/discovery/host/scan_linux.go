@@ -13,7 +13,7 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -49,7 +49,7 @@ type DetectorCoverage struct {
 	OverBudget  int `json:"overBudget"`
 }
 
-// FileDetectors are the detectors every root walk runs.
+// FileDetectors are the detectors a root walk can run.
 var FileDetectors = []string{"x509-certificate@1", "public-key@1", "crypto-config@1", "dpkg-installed@1", "elf-needed@1"}
 
 type ScanReport struct {
@@ -60,14 +60,26 @@ type ScanReport struct {
 	Candidates    int             `json:"candidates"`
 	Unsupported   int             `json:"unsupported"`
 	Rejected      int             `json:"rejected"`
-	OverBudget    int             `json:"overBudget"`
+	// OverBudget is the sum of the three limits below.
+	OverBudget int `json:"overBudget"`
+	// TooLarge counts files over the size limit of their type, OutOfBytes
+	// those left when the amount to read was used up, and OutOfResults
+	// those whose results no longer fit.
+	TooLarge     int `json:"tooLarge"`
+	OutOfBytes   int `json:"outOfBytes"`
+	OutOfResults int `json:"outOfResults"`
 	// Unattributed counts files that hit the budget before their detector
 	// was known. Any of them leaves every file detector's coverage unknown.
 	Unattributed int `json:"unattributed"`
 	// Cancelled reports a scan stopped by its context before it finished.
-	Cancelled    bool                         `json:"cancelled"`
-	Detectors    map[string]*DetectorCoverage `json:"detectors"`
-	Observations []Observation                `json:"observations"`
+	Cancelled bool `json:"cancelled"`
+	// TimedOut reports that what stopped it was its time limit.
+	TimedOut  bool                         `json:"timedOut"`
+	Detectors map[string]*DetectorCoverage `json:"detectors"`
+	// Asked names the detectors the scan was to run, without versions; nil
+	// means all. One that was asked for but has no counts is unknown.
+	Asked        []string      `json:"-"`
+	Observations []Observation `json:"observations"`
 }
 
 // CryptoParsers provides the parser boundary for standalone detectors.
@@ -134,80 +146,84 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 			return InspectPublicKey(reader)
 		}
 	}
-	report := ScanReport{SchemaVersion: 1, Outcome: "failed", Observations: []Observation{}, Detectors: map[string]*DetectorCoverage{}}
+	report := ScanReport{SchemaVersion: 1, Outcome: "failed", Observations: []Observation{}, Detectors: map[string]*DetectorCoverage{}, Asked: limits.Detectors}
 	for _, d := range FileDetectors {
-		report.Detectors[d] = &DetectorCoverage{}
+		if report.asked(d) {
+			report.Detectors[d] = &DetectorCoverage{}
+		}
 	}
 	if maxBytes <= 0 || maxObservations <= 0 || len(processIDs) > MaxProcessTargets {
 		return report, ErrLimits
 	}
+	limits.Want = func(path string, mode os.FileMode) bool {
+		return slices.ContainsFunc(fileTypeOf(root, path, mode).detectors(), report.asked)
+	}
+	overBudget := func(reason *int) {
+		report.OverBudget++
+		*reason++
+	}
 	stats, err := Walk(ctx, root, limits, func(path string, file *os.File) error {
-		ext := strings.ToLower(filepath.Ext(path))
-		dialect := configurationDialect(filepath.Base(path))
-		isPackageDB := path == "dpkg/status" || strings.HasSuffix(path, "/dpkg/status") ||
-			(filepath.Base(filepath.Clean(root)) == "dpkg" && path == "status")
-		explicitELF := ext == ".elf" || ext == ".so" || strings.Contains(filepath.Base(path), ".so.")
-		isELF := explicitELF
-		if !explicitELF && dialect == "" && !isPackageDB {
-			switch ext {
-			case ".crt", ".cer", ".pem", ".der", ".pub":
-			default:
-				info, err := file.Stat()
-				if err != nil {
-					return ErrELFRead
-				}
-				if info.Mode().Perm()&0111 == 0 {
-					return nil
-				}
-				isELF = true
-			}
+		info, err := file.Stat()
+		if err != nil {
+			return ErrELFRead
 		}
-		if maxBytes == 0 || len(report.Observations) == maxObservations {
+		kind := fileTypeOf(root, path, info.Mode())
+		if full := len(report.Observations) == maxObservations; full || maxBytes == 0 {
 			report.Candidates++
-			report.OverBudget++
 			report.Unattributed++
+			if full {
+				overBudget(&report.OutOfResults)
+			} else {
+				overBudget(&report.OutOfBytes)
+			}
 			return nil
 		}
 
 		limited := &io.LimitedReader{R: file, N: maxBytes}
 		reader := bufio.NewReaderSize(limited, 32)
-		if isELF && !explicitELF {
+		isELF := false
+		if kind.maybeELF && report.asked("elf-needed@1") {
+			// Only the first bytes make a program: /etc/ld.so.conf is none.
 			magic, err := reader.Peek(len(elf.ELFMAG))
 			if err != nil && err != io.EOF {
 				return ErrELFRead
 			}
-			if string(magic) != elf.ELFMAG {
-				maxBytes = limited.N
-				if maxBytes == 0 {
-					report.Candidates++
-					report.OverBudget++
-					report.Unattributed++
-				}
+			isELF = string(magic) == elf.ELFMAG
+		}
+		if !isELF && !kind.byName() {
+			maxBytes = limited.N
+			if maxBytes == 0 {
+				report.Candidates++
+				report.Unattributed++
+				overBudget(&report.OutOfBytes)
 				return nil
 			}
+			return errPassedOver
 		}
-		report.Candidates++
-		const publicHeader = "-----BEGIN PUBLIC KEY-----"
-		prefix, _ := reader.Peek(len(publicHeader))
-		isKey := ext == ".pub" || string(prefix) == publicHeader
-		var detector *DetectorCoverage
+		isPackageDB, dialect := kind.packageDB, kind.dialect
+		prefix, _ := reader.Peek(len(publicKeyHeader))
+		isKey := kind.publicKey() || string(prefix) == publicKeyHeader
+		name := "x509-certificate@1"
 		switch {
 		case isELF:
-			detector = report.Detectors["elf-needed@1"]
+			name = "elf-needed@1"
 		case isPackageDB:
-			detector = report.Detectors["dpkg-installed@1"]
+			name = "dpkg-installed@1"
 		case dialect != "":
-			detector = report.Detectors["crypto-config@1"]
+			name = "crypto-config@1"
 		case isKey:
-			detector = report.Detectors["public-key@1"]
-		default:
-			detector = report.Detectors["x509-certificate@1"]
+			name = "public-key@1"
 		}
+		if !report.asked(name) {
+			maxBytes = limited.N
+			return errPassedOver
+		}
+		report.Candidates++
+		detector := report.Detectors[name]
 		detector.Candidates++
 
 		var observations []Observation
 		var partial bool
-		var err error
 		switch {
 		case isELF:
 			var facts []LibraryMetadata
@@ -244,9 +260,22 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 			}
 		}
 		maxBytes = limited.N
-		if maxBytes == 0 || isAny(err, ErrCertificateSize, ErrPublicKeySize, ErrConfigurationSize, ErrPackageDatabaseSize, ErrELFSize) ||
-			len(observations) > maxObservations-len(report.Observations) {
-			report.OverBudget++
+		if ctx.Err() != nil {
+			// The scan ended while this file was read; its end is reported,
+			// not a fault of the file.
+			return ctx.Err()
+		}
+		var limit *int
+		switch {
+		case isAny(err, ErrCertificateSize, ErrPublicKeySize, ErrConfigurationSize, ErrPackageDatabaseSize, ErrELFSize):
+			limit = &report.TooLarge
+		case maxBytes == 0:
+			limit = &report.OutOfBytes
+		case len(observations) > maxObservations-len(report.Observations):
+			limit = &report.OutOfResults
+		}
+		if limit != nil {
+			overBudget(limit)
 			detector.OverBudget++
 			return nil
 		}
@@ -263,12 +292,15 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 		} else {
 			detector.Visited++
 		}
-		locator := scanLocator(key[:], "file:"+path)
-		for _, observation := range observations {
+		for i, observation := range observations {
 			if observation.Evidence == "" {
 				observation.Evidence = "public_metadata"
 			}
-			observation.Locator = locator
+			identity := "file:" + path
+			if observation.Certificate != nil {
+				identity = certificateIdentity(path, i)
+			}
+			observation.Locator = scanLocator(key[:], identity)
 			report.Observations = append(report.Observations, observation)
 		}
 		return nil
@@ -281,6 +313,7 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded):
 	case err != nil:
 		report.Cancelled = true
+		report.TimedOut = errors.Is(err, context.DeadlineExceeded)
 		report.Outcome = "partial"
 	case stats.BudgetExhausted || stats.Inaccessible > 0 || stats.Skipped > 0 || report.OverBudget > 0 || report.Rejected > 0 || report.Unsupported > 0 || report.Processes.Inaccessible > 0 || report.Processes.OverBudget > 0:
 		report.Outcome = "partial"
@@ -290,17 +323,22 @@ func ScanWithKey(ctx context.Context, root string, limits Limits, maxBytes int64
 	return report, err
 }
 
-func configurationDialect(name string) string {
-	switch name {
-	case "nginx.conf":
-		return "nginx"
-	case "ssh_config", "sshd_config":
-		return "openssh"
-	case "openssl.cnf":
-		return "openssl"
-	default:
-		return ""
+// certificateIdentity tells the certificates of one file apart by their
+// position in it, counted from 0. The first keeps the file's own identity,
+// so a file with one certificate is known as before. A path never holds a
+// NUL byte, so no other file's path reads like a later position.
+func certificateIdentity(path string, position int) string {
+	if position == 0 {
+		return "file:" + path
 	}
+	return "file:" + path + "\x00certificate:" + strconv.Itoa(position+1)
+}
+
+// asked reports whether the scan was to run a detector, named with its
+// version.
+func (r *ScanReport) asked(detector string) bool {
+	name, _, _ := strings.Cut(detector, "@")
+	return r.Asked == nil || slices.Contains(r.Asked, name)
 }
 
 func scanLocator(key []byte, identity string) string {

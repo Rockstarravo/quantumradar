@@ -64,6 +64,17 @@ test("the preflight test host's findings arrive and open in a drawer", async ({ 
   if (await row.getByText("Partial", { exact: true }).isVisible()) {
     await expect(row.locator('td[data-label="Result"]')).toHaveText(/^Partial.+\.$/);
   }
+
+  // Its page says what it covered and what it skipped, folder by folder.
+  await opener(row).click();
+  const covered = page.getByRole("region", { name: "What this scan covered" });
+  await expect(covered.getByRole("table", { name: "Folders" }).getByRole("rowheader")).toHaveText(["etc"]);
+  await expect(covered.getByRole("table", { name: "What it looked for" }).getByRole("row", { name: /^Crypto settings/ })).toContainText(
+    "nginx.conf (ssl_protocols)",
+  );
+  await expect(covered.getByRole("table", { name: "What it skipped" }).getByRole("row", { name: /^Symbolic links/ })).toBeVisible();
+  await expect(covered.getByText(/^Not looked for: .*Running programs\.$/)).toBeVisible();
+  await expectAccessible(page);
 });
 
 test("rating and priority narrow the findings together, clear one by one, and survive a reload", async ({ page }) => {
@@ -136,7 +147,11 @@ test("a host added with the wizard gets an enrollment to install with", async ({
   await wizard.getByLabel("Host name").fill(host);
   await wizard.getByLabel("Display name (optional)").fill(`End to end ${host}`);
   // Detectors, then folders: the defaults the wizard offers.
-  for (let step = 0; step < 3; step++) await wizard.getByRole("button", { name: "Next" }).click();
+  for (let step = 0; step < 2; step++) await wizard.getByRole("button", { name: "Next" }).click();
+  await expect(wizard.getByLabel("Folders to read")).toHaveValue("usual");
+  await expect(wizard.getByLabel("policy.json")).toContainText("/var/lib/dpkg");
+  await expectAccessible(page, wizardSection);
+  await wizard.getByRole("button", { name: "Next" }).click();
   await expect(wizard.getByRole("heading", { level: 3, name: "Review" })).toBeVisible();
   await expectAccessible(page, wizardSection);
   await wizard.getByRole("button", { name: "Add the host" }).click();

@@ -93,7 +93,6 @@ jobs:
             QR_E2E_SCANNER_IMAGE=quantumradar-scanner:local \
             QR_E2E_GALLERY="$PWD/../web/dist-gallery" QR_E2E_SCREENS="$RUNNER_TEMP/screens" \
             npx playwright test
-          rm -rf "$RUNNER_TEMP/admin" "$RUNNER_TEMP/e2e"
       - name: Screenshots of each collector state
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -117,12 +116,31 @@ jobs:
           docker compose up -d
           scripts/ci/wait-exited.sh init
           docker compose logs init | grep -q 'already initialized'
+      - name: A stop keeps the sign-in
+        working-directory: e2e
+        # Without -v. The administrator's own password must work afterwards,
+        # and the generated first one must not.
+        run: |
+          docker compose --profile preflight-check down
+          docker compose up -d
+          for url in https://localhost:10443/ https://localhost:8843/realms/quantumradar; do
+            timeout 300 sh -c "until curl -fsk -o /dev/null $url; do sleep 3; done"
+          done
+          QR_E2E_AFTER_STOP=1 QR_E2E_CA="$RUNNER_TEMP/ca.pem" QR_E2E_ADMIN_PASSWORD_FILE="$RUNNER_TEMP/admin" \
+            QR_E2E_STATE="$RUNNER_TEMP/e2e" npx playwright test
+      - name: Remove the test passwords
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/admin" "$RUNNER_TEMP/e2e"
       - name: Install a collector on this runner
         run: |
           asset=5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6
           admin() { docker compose exec -T server server admin "$@"; }
           admin register-asset -id "$asset" -kind host -namespace ci -external-id runner -display runner
-          admin put-scope -asset "$asset" -scope 6e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7 -revision 1 -selectors etc \
+          # The folders and detectors a host added in the console starts
+          # with; without --selector the installer allows the same folders.
+          folders="$(sed -n "/^usual_folders='/,/^'/p" deploy/collector/install.sh | sed -n 's/^\([a-z0-9-]*\)=.*/\1/p' | paste -sd, -)"
+          test "$(tr ',' '\n' <<< "$folders" | wc -l)" = 12
+          admin put-scope -asset "$asset" -scope 6e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7 -revision 1 -selectors "$folders" \
             -detectors x509-certificate,public-key,crypto-config,dpkg-installed,elf-needed
           (umask 077; admin create-enrollment -asset "$asset" \
             | sed -n 's/.*"authorization":"\([^"]*\)".*/\1/p' > "$RUNNER_TEMP/authorization")
@@ -140,6 +158,10 @@ jobs:
           test "$(systemctl show -p Result --value quantumradar-collector.service)" = success
           sudo journalctl -u quantumradar-collector --no-pager | tee "$RUNNER_TEMP/collector.log"
           grep -q '"delivered":\["' "$RUNNER_TEMP/collector.log"
+          # Delivered is not enough: a failed scan is delivered too. The
+          # first scan must have read something, from more than one folder:
+          # packages are only in the dpkg folder, certificates in others.
+          scripts/ci/first-scan.sh "$RUNNER_TEMP/collector.log" "$asset"
           sudo systemctl enable --now quantumradar-collector.timer
           systemctl is-active quantumradar-collector.timer
       - name: Check, upgrade and remove the collector

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Rockstarravo/quantumradar/internal/agent"
 	"github.com/Rockstarravo/quantumradar/internal/contracts"
+	"github.com/Rockstarravo/quantumradar/internal/discovery/host"
 )
 
 // checkTimeout bounds the whole check, so an unreachable server is reported
@@ -155,17 +156,25 @@ func checkPolicy(r *report, path string) *agent.Policy {
 	}
 	handles := allowed(policy)
 	r.ok("policy: %s allowed (%s)", count(len(policy.Selectors), "folder", "folders"), strings.Join(handles, ", "))
-	for _, h := range handles {
-		checkFolder(r, h, policy.Selectors[h].Root)
+	for _, root := range policy.Roots() {
+		checkFolder(r, root)
 	}
 	return policy
 }
 
-// checkFolder opens the folder as this user. A folder the service reads
-// with --read-all may still refuse this check, so that is only a warning.
-func checkFolder(r *report, handle, root string) {
-	info, err := os.Stat(root)
+// checkFolder opens the folder the way the scanner does. The installer runs
+// this check under the service's own restrictions, so a folder that fails
+// here would fail the scan.
+func checkFolder(r *report, root agent.Root) {
+	handle := root.Handle
+	info, err := os.Stat(root.Root)
 	switch {
+	case root.Absent:
+		r.ok("folder %s: not on this host, so scans leave it out", handle)
+		return
+	case root.SameAs != "":
+		r.ok("folder %s: a link into folder %s, so scans read it there", handle, root.SameAs)
+		return
 	case err != nil && errors.Is(err, os.ErrNotExist):
 		r.fail("folder %s: does not exist on this host; fix policy.json", handle)
 		return
@@ -173,26 +182,16 @@ func checkFolder(r *report, handle, root string) {
 		r.fail("folder %s: is not a folder this user can reach; fix policy.json", handle)
 		return
 	}
-	if err := listFolder(root); err != nil {
-		r.warn("folder %s: this user cannot list it; files there are skipped unless the collector was installed with --read-all", handle)
+	if err := openFolder(root.Root); err != nil {
+		r.fail("folder %s: the scanner cannot open it, so its scan would fail; it may be a link, need --read-all, or be blocked by an older service file (run the installer again)", handle)
 		return
 	}
 	r.ok("folder %s: readable", handle)
 }
 
-// listFolder reads one entry of a folder as this user; tests replace it,
-// since they may run as root, who can list anything.
-var listFolder = func(root string) error {
-	f, err := os.Open(root)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if _, err := f.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	return nil
-}
+// openFolder is the scanner's own way to open a folder; tests replace it to
+// refuse the open.
+var openFolder = host.CheckRoot
 
 // checkSpool reports the scans waiting on this host to be sent and those
 // removed unsent that the server has not been told about. It reads the

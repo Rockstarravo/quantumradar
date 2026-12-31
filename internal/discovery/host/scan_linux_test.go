@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -178,5 +179,45 @@ func TestStandaloneELFReportsLinkedEvidence(t *testing.T) {
 	observation := report.Observations[0]
 	if observation.Evidence != "linked" || observation.Library == nil || observation.Library.Name != "libssl.so.3" {
 		t.Fatalf("unexpected ELF metadata: %+v", observation)
+	}
+}
+
+// Every certificate in a file is reported on its own. The first keeps the
+// file's locator, as before, so findings that exist keep their identity.
+func TestEachCertificateInAFileHasItsOwnLocator(t *testing.T) {
+	_, one := certificateFixture(t)
+	_, two := makeCertificateFixture(t, elliptic.P384(), 2)
+	key := [32]byte{9}
+	scan := func(content string) []string {
+		t.Helper()
+		root := t.TempDir()
+		writeFixture(t, filepath.Join(root, "chain.pem"), content)
+		report, err := ScanWithKey(context.Background(), root, Limits{MaxEntries: 10, MaxDepth: 1}, 1<<20, 200, CryptoParsers{}, key)
+		if err != nil || report.Outcome != "complete" {
+			t.Fatalf("scan: %+v, %v", report, err)
+		}
+		var locators []string
+		for _, o := range report.Observations {
+			locators = append(locators, o.Locator)
+		}
+		return locators
+	}
+	file := scanLocator(key[:], "file:chain.pem")
+	if got := scan(string(one)); !slices.Equal(got, []string{file}) {
+		t.Fatalf("one certificate: %v, want the file's own locator %s", got, file)
+	}
+	pair := scan(string(one) + string(two))
+	if len(pair) != 2 || pair[0] != file || pair[1] == file {
+		t.Fatalf("two certificates: %v", pair)
+	}
+	many := scan(strings.Repeat(string(one), 115))
+	if len(many) != 115 || len(slices.Compact(slices.Sorted(slices.Values(many)))) != 115 || !slices.Equal(many[:2], pair) {
+		t.Fatalf("115 certificates gave %d locators, %d of them different", len(many), len(slices.Compact(slices.Sorted(slices.Values(many)))))
+	}
+	// A path holds any byte but NUL, so none can read like a position.
+	for _, path := range []string{"chain.pem:2", "chain.pem2", "chain.pemcertificate:2"} {
+		if certificateIdentity(path, 0) == certificateIdentity("chain.pem", 1) {
+			t.Fatalf("%q reads like the second certificate of chain.pem", path)
+		}
 	}
 }

@@ -1613,6 +1613,100 @@ components:
             - unstable
             - cancelled
           maxItems: 30
+        note:
+          $ref: '#/components/schemas/ScanNote'
+    ScanNote:
+      description: >-
+        What a host scan covered and what it skipped, as its collector
+        recorded it. It holds folder names, file types, reasons and counts,
+        never a path or a file name found on the host. A complete scan's
+        note has nothing skipped, and every folder read, same or absent.
+      type: object
+      additionalProperties: false
+      required: [folders, detectors, notLookedFor, skipped, passedOver]
+      properties:
+        folders:
+          description: Every selected folder, by its name, and how far the scan got in it.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, state, sameAs]
+            properties:
+              name: *id002
+              state:
+                description: >-
+                  read (in full), partial (something in it was skipped),
+                  absent (a default folder this host does not have), same (a
+                  link into another selected folder, read there), failed
+                  (could not be opened) or not_reached (the scan ended before
+                  it).
+                type: string
+                enum: [read, partial, absent, same, failed, not_reached]
+              sameAs:
+                description: The folder that holds this one, when its state is same; null otherwise.
+                oneOf:
+                - *id002
+                - type: 'null'
+        detectors:
+          description: The detectors the scan ran.
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [detector, reads, files]
+            properties:
+              detector: *id002
+              reads:
+                description: The file types and settings the detector reads.
+                type: array
+                minItems: 1
+                maxItems: 20
+                items:
+                  type: string
+                  maxLength: 96
+                  pattern: ^[A-Za-z0-9 .,:()_-]+$
+              files:
+                description: How many such files the scan met; 0 means there was nothing for this detector to check.
+                type: integer
+                minimum: 0
+        notLookedFor:
+          description: Detectors the scan did not run, including the one for running processes.
+          type: array
+          maxItems: 20
+          items: *id002
+        skipped:
+          description: What was skipped, by reason; a reason with nothing skipped is left out.
+          type: array
+          maxItems: 15
+          items:
+            type: object
+            additionalProperties: false
+            required: [reason, count]
+            properties:
+              reason:
+                description: >-
+                  links (symbolic links), mounts (other file systems),
+                  special (devices, pipes and sockets), no_access, excluded
+                  (by the host's policy), too_large (over the size limit of
+                  its type), unreadable (not readable as its type),
+                  partly_read (a settings file read only in part),
+                  not_reported (a result the protocol cannot carry), or a
+                  limit that stopped the scan. entries, time and stopped
+                  count the folders cut short; depth counts folders not
+                  entered; bytes and results count files left out, or
+                  folders not reached.
+                type: string
+                enum: [links, mounts, special, no_access, excluded, too_large, unreadable, partly_read, not_reported, entries, depth, bytes, results, time, stopped]
+              count:
+                type: integer
+                minimum: 1
+        passedOver:
+          description: Files left alone because their type is not one the scan reads. They do not make a scan partial.
+          type: integer
+          minimum: 0
     Asset:
       type: object
       additionalProperties: false
@@ -1720,7 +1814,7 @@ components:
           description: PEM certificates collectors trust for the server's TLS, or empty.
         release:
           type: string
-          pattern: ^(v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})?$
+          pattern: ^(v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-rc\.[0-9]{1,4})?)?$
     Collector:
       type: object
       additionalProperties: false
@@ -2363,6 +2457,7 @@ components:
       - eligible
       - coverage
       - omissions
+      - note
       properties:
         id: *id001
         assetId: *id001
@@ -2454,6 +2549,14 @@ components:
           items:
             type: string
             enum: [inaccessible, excluded, unsupported, budget, spool, unstable, cancelled]
+        note:
+          description: >-
+            What the scan covered and skipped, or null when it recorded no
+            note: a scan still open, from a collector older than the note, or
+            of a repository.
+          oneOf:
+          - $ref: '#/components/schemas/ScanNote'
+          - type: 'null'
     AuditEvent:
       type: object
       additionalProperties: false

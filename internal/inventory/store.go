@@ -720,6 +720,12 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 	if err != nil {
 		return contracts.Ack{}, err
 	}
+	var note []byte // null unless the collector sent one
+	if fin.Note != nil {
+		if note, err = json.Marshal(fin.Note); err != nil {
+			return contracts.Ack{}, err
+		}
+	}
 	now := s.now()
 	var ack contracts.Ack
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -747,10 +753,13 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 			return fail(KindConflict, "batch_sequence_incomplete")
 		}
 		if fin.Outcome == "complete" {
-			var expected []string
-			if err := tx.QueryRow(ctx, `SELECT detectors FROM expected_scope WHERE asset_id = $1 AND scope_id = $2 AND revision = $3`,
-				sc.assetID, sc.scopeID, sc.revision).Scan(&expected); err != nil {
+			var expected, folders []string
+			if err := tx.QueryRow(ctx, `SELECT detectors, selector_handles FROM expected_scope WHERE asset_id = $1 AND scope_id = $2 AND revision = $3`,
+				sc.assetID, sc.scopeID, sc.revision).Scan(&expected, &folders); err != nil {
 				return err
+			}
+			if fin.Note != nil && !noteCovers(fin.Note, expected, folders) {
+				return fail(KindUnprocessable, "coverage_incomplete")
 			}
 			for _, detector := range expected {
 				if !slices.ContainsFunc(fin.Coverage, func(u contracts.CoverageUnit) bool { return u.Detector == detector }) {
@@ -759,7 +768,7 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE scan SET state = 'sealed', outcome = $2, batch_count = $3, finished_at = $4, sealed_at = $5,
-			coverage = $6, omissions = $7 WHERE id = $1`, scanID, fin.Outcome, fin.BatchCount, finishedAt, now, coverage, fin.Omissions); err != nil {
+			coverage = $6, omissions = $7, note = $8 WHERE id = $1`, scanID, fin.Outcome, fin.BatchCount, finishedAt, now, coverage, fin.Omissions, note); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO job (id, kind, dedupe_key, state, next_attempt_at, created_at)
@@ -773,6 +782,22 @@ func (s *Store) FinalizeScan(ctx context.Context, collectorID, scanID string, bo
 		return record(ctx, tx, collectorID, "scan.finalize", scanID, decoded.Digest, scanID, now)
 	})
 	return ack, err
+}
+
+// noteCovers reports whether a note accounts for every folder and detector
+// its scope asked for.
+func noteCovers(n *contracts.ScanNote, detectors, folders []string) bool {
+	for _, folder := range folders {
+		if !slices.ContainsFunc(n.Folders, func(f contracts.NoteFolder) bool { return f.Name == folder }) {
+			return false
+		}
+	}
+	for _, detector := range detectors {
+		if !slices.ContainsFunc(n.Detectors, func(d contracts.NoteDetector) bool { return d.Detector == detector }) {
+			return false
+		}
+	}
+	return true
 }
 
 // ExpireOpenScans marks scans left open beyond OpenScanTTL as expired. An

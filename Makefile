@@ -67,6 +67,7 @@ lint: tools web-lint
 	find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck
 	scripts/ci/release-test.sh
 	scripts/ci/osv-tools-test.sh
+	scripts/ci/install-test.sh
 	scripts/ci/hadolint.sh
 
 web-lint:

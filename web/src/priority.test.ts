@@ -21,6 +21,7 @@ import {
   scaleLabel,
   adviceTexts,
   algorithmLabel,
+  beforeRemoving,
   exposureFacts,
   riskText,
 } from "./priority";
@@ -183,10 +184,32 @@ describe("priority words", () => {
   it("says what to do, or that the rules hold no advice", () => {
     expect(adviceTexts(ranked({ recommendations: [{ code: "replace_with", purpose: "other", algorithms: ["TLSv1.3", "TLSv1.2"] }] }))).toEqual([
       "Move to TLS 1.3 or TLS 1.2.",
+      beforeRemoving,
     ]);
     expect(adviceTexts(ranked({ missingFacts: ["keyBits"] }))).toEqual(["Find out the key size. Then it can be judged."]);
     expect(adviceTexts(ranked({}))).toEqual(["The rules name no replacement for it. Check the algorithm and what it is used for."]);
     expect(adviceTexts(ranked({ exposure: "resistant" }))).toEqual(["The rules ask for no change."]);
+  });
+
+  it("warns once, last, to check for clients before moving to something else", () => {
+    const move = (purpose: string, algorithm: string) => ({ code: "replace_with", purpose, algorithms: [algorithm] });
+    const several = adviceTexts(
+      ranked({ purposes: ["signature", "key_establishment"], recommendations: [move("signature", "ML-DSA"), move("key_establishment", "ML-KEM")] }),
+    );
+    expect(several).toHaveLength(3);
+    expect(several[2]).toBe("Before you remove this, check which clients still use it.");
+    expect(several.filter((t) => t === beforeRemoving)).toHaveLength(1);
+    // Advice for a use this finding does not have says nothing about it.
+    expect(adviceTexts(ranked({ purposes: ["signature"], recommendations: [move("encryption", "AES")] }))).not.toContain(beforeRemoving);
+    // Nothing to move to: no change asked, no replacement named, a fact missing, or only a preference.
+    for (const over of [
+      { exposure: "resistant" as const },
+      {},
+      { missingFacts: ["keyBits"] },
+      { recommendations: [{ code: "prefer_for_long_term_secrecy", purpose: "other", algorithms: ["AES"] }] },
+    ]) {
+      expect(adviceTexts(ranked(over))).not.toContain(beforeRemoving);
+    }
   });
 
   it("marks what is assumed about a host, and never passes a default off as said", () => {

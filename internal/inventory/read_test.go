@@ -3,9 +3,11 @@ package inventory_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,5 +236,52 @@ func TestGetScanReportsLifecycle(t *testing.T) {
 	for _, missing := range []string{"99999999-0000-4000-8000-ffffffffffff", "not-a-uuid", "", "'; DROP TABLE scan; --"} {
 		_, err := f.store.GetScan(ctx, missing)
 		wantCode(t, err, inventory.KindNotFound, "scan_not_found")
+	}
+}
+
+// A host scan's note is stored as its collector sent it, and read back. A
+// complete scan must account for every folder and detector of its scope.
+func TestScanNotes(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	collector, _ := f.enroll(t, hostAsset)
+	const note = `{"folders":[{"name":"root","state":"read","sameAs":null}],"detectors":[{"detector":"x509","reads":[".crt"],"files":1}],"notLookedFor":["proc-maps"],"skipped":[],"passedOver":7}`
+	seal := func(note string) (string, error) {
+		id := f.startScan(t, collector, scanSpec{})
+		if _, err := f.store.PutBatch(ctx, collector, id, 0, scanSpec{}.batchBody()); err != nil {
+			t.Fatal(err)
+		}
+		body := scanSpec{}.finalizeBody()
+		if note != "" {
+			body = append(body[:len(body)-1], (`,"note":` + note + `}`)...)
+		}
+		_, err := f.store.FinalizeScan(ctx, collector, id, body)
+		return id, err
+	}
+	for name, bad := range map[string]string{
+		"other folder":   strings.Replace(note, `"root"`, `"opt"`, 1),
+		"other detector": strings.Replace(note, `"x509"`, `"crypto-config"`, 1),
+	} {
+		if _, err := seal(bad); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else {
+			wantCode(t, err, inventory.KindUnprocessable, "coverage_incomplete")
+		}
+	}
+	noted, err := seal(note)
+	must(t, err)
+	st, err := f.store.GetScan(ctx, noted)
+	must(t, err)
+	if got, _ := json.Marshal(st.Note); string(got) != note {
+		t.Fatalf("note %s", got)
+	}
+	// An older collector sends none, and the reader is told so.
+	plain, err := seal("")
+	must(t, err)
+	if st, err = f.store.GetScan(ctx, plain); err != nil || st.Note != nil {
+		t.Fatalf("no note: %+v %v", st.Note, err)
+	}
+	if got, _ := json.Marshal(st); !strings.Contains(string(got), `"note":null`) {
+		t.Fatalf("status %s", got)
 	}
 }

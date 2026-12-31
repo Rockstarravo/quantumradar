@@ -205,6 +205,35 @@ export interface CoverageUnit {
 
 export type ScanState = "open" | "sealed" | "expired";
 
+// NoteFolder is one selected folder, by its name, and how far a scan got.
+export interface NoteFolder {
+  name: string;
+  state: string;
+  sameAs: string | null;
+}
+
+// NoteDetector is a detector a scan ran, the file types and settings it
+// reads, and how many such files the scan met.
+export interface NoteDetector {
+  detector: string;
+  reads: string[];
+  files: number;
+}
+
+export interface NoteSkip {
+  reason: string;
+  count: number;
+}
+
+// ScanNote is what a host scan covered and what it skipped.
+export interface ScanNote {
+  folders: NoteFolder[];
+  detectors: NoteDetector[];
+  notLookedFor: string[];
+  skipped: NoteSkip[];
+  passedOver: number;
+}
+
 export interface ScanStatus {
   id: string;
   assetId: string;
@@ -226,6 +255,8 @@ export interface ScanStatus {
   coverage: CoverageUnit[];
   // The collector's reasons the scan missed part of its scope.
   omissions: string[];
+  // Null for a scan that recorded none.
+  note: ScanNote | null;
 }
 
 export interface ScanFilters {

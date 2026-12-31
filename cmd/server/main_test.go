@@ -147,6 +147,11 @@ func TestInstallSettings(t *testing.T) {
 	if err != nil || got.Server != "collectors.qr.test" || got.Release != "v1.2.3" || got.CA != cert+cert {
 		t.Fatalf("all set: %+v %v", got, err)
 	}
+	// A trial release, as quantumradar setup passes it on, reaches the console whole.
+	got, err = installSettings("https://qr.test", "", "", "v0.1.0-rc.1")
+	if err != nil || got.Release != "v0.1.0-rc.1" {
+		t.Fatalf("trial release: %+v %v", got, err)
+	}
 	key := "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"
 	// A block that parses as a certificate but is labelled otherwise.
 	relabelled := strings.ReplaceAll(cert, "CERTIFICATE", "PRIVATE KEY")
@@ -160,6 +165,10 @@ func TestInstallSettings(t *testing.T) {
 		"host with spaces": {"qr test", "", ""},
 		"release":          {"", "", "1.2.3"},
 		"release suffix":   {"", "", "v1.2.3-rc1"},
+		"release rc. only": {"", "", "v1.2.3-rc."},
+		"release beta":     {"", "", "v1.2.3-beta.1"},
+		"release rc long":  {"", "", "v1.2.3-rc.12345"},
+		"release command":  {"", "", "v1.2.3-rc.1;id"},
 		"missing CA":       {"", filepath.Join(dir, "missing"), ""},
 		"CA directory":     {"", dir, ""},
 		"CA with a key":    {"", write("key.pem", cert+key), ""},

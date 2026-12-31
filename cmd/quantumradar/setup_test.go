@@ -502,7 +502,9 @@ func TestSetupCandidate(t *testing.T) {
 		t.Fatalf("candidate setup: %d %s", code, errOut)
 	}
 	env, err := os.ReadFile(filepath.Join(f.dir, ".env"))
-	if err != nil || !strings.Contains(string(env), "\nQR_VERSION=v0.1.0-rc.1\n") || !strings.Contains(string(env), "\nQR_COLLECTOR_RELEASE=\n") {
-		t.Fatal("candidate must select the image without passing a candidate to the console")
+	// The console accepts a trial release, so it is passed on as it is
+	// for a stable one: the compose file gives the server QR_VERSION.
+	if err != nil || !strings.Contains(string(env), "\nQR_VERSION=v0.1.0-rc.1\n") || strings.Contains(string(env), "QR_COLLECTOR_RELEASE") {
+		t.Fatal("a candidate must select the image and reach the console's install command")
 	}
 }

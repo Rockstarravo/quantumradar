@@ -48,7 +48,9 @@ func (s *Store) RequestScan(ctx context.Context, p Principal, assetID, scopeID s
 // scope revision of every host asset it is currently assigned to. A plan
 // is due immediately on creation. Fixed intervals use the creation time
 // or a UTC daily anchor so extra scans do not shift subsequent slots.
-// Legacy scopes retain their rolling half-freshness rule.
+// Legacy scopes retain their rolling half-freshness rule. A complete or
+// partial scan counts for the schedule; a failed or unfinished one does
+// not. A partial scan still never confirms that something was removed.
 func (s *Store) ListPlans(ctx context.Context, collectorID string) ([]contracts.Plan, error) {
 	if !contracts.ValidUUID(collectorID) {
 		return nil, fail(KindUnauthenticated, "unauthenticated")
@@ -72,7 +74,7 @@ func (s *Store) ListPlans(ctx context.Context, collectorID string) ([]contracts.
 			CROSS JOIN LATERAL (
 				SELECT max(c.sealed_at) AS done FROM scan c
 				WHERE c.asset_id = e.asset_id AND c.scope_id = e.scope_id AND c.revision = e.revision
-				  AND c.state = 'sealed' AND c.outcome = 'complete' AND c.mode = 'full'
+				  AND c.state = 'sealed' AND c.outcome IN ('complete', 'partial') AND c.mode = 'full'
 			) last_scan
 			WHERE g.collector_id = $1 AND g.valid_from <= $2 AND (g.valid_until IS NULL OR g.valid_until > $2)
 		) p

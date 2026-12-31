@@ -4,9 +4,16 @@ package inventory_test
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,4 +157,91 @@ func TestHostScansNeverRemoveWhatTheyDidNotCover(t *testing.T) {
 	if removed != 1 || present != 2 {
 		t.Fatalf("after complete rescan: %d removed, %d present; want 1 and 2: %v", removed, present, f.findings(t))
 	}
+}
+
+func selfSigned(t *testing.T, key crypto.Signer) string {
+	t.Helper()
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Unix(1_700_000_000, 0), NotAfter: time.Unix(1_900_000_000, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func rsaKey(t *testing.T, bits int) *rsa.PrivateKey {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// TestEveryCertificateInAFileIsAFinding follows one file with a weak and a
+// strong certificate from the collector to the findings.
+func TestEveryCertificateInAFileIsAFinding(t *testing.T) {
+	t.Setenv("GODEBUG", "rsa1024min=0")
+	f := setup(t)
+	must(t, f.store.PutScope(context.Background(), admin, hostAsset, scopeID, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 24, Origin: "manual"}))
+	collector, _ := f.enroll(t, hostAsset)
+	root, key := t.TempDir(), [32]byte{7}
+	file := filepath.Join(root, "chain.pem")
+	write := func(certificates ...string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(strings.Join(certificates, "")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	strongKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weak, strong := selfSigned(t, rsaKey(t, 1024)), selfSigned(t, strongKey)
+	// facts gives each finding's key, size and status, sorted.
+	facts := func() []string {
+		t.Helper()
+		page, err := f.store.ListFindings(context.Background(), inventory.FindingQuery{Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, item := range page.Items {
+			out = append(out, fmt.Sprintf("%s %d %s", *item.Evidence.Algorithm, *item.Evidence.KeyBits, item.State))
+		}
+		slices.Sort(out)
+		return out
+	}
+	expect := func(step string, want ...string) {
+		t.Helper()
+		if got := facts(); !slices.Equal(got, want) {
+			t.Fatalf("%s: findings %v, want %v", step, got, want)
+		}
+	}
+
+	write(weak, strong)
+	f.uploadHostScan(t, collector, root, key, 100)
+	expect("first scan", "ECDSA 384 new", "RSA 1024 new")
+	f.uploadHostScan(t, collector, root, key, 100)
+	expect("the same file again", "ECDSA 384 present", "RSA 1024 present")
+
+	write(selfSigned(t, rsaKey(t, 2048)), strong)
+	f.uploadHostScan(t, collector, root, key, 100)
+	expect("the weak one renewed", "ECDSA 384 present", "RSA 2048 changed")
+
+	// Removing the second is not believed from a scan that stopped early.
+	write(selfSigned(t, rsaKey(t, 2048)))
+	if err := os.WriteFile(filepath.Join(root, "z.pem"), []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.uploadHostScan(t, collector, root, key, 100); w.Outcome != "partial" {
+		t.Fatalf("scan with an unreadable certificate: %s", w.Outcome)
+	}
+	expect("removed, partial scan", "ECDSA 384 present", "RSA 2048 present")
+	if err := os.Remove(filepath.Join(root, "z.pem")); err != nil {
+		t.Fatal(err)
+	}
+	f.uploadHostScan(t, collector, root, key, 100)
+	expect("removed, complete scan", "ECDSA 384 confirmed_removed", "RSA 2048 present")
 }

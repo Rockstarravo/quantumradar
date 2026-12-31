@@ -93,7 +93,7 @@ func TestPlansExpireWithTheAssignmentAndSkipRetiredAssets(t *testing.T) {
 	}
 }
 
-func TestPlanBecomesDueHalfAFreshnessWindowAfterACompleteFullScan(t *testing.T) {
+func TestPlanBecomesDueHalfAFreshnessWindowAfterAFullScan(t *testing.T) {
 	f := setup(t)
 	collector, _ := f.enroll(t, hostAsset)
 	dueAt := func() time.Time {
@@ -107,19 +107,23 @@ func TestPlanBecomesDueHalfAFreshnessWindowAfterACompleteFullScan(t *testing.T) 
 	}
 	before := dueAt()
 
-	// Neither partial nor incremental scans postpone the plan.
+	// Neither failed nor incremental nor unfinished scans postpone the plan.
 	f.clock.advance(time.Minute)
-	f.scan(t, collector, scanSpec{outcome: "partial"})
+	f.scan(t, collector, scanSpec{outcome: "failed"})
 	f.scan(t, collector, scanSpec{mode: "incremental"})
+	f.scan(t, collector, scanSpec{mode: "incremental", outcome: "partial"})
+	f.startScan(t, collector, scanSpec{})
 	if got := dueAt(); !got.Equal(before) {
-		t.Fatalf("partial or incremental scan moved notBefore: %s -> %s", before, got)
+		t.Fatalf("failed, incremental or unfinished scan moved notBefore: %s -> %s", before, got)
 	}
 
-	f.clock.advance(time.Minute)
-	sealed := f.clock.now().Truncate(time.Microsecond)
-	f.scan(t, collector, scanSpec{})
-	if got, want := dueAt(), sealed.Add(12*time.Hour); !got.Equal(want) {
-		t.Fatalf("after a complete full scan: notBefore %s, want %s", got, want)
+	for _, outcome := range []string{"complete", "partial"} {
+		f.clock.advance(time.Minute)
+		sealed := f.clock.now().Truncate(time.Microsecond)
+		f.scan(t, collector, scanSpec{outcome: outcome})
+		if got, want := dueAt(), sealed.Add(12*time.Hour); !got.Equal(want) {
+			t.Fatalf("after a %s full scan: notBefore %s, want %s", outcome, got, want)
+		}
 	}
 }
 
@@ -180,7 +184,7 @@ func TestScheduledAndManualPlans(t *testing.T) {
 	f.clock.advance(time.Minute)
 	must(t, f.store.RequestScan(ctx, admin, hostAsset, scopeID))
 	f.clock.advance(time.Minute)
-	f.scan(t, collector, scanSpec{outcome: "partial"})
+	f.scan(t, collector, scanSpec{outcome: "failed"})
 	f.scan(t, collector, scanSpec{mode: "incremental"})
 	if due().After(f.clock.now()) {
 		t.Fatal("manual scan did not become due")
@@ -194,6 +198,57 @@ func TestScheduledAndManualPlans(t *testing.T) {
 	must(t, err)
 	if got := due().UTC(); got.Hour() != 4 || got.Minute() != 30 || !got.After(f.clock.now()) {
 		t.Fatalf("unexpected daily UTC slot %s", got)
+	}
+}
+
+// A partial full scan counts for every kind of schedule, and answers Scan
+// now; a failed one counts for none.
+func TestPartialScansKeepTheSchedule(t *testing.T) {
+	for name, c := range map[string]struct {
+		hours int
+		daily string
+	}{"fixed interval": {24, ""}, "daily time": {24, "04:30"}, "older scope": {0, ""}} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			ctx := context.Background()
+			collector, _ := f.enroll(t, hostAsset)
+			_, err := f.pool.Exec(ctx, `UPDATE expected_scope SET scan_hours = $3, daily_utc = $4, freshness_hours = 30
+				WHERE asset_id = $1 AND scope_id = $2`, hostAsset, scopeID, c.hours, c.daily)
+			must(t, err)
+			due := func() time.Time {
+				at, err := time.Parse(time.RFC3339Nano, plansFor(t, f, collector)[0].NotBefore)
+				must(t, err)
+				return at
+			}
+			waits := func(when string) time.Time {
+				t.Helper()
+				at := due()
+				if !at.After(f.clock.now()) || at.After(f.clock.now().Add(24*time.Hour)) {
+					t.Fatalf("%s: next scan %s, now %s", when, at, f.clock.now())
+				}
+				return at
+			}
+			f.clock.advance(time.Minute)
+			f.scan(t, collector, scanSpec{outcome: "failed"})
+			if due().After(f.clock.now()) {
+				t.Fatal("a failed scan postponed the next one")
+			}
+			f.scan(t, collector, scanSpec{outcome: "partial"})
+			first := waits("after a partial scan")
+			f.clock.advance(time.Minute)
+			f.scan(t, collector, scanSpec{outcome: "failed"})
+			if got := due(); !got.Equal(first) {
+				t.Fatalf("a failed scan moved the next one from %s to %s", first, got)
+			}
+			must(t, f.store.RequestScan(ctx, admin, hostAsset, scopeID))
+			f.clock.advance(time.Second)
+			f.scan(t, collector, scanSpec{outcome: "failed"})
+			if due().After(f.clock.now()) {
+				t.Fatal("Scan now was answered by a failed scan")
+			}
+			f.scan(t, collector, scanSpec{outcome: "partial"})
+			waits("after Scan now")
+		})
 	}
 }
 

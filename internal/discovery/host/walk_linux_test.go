@@ -50,7 +50,7 @@ func TestWalkScope(t *testing.T) {
 	if err != nil || !slices.Equal(visited, []string{"nested/public=public"}) {
 		t.Fatalf("walk visited %v, err %v", visited, err)
 	}
-	if stats != (Stats{Visited: 1, Skipped: 3}) {
+	if stats != (Stats{Visited: 1, Skipped: 3, Links: 2, Special: 1}) {
 		t.Fatalf("unexpected coverage: %+v", stats)
 	}
 }
@@ -168,7 +168,7 @@ func TestWalkDoesNotFollowDirectoryMovedOutsideRoot(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || stats != (Stats{Visited: 1, Skipped: 1}) {
+	if err != nil || stats != (Stats{Visited: 1, Skipped: 1, Links: 1}) {
 		t.Fatalf("unexpected rename outcome: %+v, %v", stats, err)
 	}
 }
@@ -184,7 +184,26 @@ func TestWalkRejectsMountBoundary(t *testing.T) {
 		t.Skip("environment does not expose a distinct procfs mount")
 	}
 	walker := traversal{root: root, maxDepth: 1}
-	if err := walker.entry(context.Background(), "proc", 0); err != nil || walker.stats != (Stats{Skipped: 1}) {
+	if err := walker.entry(context.Background(), "proc", 0); err != nil || walker.stats != (Stats{Skipped: 1, Mounts: 1}) {
 		t.Fatalf("unexpected cross-mount outcome: %+v, %v", walker.stats, err)
+	}
+}
+
+func TestCheckRootOpensAFolderAsTheScanDoes(t *testing.T) {
+	empty, full := t.TempDir(), t.TempDir()
+	writeFixture(t, filepath.Join(full, "a"), "")
+	link := filepath.Join(full, "synthetic-link")
+	if err := os.Symlink(empty, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{empty, full} {
+		if err := CheckRoot(root); err != nil {
+			t.Fatalf("%s: %v", root, err)
+		}
+	}
+	for _, root := range []string{link, filepath.Join(full, "a"), filepath.Join(empty, "gone")} {
+		if err := CheckRoot(root); !errors.Is(err, ErrRoot) || err.Error() != ErrRoot.Error() {
+			t.Fatalf("%s: got %v", root, err)
+		}
 	}
 }

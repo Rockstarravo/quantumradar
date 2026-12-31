@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Rockstarravo/quantumradar/internal/contracts"
 )
 
 // The OpenAPI file and the routes the server registers are written by hand,
@@ -91,6 +93,20 @@ func TestOpenAPIMatchesServedRoutes(t *testing.T) {
 	for op := range spec {
 		if _, ok := routes[op]; !ok {
 			t.Errorf("%s is documented but not served", op)
+		}
+	}
+}
+
+// The codes of a scan's note are the ones the server accepts, in the
+// OpenAPI file too.
+func TestOpenAPIListsTheNotesCodes(t *testing.T) {
+	spec, err := os.ReadFile("../../docs/api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, codes := range map[string][]string{"reasons": contracts.SkipReasons, "folder states": contracts.FolderStates} {
+		if want := "enum: [" + strings.Join(codes, ", ") + "]\n"; !strings.Contains(string(spec), want) {
+			t.Errorf("%s: docs/api/openapi.yaml lacks %s", name, want)
 		}
 	}
 }

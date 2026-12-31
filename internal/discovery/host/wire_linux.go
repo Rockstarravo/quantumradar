@@ -19,6 +19,10 @@ type WireScan struct {
 	// Dropped counts observations that could not be expressed on the wire.
 	// Any drop makes the scan partial.
 	Dropped int
+	// Skips counts, by reason, what the scan left out. PassedOver counts
+	// the files of types it does not read.
+	Skips      []contracts.NoteSkip
+	PassedOver int64
 }
 
 // Wire converts the report for upload. It never claims more than the scan
@@ -47,6 +51,9 @@ func (r ScanReport) Wire(observedAt time.Time) WireScan {
 	unknown := r.Outcome == "failed" || r.Cancelled || r.Traversal.Inaccessible > 0 || r.Traversal.Skipped > 0 ||
 		r.Traversal.Excluded > 0 || r.Traversal.BudgetExhausted || r.Unattributed > 0
 	for _, name := range FileDetectors {
+		if !r.asked(name) {
+			continue
+		}
 		d := r.Detectors[name]
 		if d == nil {
 			d = &DetectorCoverage{}
@@ -81,6 +88,7 @@ func (r ScanReport) Wire(observedAt time.Time) WireScan {
 	omit("unsupported", r.Traversal.Skipped > 0 || r.Unsupported > 0 || r.Rejected > 0 || out.Dropped > 0)
 	omit("budget", r.Traversal.BudgetExhausted || r.OverBudget > 0 || r.Processes.OverBudget > 0)
 	omit("cancelled", r.Cancelled)
+	out.Skips, out.PassedOver = r.skips(out.Dropped), int64(r.Traversal.PassedOver)
 
 	if out.Outcome == "complete" {
 		for _, u := range out.Coverage {
@@ -90,6 +98,57 @@ func (r ScanReport) Wire(observedAt time.Time) WireScan {
 		}
 		if len(out.Omissions) > 0 {
 			out.Outcome = "partial"
+		}
+	}
+	return out
+}
+
+// skips counts what the scan left out, by reason, in the note's order.
+func (r ScanReport) skips(dropped int) []contracts.NoteSkip {
+	once := func(b bool) int {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	counts := map[string]int{
+		contracts.SkipLinks:       r.Traversal.Links,
+		contracts.SkipMounts:      r.Traversal.Mounts,
+		contracts.SkipSpecial:     r.Traversal.Special,
+		contracts.SkipNoAccess:    r.Traversal.Inaccessible + r.Processes.Inaccessible,
+		contracts.SkipExcluded:    r.Traversal.Excluded,
+		contracts.SkipTooLarge:    r.TooLarge,
+		contracts.SkipUnreadable:  r.Rejected,
+		contracts.SkipPartlyRead:  r.Unsupported,
+		contracts.SkipNotReported: dropped,
+		contracts.SkipEntries:     once(r.Traversal.EntryLimit),
+		contracts.SkipDepth:       r.Traversal.TooDeep,
+		contracts.SkipBytes:       r.OutOfBytes,
+		contracts.SkipResults:     r.OutOfResults,
+		contracts.SkipTime:        once(r.Cancelled && r.TimedOut),
+		contracts.SkipStopped:     once(r.Cancelled && !r.TimedOut),
+	}
+	out := []contracts.NoteSkip{}
+	for _, reason := range contracts.SkipReasons {
+		if n := counts[reason]; n > 0 {
+			out = append(out, contracts.NoteSkip{Reason: reason, Count: int64(n)})
+		}
+	}
+	return out
+}
+
+// addSkips adds two counts, in the note's order.
+func addSkips(a, b []contracts.NoteSkip) []contracts.NoteSkip {
+	out := []contracts.NoteSkip{}
+	for _, reason := range contracts.SkipReasons {
+		var n int64
+		for _, s := range slices.Concat(a, b) {
+			if s.Reason == reason {
+				n += s.Count
+			}
+		}
+		if n > 0 {
+			out = append(out, contracts.NoteSkip{Reason: reason, Count: n})
 		}
 	}
 	return out
@@ -143,7 +202,8 @@ func wireObservation(o Observation, at string) (contracts.Observation, bool) {
 //
 //nolint:gocognit // maps each detector's counts into the wire contract field by field.
 func MergeWire(parts ...WireScan) WireScan {
-	out := WireScan{Outcome: "complete", Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{}}
+	out := WireScan{Outcome: "complete", Observations: []contracts.Observation{}, Coverage: []contracts.CoverageUnit{}, Omissions: []string{},
+		Skips: []contracts.NoteSkip{}}
 	if len(parts) == 0 {
 		out.Outcome = "failed"
 		return out
@@ -159,6 +219,8 @@ func MergeWire(parts ...WireScan) WireScan {
 	for _, p := range parts {
 		out.Observations = append(out.Observations, p.Observations...)
 		out.Dropped += p.Dropped
+		out.PassedOver += p.PassedOver
+		out.Skips = addSkips(out.Skips, p.Skips)
 		if r, ok := rank[p.Outcome]; !ok || r > rank[out.Outcome] {
 			out.Outcome = p.Outcome
 			if !ok {

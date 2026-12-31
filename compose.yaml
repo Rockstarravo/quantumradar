@@ -13,9 +13,10 @@
 #
 # The preflight-check profile registers preflight-test-host, issues its
 # enrollment, and runs its collector in a container of its own: it enrolls
-# with its own client certificate, connects to the server and scans that
-# container's /etc every 15 minutes. `docker compose down -v` removes
-# everything.
+# with its own client certificate, connects to the server, checks in every
+# 15 minutes and scans that container's /etc about every 12 hours.
+# `docker compose down` keeps everything, the sign-in included;
+# `docker compose down -v` removes everything.
 #
 # Every port is published on 127.0.0.1 only. The certificates come from a
 # development root made for this volume; the console URL and the admin's
@@ -88,6 +89,8 @@ services:
       - 127.0.0.1:8843:8843
     volumes:
       - qr-config:/config:ro
+      # Users, passwords and the realm, so a stop keeps them.
+      - qr-keycloak:/opt/keycloak/data
     depends_on:
       init:
         condition: service_completed_successfully
@@ -196,5 +199,6 @@ services:
 volumes:
   qr-config:
   qr-database:
+  qr-keycloak:
   qr-enroll:
   qr-test-host:
