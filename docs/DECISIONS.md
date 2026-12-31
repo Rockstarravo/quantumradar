@@ -26,7 +26,7 @@ An open line is not a go-ahead to build it. What goes into v0.1.0 is in the [rel
 - [x] **Every host scan says what it covered and what it skipped** (2026-12-30). `internal/contracts/note.go`, migration 0014, `web/src/views/ScanNote.tsx`.
 - [x] **Only the standard file types are read; other names are counted, not opened up** (2026-12-30). `internal/discovery/host/filetypes_linux.go`.
 - [x] **Advice to move to something else ends with "Before you remove this, check which clients still use it."** (2026-12-30). `web/src/priority.ts`.
-- [x] **A partial scan waits for its normal schedule, as a complete one does** (2026-12-30). Replaces "partial and failed scans do not postpone a due scan". It still never confirms a removal. `internal/inventory/plans.go`.
+- [x] **A partial scan waits for its normal schedule, as a complete one does** (2026-12-30). Replaces "partial and failed scans do not postpone a due scan". It still never confirms a removal. A scan cut off by a stop of the service or a restart is not kept, so it never counts. `internal/inventory/plans.go`.
 - [x] **The installed collector's service runs without `RestrictSUIDSGID`; every other protection stays** (2026-12-30). `deploy/collector/install.sh`; what that gives up is in [Status](STATUS.md).
 - [x] **The scanner image carries the license files** (2026-12-30). `Dockerfile`, `scripts/ci/image-contents.sh`. The same pull request takes over the base images of #107.
 

@@ -31,8 +31,12 @@ const (
 	maxAuthorizationBytes = 512
 	maxCABundleBytes      = 1 << 20
 	uploadTimeout         = 10 * time.Minute
-	scanTimeout           = 5 * time.Minute
 )
+
+// scanTimeout is how long one scan may run before it stops and is kept as
+// partial, with "time" as the reason. A variable only so that tests can
+// reach it quickly.
+var scanTimeout = 5 * time.Minute
 
 // maxSpoolMiB keeps the spool, with its small progress files, below the
 // 2 GiB a heartbeat can report.
@@ -462,6 +466,9 @@ func heartbeat(ctx context.Context, client *agent.Client, state *agent.State, sp
 	}
 }
 
+// errScanStopped is a scan that the run's stop cut off. Nothing of it was kept.
+var errScanStopped = errors.New("scan stopped")
+
 // scanToSpool scans a target and stores the result durably for delivery.
 func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t target, parsers host.CryptoParsers) (managedResult, error) {
 	key, err := state.LocatorKey(t.asset, t.scope)
@@ -474,6 +481,15 @@ func scanToSpool(ctx context.Context, state *agent.State, sp *agent.Spool, t tar
 	}
 	startedAt := time.Now().UTC()
 	wire, folders := scanRoots(ctx, t, key, parsers, standardLimits)
+	// A scan cut off by a stop of the run, as when the service is stopped
+	// or the host restarts, is not kept. Kept, it would count as a partial
+	// scan and the scope would wait for its next slot with only part of
+	// its files read; not kept, the next run scans again. The run's own
+	// context ends only on a stop: a scan that reaches its time limit ends
+	// by scanRoots' deadline instead, and is kept as partial.
+	if err := ctx.Err(); err != nil {
+		return managedResult{}, fmt.Errorf("%w: %w", errScanStopped, err)
+	}
 	note := scanNote(t, folders, wire)
 	finishedAt := time.Now().UTC()
 	scan := agent.Scan{
@@ -682,6 +698,14 @@ func runPlans(ctx context.Context, client *agent.Client, state *agent.State, sp 
 		result := runResult{PlanID: plan.PlanID, Skipped: skip}
 		if skip == "" {
 			r, err := scanToSpool(ctx, state, sp, t, parsers)
+			if errors.Is(err, errScanStopped) {
+				fmt.Fprintln(diagnostics, "managed-run: stopped during the scan; nothing of it was kept, and the next run scans again")
+				sum.failed(failureCode(err))
+				result.Failed = true
+				_ = enc.Encode(result)
+				heartbeat(ctx, client, state, sp, sum, diagnostics)
+				return exitPartial
+			}
 			if err != nil {
 				failure(diagnostics, "spool", err)
 				sum.failed(failureCode(err))

@@ -20,7 +20,7 @@ To check the whole path on this machine before adding real hosts, start the quic
 docker compose --profile preflight-check up -d
 ```
 
-It adds one host, `preflight-test-host`, in a container of its own, by the same steps an operator follows: the host and its scope are registered, an enrollment is issued, and the host's collector enrolls with it, receives its own client certificate and connects to the server with it. It checks in every 15 minutes, as an installed collector's timer does, and scans that container's `/etc` about every 12 hours. Its findings appear in the console within a minute or two. A scan of `/etc` usually ends Partial, and the console says why: symbolic links are never followed and some files, such as `/etc/shadow`, cannot be read by the collector's user.
+It adds one host, `preflight-test-host`, in a container of its own, by the same steps an operator follows: the host and its scope are registered, an enrollment is issued, and the host's collector enrolls with it, receives its own client certificate and connects to the server with it. It checks in every 15 minutes, as an installed collector's timer does, and scans that container's `/etc` about every 12 hours. Its findings appear in the console within a minute or two. A scan of `/etc` usually ends Partial, and the console says why: `/etc` holds symbolic links, which are never followed.
 
 The first start runs `server init`. It generates the following into a Docker volume:
 - a development TLS root, `public/ca.pem`, and certificates for the server and Keycloak;
@@ -57,7 +57,7 @@ Files are read by their type only: `.crt`, `.cer`, `.pem` and `.der` for certifi
 
 Each scan's page says what it covered and skipped: how far it got in each folder, the file types it read, what it skipped and why, how many files it left alone because of their type, and what it did not look for. A scan is **Complete** only when nothing it was asked to read was skipped. Most default scans end **Partial**, because system folders hold symbolic links, which are never followed. A partial scan's findings count; it never marks a finding as removed.
 
-One scan reads at most 200,000 entries, 32 levels and 1 GiB in each folder, runs for at most 5 minutes and reports at most 10,000 results. The page names the limit that stopped it. A scan from before 2026-12-30, or from an older collector, has no such note, and its page says so.
+One scan reads at most 200,000 entries, 32 levels and 1 GiB in each folder, runs for at most 5 minutes and reports at most 10,000 results. The page names the limit that stopped it. A scan cut off because the service was stopped or the host restarted is not kept, so it never makes a scope wait for its next slot: the next run scans again. A scan from before 2026-12-30, or from an older collector, has no such note, and its page says so.
 
 ### Add a host
 

@@ -316,7 +316,15 @@ func checkSummary(t *testing.T, line string, results []runResult) spoolSummary {
 
 func runLines(t *testing.T, args ...string) (int, []runResult, string) {
 	t.Helper()
-	code, out, diag := runCmd(args...)
+	return runLinesWith(t, context.Background(), host.CryptoParsers{}, args...)
+}
+
+// runLinesWith is runLines with the command's context and parsers given.
+func runLinesWith(t *testing.T, ctx context.Context, parsers host.CryptoParsers, args ...string) (int, []runResult, string) { //nolint:revive // t comes first in every helper.
+	t.Helper()
+	var outBuf, diagBuf bytes.Buffer
+	code := runWithParsers(ctx, args, &outBuf, &diagBuf, parsers)
+	out, diag := outBuf.String(), diagBuf.String()
 	var results []runResult
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if out != "" {
@@ -989,4 +997,88 @@ func TestManagedRunScanThatDoesNotFitIsReportedAndSummarised(t *testing.T) {
 func certificatePEM(t *testing.T) []byte {
 	t.Helper()
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: identitytest.New(t).Root.Raw})
+}
+
+// certificateHost enrolls a collector for the managed scope, whose next
+// revision asks for certificates only, and gives it a folder of n of them.
+// It returns the state folder and the run's arguments.
+func certificateHost(t *testing.T, e *managedEnv, n int) (string, []string) {
+	t.Helper()
+	state := stateDir(t)
+	if code, _, diag := runCmd("enroll", "-state", state, "-server", e.enrollURL, "-ca", e.caFile, "-authorization-file", e.authorizationFile(t, 0o600)); code != exitOK {
+		t.Fatalf("enroll: %q", diag)
+	}
+	root := t.TempDir()
+	for i := range n {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("c%d.pem", i)), certificatePEM(t), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.store.PutScope(context.Background(), localAdmin, managedAsset, managedScope, inventory.ScopeInput{Revision: 2, SelectorHandles: []string{"root"},
+		Detectors: []string{"x509-certificate"}, FreshnessHours: 24, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	policy := writePolicy(t, map[string]string{"root": root})
+	return state, []string{"managed-run", "-state", state, "-server", e.scanURL, "-ca", e.caFile, "-policy", policy}
+}
+
+// A run stopped during a scan, as when the service is stopped or the host
+// restarts, keeps nothing of that scan. A cut-off scan would otherwise
+// count as a partial one and make the scope wait for its next slot with
+// only part of its files read. The next run scans again and finds all.
+func TestManagedRunStoppedMidScanKeepsNothingAndScansAgain(t *testing.T) {
+	e := newManagedEnv(t)
+	state, args := certificateHost(t, e, 5)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	stopAfterFirst := host.CryptoParsers{Certificates: func(_ context.Context, r io.Reader) ([]host.CertificateMetadata, error) {
+		stop() // the service is stopped while the first certificate is read
+		return host.InspectCertificates(r)
+	}}
+	code, results, diag := runLinesWith(t, ctx, stopAfterFirst, args...)
+	if code != exitPartial || len(results) != 1 || !results[0].Failed || results[0].ScanID != "" || results[0].Outcome != "" ||
+		!strings.Contains(diag, "stopped during the scan") {
+		t.Fatalf("stopped run: %d %+v %q", code, results, diag)
+	}
+	st, err := agent.OpenState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := openSpool(st, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := sp.Entries(); err != nil || len(entries) != 0 {
+		t.Fatalf("a stopped scan was kept: %+v %v", entries, err)
+	}
+
+	code, results, diag = runLines(t, args...)
+	if code != exitOK || len(results) != 1 || results[0].Outcome != "complete" || results[0].Observations != 5 || results[0].Pending {
+		t.Fatalf("run after the stop: %d %+v %q", code, results, diag)
+	}
+}
+
+// A scan that reaches its own time limit is kept as partial and counts:
+// the next run finds the scope not due, as after a complete scan.
+func TestManagedRunScanAtItsTimeLimitIsKeptAndCounts(t *testing.T) {
+	saved := scanTimeout
+	scanTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { scanTimeout = saved })
+	e := newManagedEnv(t)
+	_, args := certificateHost(t, e, 5)
+	slow := host.CryptoParsers{Certificates: func(ctx context.Context, r io.Reader) ([]host.CertificateMetadata, error) {
+		<-ctx.Done() // the first certificate takes longer than the scan may
+		return host.InspectCertificates(r)
+	}}
+	code, results, diag := runLinesWith(t, context.Background(), slow, args...)
+	if code != exitPartial || len(results) != 1 || results[0].Outcome != "partial" || results[0].ScanID == "" || results[0].Pending {
+		t.Fatalf("run at the time limit: %d %+v %q", code, results, diag)
+	}
+	stored, err := e.store.GetScan(context.Background(), results[0].ScanID)
+	if err != nil || stored.State != "sealed" || stored.Outcome == nil || *stored.Outcome != "partial" {
+		t.Fatalf("stored scan %+v %v", stored, err)
+	}
+	if code, results, _ := runLines(t, args...); code != exitOK || len(results) != 1 || results[0].Skipped != agent.SkipNotDue {
+		t.Fatalf("run after a timed-out scan: %d %+v", code, results)
+	}
 }
